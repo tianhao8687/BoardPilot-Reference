@@ -14,6 +14,7 @@ const defaults = (p, kind) => ({
 const validText=(s,n)=>typeof s==='string' && s.length<=n && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)
 const brief=(p)=>({projectId:p.id,board:p.board,revision:p.rev,variant:p.variant,seq:p.seq})
 const stamp=(p)=>finger([p.id,p.board,p.rev,p.variant,p.g,p.files,p.lot,p.assembly,p.dnp,p.ref,p.fw?.target,p.samples,p.plan,...(p.omitted?.length?[p.omitted]:[]),...(p.parts||[]).filter(r=>quoteTime(r).expired||quoteTime(r).future).map(t=>t.line)])
+export {stamp as threadStamp}
 const roleOf = (kind)=>kind==='layout'?['layout','silk']:[kind]
 const groups = (p) => {
   const initial=group(p), t=[]

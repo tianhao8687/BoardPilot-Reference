@@ -1,3 +1,4 @@
+import {PinLink} from './Inspection'
 import{quoteTime,nextQuoteChange}from'../core/pricing.mjs'
 import {pinText}from'../core/sources.mjs'
 import {Assignment}from'./Assignments'
@@ -19,7 +20,7 @@ function Tasks({items,caption}){
       <button className="dLink" onClick={()=>go('tasks')}>进入 Agent 协作 <ArrowRight size={14}/></button></div>
   </details>
 }
-function Trace({rows=[]}){
+function Trace({rows=[],turn}){
   const {p,go}=useApp()
   const {locate}=useDesk()
   const scoped=rows.filter(r=>r.bound)
@@ -35,10 +36,10 @@ function Trace({rows=[]}){
   if(!rows.length)return <p>连接资料不足。请补齐当前版本的原理图网表、PCB 网表和固件目标，再核对引脚。</p>
   return <>
     {!!scoped.length&&<p>当前配置 {scoped[0].bound} · 以导入的 board.h 为准，评审补丁尚未写回原件。{omitted>0?'另有 '+omitted+' 个网络不属于本次配置。':''}</p>}
-    <p>{sensor?<><Ref v={sensor} tab="sch"/> 的</>:null}{rows.length} 条信号里，{errors.length?<><strong>{errors.length} 处</strong>固件定义与板上连接不符。</>:'现有资料没有发现确定的引脚冲突。'}{missing.length?'还有 '+missing.length+' 项证据需要补齐。':''}</p>
+    <p>{sensor?<><Ref v={sensor} tab="sch"/> 的</>:null}{rows.length} 条信号里，{errors.length?<><PinLink rows={errors} turn={turn}/>，固件未改。</>:'现有资料没有发现确定的引脚冲突。'}{missing.length?'还有 '+missing.length+' 项证据需要补齐。':''}</p>
     <Delta label="信号对照" head={['信号','板上连接','固件定义']} rows={rows.map(r=>[
       <button className="dLink" onClick={()=>go('signals',{signal:r.name})}>{r.name}</button>,pinText(r.pin),
-      r.value==null?'待补充':<button onClick={()=>go('signals',{signal:r.name})} title={(r.macro||'')+' 第 '+r.line+' 行'}>{pinText(r.value)}</button>])}/>
+      r.value==null?'待补充':<PinLink rows={rows} turn={turn} net={r.name}>{pinText(r.value)}{r.line?' · 第 '+r.line+' 行':''}</PinLink>])}/>
     <h3>在板上确认</h3>
     <p>{rows.map((r,i)=><React.Fragment key={i}>{i?'，':''}{r.name} {r.tests?.length?r.tests.map(v=><Ref key={v} v={v}/>):'缺测试点'}</React.Fragment>)}。请核对目标板和固件版本，保留实板复测记录。</p>
     <button className="dLink" onClick={()=>go('signals')}>查看网表与固件补丁 <ArrowRight size={15}/></button>
@@ -236,7 +237,7 @@ function Turn({t}){
       </details>
       {stale&&<p className="dCaution">历史核对结果，工程输入已变化。再操作前请重新核对。</p>}
       {r.purchase?<PurchaseResult value={r.purchase}/>:r.supply&&<Supply supply={r.supply}/>}
-      {r.trace&&<Trace rows={r.trace}/>}
+      {r.trace&&<Trace rows={r.trace} turn={t}/>}
       {r.layout&&<><p><Ref v={r.layout.ref}/> 的工作位置为 {fmt(r.layout.x)}。{r.layout.locked?'工程师已固定。':''}{r.layout.silkText&&<>丝印 {r.layout.silkText} 在 {fmt(r.layout.silk)}。</>}没有改动工程。</p><button className="dLink" onClick={()=>viewTab('changes')}>查看变更与待办 <ArrowRight size={14}/></button></>}
       {r.components?.length>0&&!r.layout&&!r.supply&&<Delta head={['位号','X','Y']} rows={r.components.map(c=>[<Ref v={c.ref}/>,fmt(c.x),fmt(c.y)])}/>}
       {r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><button key={s.id} className="dLink" onClick={()=>go('bench',{sample:s.id})}>{s.id} · {s.build}</button>)}</div></>}

@@ -1,6 +1,6 @@
 {
   "name": "boardpilot-local-lab",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "BoardPilot 硬件 Agent 工作台 · 公开参考版",
@@ -24,7 +24,8 @@
     "ui:queue": "node tests/refactor/queue-qwiic.mjs",
     "ui:launch": "node tests/refactor/launch.mjs",
     "desk": "node scripts/quote-desk.mjs",
-    "eda": "node scripts/eda.mjs"
+    "eda": "node scripts/eda.mjs",
+    "ui:pins": "node tests/ux/pins.mjs"
   },
   "dependencies": {
     "diff": "9.0.0",

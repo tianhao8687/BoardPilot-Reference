@@ -10,11 +10,23 @@ function chrome(api,ui){
 export const liveDocument=(p,meta)=>p.g?.doc===meta?.docId && (meta?.kind==='native'?false:true)
 export function Drawing({hidden}){
   const {p,api,go,toast,analysis}=useApp()
-  const {ui,edit,group,cite,locate,composer,small,setSmallPane,source,setSource,command,showAdjust,focusInput,active,getCurrent,latestUi,versionKey}=useDesk()
+  const {ui:persisted,inspection,edit,group,cite,locate,composer,small,setSmallPane,source,setSource,command,showAdjust,focusInput,active,getCurrent,latestUi,versionKey}=useDesk()
+  const peek=inspection.entry
+  const focus=peek?.value?.focus
+  const ui=peek?{...persisted,tab:'pcb',sheet:'',target:focus?.ref||'',notes:false,layers:false}:persisted
   const frame=useRef(),controller=useRef(),frameTicket=useRef(0),sequence=useRef(0),noteQueue=useRef(Promise.resolve()),scene=useRef(Promise.resolve())
   const [ready,R]=useState(0),[epoch,E]=useState(0),[boot,B]=useState(0),[error,F]=useState(''),[busy,L]=useState(true)
   const [spot,S]=useState(null),[snapshot,track]=useState(null),[noteError,NE]=useState(''),[noteStatus,NS]=useState('')
   const [zoom,Z]=useState(0)
+  useLayoutEffect(()=>{
+    inspection.capture.current=()=>{
+      const c=controller.current
+      const camera=frame.current?.contentWindow?.__ev?.shell?.camera
+      if(!c||!camera?.getView)return null
+      return {key:c.key,doc:c.api.getContext().currentDocument?.id,view:camera.getView(),layers:c.api.listLayers()}
+    }
+    return ()=>{inspection.capture.current=null}
+  },[inspection.capture])
   const requested=group.source, visible=active&&!hidden, drawing=source?.key===requested?source:null
   const pcb=ui.tab==='pcb', ref=ui.target || ''
   const [unit,pickUnit]=useState('')
@@ -55,7 +67,7 @@ export function Drawing({hidden}){
       track(v.exportAnnotations())
       const key=e=>{
         if(e.isComposing)return
-        if(e.key==='F8'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){
+        if(e.key==='Escape'||e.key==='F8'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){
           e.preventDefault()
           window.dispatchEvent(new KeyboardEvent('keydown',{key:e.key,ctrlKey:e.ctrlKey,metaKey:e.metaKey,bubbles:true}))
         }
@@ -101,7 +113,7 @@ export function Drawing({hidden}){
     const docId=pcb?'pcb:'+drawing.docId:ui.sheet || (units.length?(unitPages.length===1?'schematic:'+unitPages[0]:''):(maps.length===1?'schematic:'+maps[0].sheet:''))
     const groupDocs=docs.filter(d=>d.group===(pcb?'pcb':'schematic'))
     const doc=docId?groupDocs.find(d=>d.id===docId):groupDocs.length===1?groupDocs[0]:null
-    const annotation=command?.note
+    const annotation=peek?null:command?.note
     L(true);F('');S(null)
     const draw=async()=>{
       if(!current())return
@@ -117,32 +129,41 @@ export function Drawing({hidden}){
         else await v.focusAnnotation(annotation)
       } else if (ref) {
         const ambiguous=drawing.parts.filter(q=>q.ref===ref).length>1 || (!pcb && maps.length>1 && !ui.sheet)
-        if(ambiguous)reason='同名位号不唯一，请先核对文档和图元'
+        if(focus&&(!onBoard||onBoard.id!==focus.id||workPart?.id!==focus.id))reason='图纸与当前器件编号不符，无法定位'
+        else if(ambiguous)reason='同名位号不唯一，请先核对文档和图元'
         else{
           match=await v.selectByDesignators([ref])
           if(!match)reason='这张图上没有 '+ref+'，请核对图页和版本'
-          if(pcb && zoom===0)v.fit()
+          if(pcb && zoom===0&&!peek)v.fit()
         }
       }
       if(!current())return
       if(v.getContext().currentDocument?.id!==doc.id)throw Error('定位期间图页发生变化，请重试')
+      const prior=!peek&&inspection.restore.current
+      const camera=frame.current?.contentWindow?.__ev?.shell?.camera
+      if(prior&&prior.key===drawing.key&&prior.doc===doc.id&&camera?.setView){
+        for(const layer of prior.layers)v.setLayerVisible(layer.id,layer.visible)
+        camera.setView(prior.view)
+        inspection.restore.current=null
+      }
       S({doc,file,ref,reason,match,annotation,token})
       L(false)
     }
     scene.current=scene.current.then(draw).catch(e=>{if(current()){F(e.message);L(false)}})
     return ()=>{sequence.current++}
-  },[visible,boot,drawing?.key,ui.tab,ui.sheet,ref,group.thread.id,command,zoom])
+  },[visible,boot,drawing?.key,ui.tab,ui.sheet,ref,group.thread.id,command,zoom,peek?.token])
   useEffect(()=>{
     const el=frame.current
     if(!el||!visible)return
-    let timer
+    let timer,initial=true
     const observer=new ResizeObserver(()=>{
+      if(initial){initial=false;return}
       clearTimeout(timer)
-      timer=setTimeout(()=>{if(controller.current && el.clientWidth && !h.current.ui.notes)controller.current.api.fit()},140)
+      timer=setTimeout(()=>{if(!peek&&controller.current && el.clientWidth && !h.current.ui.notes)controller.current.api.fit()},140)
     })
     observer.observe(el)
     return ()=>{clearTimeout(timer);observer.disconnect()}
-  },[visible,boot])
+  },[visible,boot,!!peek])
   const retry=()=>{E(n=>n+1);R(0)}
   function citeFocused() {
     if(!spot||spot.reason||busy||!drawing)return
@@ -163,7 +184,7 @@ export function Drawing({hidden}){
   const role=({port:'接口',sensor:'传感器',control:'主控',cap:'电容',test:'测试点',key:'按键'})[workPart?.kind]
   const canAdjust=!p.g?.readOnly && ['K1','H1'].includes(p.kit) && ref===p.g?.ref && !!spot?.match
   return <section className={'dDrawing'+(hidden?' dOff':'')} aria-label="工程图纸" aria-hidden={hidden}>
-    <div className="dFileBar">
+    <div className="dFileBar" hidden={!!peek}>
       {!pcb&&sheets.length>1?<select aria-label="选择图页" value={spot?.doc?.id||ui.sheet||''} onChange={e=>{edit({sheet:e.target.value,target:''});Z(0)}}>
         <option disabled value="">选择图页</option>{sheets.map(d=><option key={d.id} value={d.id}>{d.title}.esch2</option>)}
       </select>:<span className="dEllipsis" title={drawing?.pcbHash}>{spot?.file||(pcb?drawing?.pcbName:'原理图')||'工程图纸'} · 只读</span>}
@@ -187,7 +208,11 @@ export function Drawing({hidden}){
         </select>
       </label>
     </div>}
-    {!!drawing&&<div className="dSpot">
+    {peek&&<div className="dSpot" role="status">
+      <div className="dSpotText"><b>{busy?'正在定位…':shown?'已定位器件 '+spot.ref+'，焊盘位置待确认':spot?.reason||'缺少可定位的同版器件'}</b>
+      {focus&&<small>板端 {focus.ref}.{focus.pin}{focus.line?' · PCB 原件第 '+focus.line+' 行':''}</small>}</div>
+    </div>}
+    {!peek&&!!drawing&&<div className="dSpot">
       <div className="dSpotText"><b>{spot?.reason||refLabel||'正在定位'}{shown&&role&&!spot.annotation?' · '+role:''}</b>
       <small>{spot?.reason?'未引用，请选择其他对象':spot?.annotation?'按文档批注定位':ref&&shown?
         '对话定位 · '+(pcb && onBoard?'X '+fmt(onBoard.x):spot.file):'只读图纸，可引用整页'}</small></div>
@@ -197,7 +222,7 @@ export function Drawing({hidden}){
         <button className="dSubtle" disabled={!spot||!!spot.reason||busy||!!(units.length&&shown&&!spot.annotation&&!selectedUnit)} onClick={citeFocused}><CornerDownLeft size={15}/>引用{shown&&!spot.annotation?' '+ref:spot?.annotation?'批注':'本页'}</button>
       </div>
     </div>}
-    <div className="dStatus"><span><i className={boot&&!error?'good':''}/>{boot&&!error?'EasyEDA Viewer':'图纸未就绪'}</span>
+    <div className="dStatus" hidden={!!peek}><span><i className={boot&&!error?'good':''}/>{boot&&!error?'EasyEDA Viewer':'图纸未就绪'}</span>
     <span title={drawing?.hash}>{drawing?drawing.source+' · '+short(drawing.pcbHash):'等待工程'}</span></div>
   </section>
 }

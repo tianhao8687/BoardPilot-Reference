@@ -1,3 +1,4 @@
+import {PinLink} from './Inspection'
 import {Materials} from './Materials'
 import {requestedBus} from '../core/signal-scope.mjs'
 import{ImportTemplate,ExportTemplate}from'./Portable'
@@ -241,26 +242,17 @@ function Answer({t,j,stale}){
     {result.next.map((v,i)=><div key={i}>{v}</div>)}
  </div>
 }
-function PinEvidence({t,j,stale}){
- const {assignments:a,locate}=useDesk()
- const [doc,D]=useState(null)
+function PinEvidence({t,stale}){
+ const {locate}=useDesk()
  const {p}=useApp()
  const r=t.result
- async function code(row){
-    const d=await a.act('source',{attempt:j.id,net:row.net,line:row.line})
-    if(d)D(d)
- }
  return <>
    {r.evidence.map(row=><div className="waEvidence" key={row.net}>
      <div className="dRow"><b>{row.net}</b><span className="dGrow"/><span className={row.state==='match'?'waGreen':'waAlert'}>{row.firmwarePin} · {({match:'标注一致',conflict:'冲突',unknown:'未知'})[row.state]}</span></div>
      <div className="dActions">{row.targets.map(v=><button className="dLink" disabled={stale||!v.id||p.g?.parts.find(c=>c.ref===v.ref)?.id!==v.id} title={'PCB 原件第 '+v.line+' 行 · '+v.id}
        key={v.ref+'.'+v.pin} onClick={()=>locate(v.ref,'pcb')}><ScanLine size={14}/>{v.ref}.{v.pin}</button>)}
-       <button className="dLink" onClick={()=>code(row)} disabled={stale}><FileCode2 size={14}/>{row.source} L{row.line}</button></div>
+       <PinLink rows={r.evidence} task={t} net={row.net} stale={stale}>{row.source} 第 {row.line} 行</PinLink></div>
    </div>)}
-   {!stale&&doc&&doc.project===p.id&&doc.hash===p.files.fw?.hash&&<div className="waCode" aria-label="原始源码">
-      <div className="dRow"><b>{doc.file}</b><small>{short(doc.hash)}</small><span className="dGrow"/><Icon icon={X} label="收起原始源码" onClick={()=>D(null)}/></div>
-      <pre>{doc.lines.map(line=><span key={line.line} data-line={line.line} className={line.line===doc.line?'waFocus':''}><i>{line.line}</i>{line.text}</span>)}</pre>
-   </div>}
    {!!r.unknowns?.length&&<details className="waInfo"><summary>主机提出的待核实事项 · {r.unknowns.length}</summary>{r.unknowns.map((v,i)=><div key={i}>{v}</div>)}</details>}
  </>
 }
@@ -376,14 +368,15 @@ function Requirement({t,Purchase,archived}){
     if(ok)O('')
  }
  function flip(k){O(k===open?'':k)}
- const conflicts=result?.evidence?.filter(row=>row.state==='conflict').length
+ const pinRows=t.role==='signal'?(result?.evidence||result?.checks):null
+ const conflicts=pinRows?.filter(row=>row.state==='conflict').length
  const jLabel=archived?'历史记录':!fresh?'已失效':conflicts?'已核对 · '+conflicts+' 处冲突':t.adopted||t.inherited?.adopted?'已采纳':status[live?j.state:t.state]
  const prior=j?.provider==='codex'&&!j.binding&&j.turn&&j.remote&&!t.transfers?.some(k=>k.prior===j.id)
  return <section className="waItem" aria-label={t.title} data-state={t.state} data-attempt={j?.state}>
     <div className="dRow">
       {active?<LoaderCircle className="dSpin" size={16}/>:t.state==='verified'&&!conflicts&&fresh?<CircleCheck className="waGreen" size={16}/>:<Clock size={15}/>}
       <b>{t.title}</b><span className="dFine">{names[t.provider]}</span><span className="dGrow"/>
-      <span className={conflicts?'waAlert':!fresh?'dFine':t.state==='verified'?'waGreen':['blocked','stale'].includes(t.state)?'waAlert':'dFine'}>{jLabel}</span>
+      <span className={conflicts?'waAlert':!fresh?'dFine':t.state==='verified'?'waGreen':['blocked','stale'].includes(t.state)?'waAlert':'dFine'}>{conflicts&&fresh?<PinLink rows={pinRows} task={t}/>:jLabel}</span>
     </div>
     {t.reason&&<div className="dFine">{t.reason}</div>}
     {t.inherited&&<small>沿用原核验 {short(t.inherited.proof)}　{t.inherited.adopted?'原记录已采纳':'未授予写入权'}　原运行 {short(t.inherited.attempt)}</small>}
@@ -395,10 +388,10 @@ function Requirement({t,Purchase,archived}){
     {active&&last&&<div className="waLive" role="status">{last.kind==='delta'?'正在返回结构化结果…':eventNames[last.kind]||last.kind} · #{last.seq}</div>}
     {t.provider==='workbuddy'&&<BuddyStatus j={fresh?j:null} run={run} result={result}/>}
     {result?.mode==='question'&&<Answer t={t} j={j} stale={!fresh}/>}
-    {result?.evidence&&<PinEvidence t={t} j={j||{id:t.inherited?.attempt}} stale={!fresh}/>}
+    {result?.evidence&&<PinEvidence t={t} stale={!fresh}/>}
     {fresh&&t.provider==='codex'&&result?.verified&&result.evidence?.some(k=>k.state==='conflict')&&<button className="dLink" onClick={()=>go('decisions')}>到决策中心核对引脚</button>}
     {result?.rows&&t.role==='procurement'&&<Purchase value={result}/>}
-    {result?.checks?.map(r=><div key={r.net}>{r.net}　{r.firmwarePin||'未知'}　{r.line?'L'+r.line:''}　{({match:'标注一致',unknown:'待核对',conflict:'冲突'})[r.state]}</div>)}
+    {result?.checks?.map(r=><div key={r.net}>{r.net}　{r.firmwarePin||'未知'}　{r.line?<PinLink rows={result.checks} net={r.net} task={t} stale={!fresh}>第 {r.line} 行</PinLink>:''}　{({match:'标注一致',unknown:'待核对',conflict:'冲突'})[r.state]}</div>)}
     {result?.advice&&<details className="waInfo"><summary>固件建议 · 只读{!fresh?' · 旧版本':''}</summary>
        {result.advice.map(v=><p key={v.net}>{v.net} {v.line?'L'+v.line:''}　{v.note}</p>)}
     </details>}

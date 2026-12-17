@@ -1,3 +1,4 @@
+import {useInspection,InspectionHeader,InspectionDetail} from './Inspection'
 import {useAssignments,Providers,PlanDialog,WorkQueue}from'./Assignments'
 import React,{useEffect,useState,useRef,useLayoutEffect} from 'react'
 import {PanelLeft, PanelRight, FolderOpen, FolderClosed, FolderPlus, Search, SquarePen, ChevronDown, ChevronRight,
@@ -177,15 +178,17 @@ export function Workbench({fatal}) {
   const composer=useRef(), columns=useRef(),reader=useRef(), current=useRef()
   const showLeft=compact?drawer:left
   const [parallel,setParallel]=useState(false)
-  const showRight=!parallel&&(!small?ui?.right||enlarged:smallPane==='drawing')
+  const inspection=useInspection(group,reader)
+  const peek=inspection.entry
+  const showRight=!!peek||!parallel&&(!small?ui?.right||enlarged:smallPane==='drawing')
   function beside(value){
     setParallel(value);link(false);big(false);D(false)
     if(small)setSmallPane(value?'conversation':'drawing')
     if(!value)edit({right:true})
   }
-  const showReading=small?smallPane!=='drawing':!enlarged
+  const showReading=small?!peek&&smallPane!=='drawing':!enlarged
   function closeLeft(){if(compact)D(false);else setLeft(false)}
-  function hidePopup(){pop('');D(false);link(false);big(false)}
+  function hidePopup(){if(peek)inspection.back(false);pop('');D(false);link(false);big(false)}
   function focusInput(force=true){
     if(force&&small)setSmallPane('conversation')
     if(force)big(false)
@@ -206,7 +209,7 @@ export function Workbench({fatal}) {
     hidePopup();setSmallPane('conversation');adjustTo(null)
     if(await manage('new'))focusInput()
   }
-  const expose=()=>{D(false);link(false);setParallel(false);if(small)setSmallPane('drawing')}
+  const expose=()=>{if(peek)inspection.back(false);D(false);link(false);setParallel(false);if(small)setSmallPane('drawing')}
   function viewTab(tab){
     expose()
     edit({tab,right:true,tool:'',target:ui.target})
@@ -231,6 +234,7 @@ export function Workbench({fatal}) {
     else locate(r.ref,r.origin==='sch'?'sch':'pcb',{sheet:r.origin==='sch'?r.docId:'',note:r.type==='annotation'?r.objectId:null})
   }
   const toggle=()=>{
+    if(peek)return inspection.back()
     if(parallel){beside(false);return}
     if(small){setSmallPane(showRight?'conversation':'drawing');if(showRight)link(false);return}
     if(enlarged)big(false)
@@ -240,6 +244,7 @@ export function Workbench({fatal}) {
     if(overlay)pop('')
     else if(drawer)D(false)
     else if(connect)link(false)
+    else if(peek)inspection.back()
     else if(enlarged)big(false)
     else if(adjust)adjustTo(null)
     else if(small && showRight)setSmallPane('conversation')
@@ -287,7 +292,7 @@ export function Workbench({fatal}) {
       }}/>
   }
   if (!group||!ui)return <div className="loading">{store.error||fatal||'正在恢复本机对话…'}{(store.error||fatal)&&<button className="dLink" onClick={()=>location.reload()}>重连</button>}</div>
-  const values={...store,assignments,small,smallPane,active:!tools,showReading,showRight,viewTab,command,locate,follow,
+  const values={...store,inspection,assignments,small,smallPane,active:!tools,showReading,showRight,viewTab,command,locate,follow,
     newThread,choose,threadDialog,closeLeft,pop,composer,reader,focusInput,setSmallPane,adjust,adjustTo,showAdjust,source,setSource,
     showConnect,connect,link,parallel,beside,hidePopup,showTools:app.showTools,enlarged}
   const thread=group.thread
@@ -321,16 +326,18 @@ export function Workbench({fatal}) {
             <Composer key={'draft'+thread.id}/>
           </div>
           {showReading&&showRight&&bar('main')}
-          <section className="dEngineering" hidden={!showRight} aria-label="工程区">
-            <div className="dTabs">
+          <section className={'dEngineering'+(peek?' ixOpen':'')} hidden={!showRight} aria-label="工程区">
+            <div className="dTabs" hidden={!!peek}>
               {tabs.map(([id,label,I])=><button key={id} aria-pressed={ui.tab===id} onClick={()=>viewTab(id)}><I size={15}/>{label}{id==='changes'&&n>0&&<small>{n}</small>}</button>)}
               <span className="dGrow"/>
               {!small&&<Icon icon={ui.pinned?PinOff:Pin} active={ui.pinned} label={ui.pinned?'取消固定图纸':'固定图纸'} onClick={()=>edit({pinned:!ui.pinned})}/>}
               {small?<Icon icon={ArrowLeft} label="回到任务" onClick={toggle}/>:<Icon icon={enlarged?Minimize2:Maximize2} label={enlarged?'恢复对话':'专注看板'} onClick={()=>big(!enlarged)}/>}
             </div>
-            <Drawing hidden={!showRight||!['pcb','sch'].includes(ui.tab)}/>
-            {ui.tab==='changes'&&<Changes key={thread.id}/>}
-            {ui.tab==='files'&&<Materials/>}
+            {peek&&<InspectionHeader/>}
+            <Drawing hidden={peek?!peek.value:!showRight||!['pcb','sch'].includes(ui.tab)}/>
+            {peek&&<InspectionDetail/>}
+            {!peek&&ui.tab==='changes'&&<Changes key={thread.id}/>}
+            {!peek&&ui.tab==='files'&&<Materials/>}
           </section>
         </div>
         {connect&&<Connections/>}

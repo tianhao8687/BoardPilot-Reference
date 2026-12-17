@@ -1,0 +1,35 @@
+.studio .ixLink{display:inline;padding:0 1px;color:var(--d-blue);line-height:inherit;font:inherit;font-weight:550;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer;overflow-wrap:anywhere}
+.studio .ixLink:hover{background:#eaf2ff}
+.studio .ixRisk,.ixHead [role=alert]{color:#b42318;font-weight:600}
+.studio .ixOld{color:var(--d-help);font-size:13px}
+.ixHead,.ixDetail{background:white;flex:none;padding:12px 16px;line-height:1.6}
+.ixHead{border-bottom:1px solid var(--d-line)}
+.ixHead p,.ixDetail p{margin:8px 0 0}
+.ixHead .dRow{flex-wrap:wrap}
+.ixHead .ixBack,.ixPager,.ixFinding,.ixEnds,.ixTarget{display:flex;align-items:center;gap:6px}
+.ixHead .ixBack{color:var(--d-blue);min-height:32px;padding:0 4px}
+.ixBoard{font-size:13px;color:var(--d-help);min-width:0;max-width:52%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.ixPager{font-size:13px;white-space:nowrap}
+.ixPager .dIcon{min-height:32px;width:auto;padding:4px}
+.ixFinding{gap:6px 16px;margin-top:8px;font-size:15px;flex-wrap:wrap}
+.ixFinding b,.ixFinding strong,.ixEnds span{font-family:Consolas,monospace}
+.ixFinding b{font-size:18px;overflow-wrap:anywhere}
+.ixDetail{border-top:1px solid var(--d-line);overflow:auto;max-height:48%;overscroll-behavior:contain}
+.ixEnds{flex-wrap:wrap;gap:4px 12px;margin-bottom:12px;font-size:13px}
+.ixTarget{padding:1px 6px;background:#e8f0ff;color:#144dbc;font-weight:600;border-radius:3px}
+.ixCode{border:1px solid var(--d-line);border-radius:6px;overflow:hidden}
+.ixCode .dRow{padding:6px 10px;font-size:13px;flex-wrap:wrap}
+.ixCode pre{background:var(--d-bg);margin:0;overflow:auto;font:14px/24px Consolas,monospace;padding:4px 0;white-space:pre}
+.ixCode pre span{display:block;min-width:100%;width:max-content;padding-right:10px}
+.ixCode pre i{display:inline-block;min-width:3em;color:var(--d-help);padding:0 10px;text-align:right;font-style:normal}
+.ixCode pre .ixLine{background:#fff0dc;box-shadow:inset 3px 0 #b54c13;color:#732c08;font-weight:600}
+.dEngineering.ixOpen{overflow:auto}
+.ixOpen .dDrawing{min-height:164px}
+.ixOpen .dDrawing .dFrame{min-height:105px}
+.ixOpen .dSpot{padding:6px 14px;min-height:auto}
+@container (max-width:430px){
+ .ixHead,.ixDetail{padding:8px 12px}
+ .ixBoard{order:3;flex:1 0 100%;max-width:none}
+ .ixFinding{font-size:14px;gap:4px 10px}
+ .ixCode pre{font-size:13px}
+}

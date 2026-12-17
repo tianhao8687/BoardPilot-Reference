@@ -1,3 +1,4 @@
+import {inspectReference} from './references.mjs'
 import {reserve,fingerprint,probe} from './instance.mjs'
 import{lessonAction}from'./lessons/run.mjs'
 import{Production}from'./production/run.mjs'
@@ -132,6 +133,7 @@ function startOwned(root,port,source,release,bound=null) {
         if (state.entry === 'review') state.nav = { ...state.nav, page: 'decisions' }
         return end(200, state)
       }
+      if (cmd === 'inspectReference') return end(200,inspectReference(app.db,app.db.read(id),seq,body))
       if (cmd === 'state') return end(200, view(id))
       if (cmd === 'agendaSnapshot') {
         const p = app.db.read(id)

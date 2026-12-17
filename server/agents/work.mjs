@@ -1,3 +1,4 @@
+import {readSource} from '../references.mjs'
 import{busInputs,stageInputs,commitInputs}from'./materials.mjs'
 import {currentCodex,canSeeJob,publicAttempt,localOnly,identityNote,visibleEvent} from './account-view.mjs'
 import {summary,briefReport,confirmedPins}from'./report.mjs'
@@ -553,11 +554,8 @@ export class Work{
    if(t.role==='question')return answerPointer(db,p,req,t,d.pointer)
    const r=check(t.result?.evidence?.find(r=>r.net===d.net&&r.line===d.line),'VERIFY_FAILED · 无有效源码指针')
    check(r.firmwareHash===p.files.fw?.hash&&r.doc===p.g.doc&&r.board===p.board,'STALE_BASE · 当前板或源码已变化')
-   this.db.get(r.firmwareHash)
-   const lines=p.fw.text.split(/\r?\n/)
-   check(lines[r.line-1]?.trim().startsWith(r.at),'VERIFY_FAILED · 定位行不匹配')
-   const first=Math.max(0,r.line-5)
-   return {project:p.id,doc:r.doc,file:r.source,hash:r.firmwareHash,line:r.line,net:r.net,lines:lines.slice(first,r.line+4).map((text,i)=>({line:first+i+1,text}))}
+   const lines=readSource(db,p,r.firmwareHash,r.line,r.at)
+   return {project:p.id,doc:r.doc,file:r.source,hash:r.firmwareHash,line:r.line,net:r.net,lines}
  }
 
  pump(){
