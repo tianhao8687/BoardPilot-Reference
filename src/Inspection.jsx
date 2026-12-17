@@ -1,7 +1,7 @@
-import React,{useLayoutEffect,useRef,useState} from 'react'
+import React,{useLayoutEffect,useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ChevronLeft,ChevronRight,FileCode2} from 'lucide-react'
 import {useApp} from './shared'
-import {useDesk,Icon} from './Studio'
+import {useDesk,Icon,fmt} from './Studio'
 import './inspection.css'
 
 // Keep a peek out of the saved thread state. Closing it must not change the source selection.
@@ -52,6 +52,43 @@ export function useInspection(group,reader){
   return {entry,inspect,back,capture,restore,step:n=>inspect(origin.current.trigger,entry.items,entry.index+n)}
 }
 
+function ownerOf(turn,task){
+  const attempt=task?.attempts?.[0]?.id||task?.inherited?.attempt
+  return turn?{turn:turn.id}:task?{item:task.id,attempt,epoch:task.epoch,input:task.input}:{}
+}
+
+export function EvidenceLink({kind,target,turn,task,stale=false,offer,row,children,label}){
+  const {p}=useApp()
+  const {inspection,group}=useDesk()
+  const names={price:'缺口与报价原行',part:'PCB 器件',net:'PCB 端点',sample:'样机记录',file:'原件'}
+  const part=kind==='part'&&p.g?.parts.find(v=>v.ref===target)
+  const file=kind==='file'&&p.files[target]
+  const hash=kind==='part'?p.files.geometry?.hash:kind==='net'?(p.files.pcb||p.files.geometry)?.hash:
+    kind==='price'?offer?.file||p.files.parts?.hash:kind==='sample'?group.stamp:file?.hash
+  const text=children||target
+  if(stale||turn&&turn.basis!==group.stamp)return <span className="ixOld">{text} · 旧版，需重新核对</span>
+  if(kind==='part'&&!part)return <span className="ixOld">{target} · 本板无此位号</span>
+  if(!hash)return <span className="ixOld">{text} · 对应原件缺失</span>
+  const pointer={kind,key:target,hash,...ownerOf(turn,task)}
+  if(part)pointer.object=part.id
+  if(kind==='price')Object.assign(pointer,{lot:offer.lot,part:row.part,record:row.line})
+  return <button type="button" className="ixLink" data-kind={kind} aria-label={label}
+    data-designator={part?target:undefined} data-destination={part?'pcb':undefined}
+    title={'本工程 · '+names[kind]+' · '+(file?.name||target)}
+    onClick={e=>inspection.inspect(e.currentTarget,[pointer])}>{text}</button>
+}
+export function Citation({turn,value}){
+  const {p}=useApp()
+  const {follow,group}=useDesk()
+  const r=value
+  const kind=r.type==='object'&&r.origin==='pcb'?'part':r.type
+  const key=kind==='file'?Object.keys(p.files).find(k=>p.files[k].hash===r.fileHash):r.ref
+  if(['file','sample','part','net'].includes(kind))return <EvidenceLink kind={kind} target={key} turn={turn}>{r.label}</EvidenceLink>
+  if(turn.basis!==group.stamp||r.projectId!==p.id||r.source!==group.source)
+    return <span className="ixOld">{r.label} · 引用已失效</span>
+  return <button onClick={()=>follow(r)}>{r.label}</button>
+}
+
 export function PinLink({rows,turn,task,stale,net,children}){
   const {p}=useApp()
   const {inspection,group}=useDesk()
@@ -62,8 +99,7 @@ export function PinLink({rows,turn,task,stale,net,children}){
   const text=children||choices.length+' 处引脚冲突'
   if(!choices.length||index<0)return children?<span>{children}</span>:null
   if(stale||turn&&turn.basis!==group.stamp)return <span className="ixOld">{text} · 旧版，需重新核对</span>
-  const attempt=task?.attempts?.[0]?.id||task?.inherited?.attempt
-  const owner=turn?{turn:turn.id}:task?{item:task.id,attempt,epoch:task.epoch,input:task.input}:{}
+  const owner=ownerOf(turn,task)
   const items=choices.map(row=>({kind:'pins',...row,...owner,conflicts,
     geometry:p.files.geometry?.hash,firmware:p.files.fw?.hash}))
   return <button type="button" className={'ixLink'+(conflicts?' ixRisk':'')}
@@ -87,7 +123,9 @@ export function InspectionHeader(){
       </div>}
     </div>
     {error?<p role="alert">{error}</p>:!value?<p role="status">正在核对当前版本的原件…</p>:
-      <div className="ixFinding" aria-live="polite"><b>{value.net}</b><span>板端 <strong>{value.boardPin}</strong></span>
+      value.kind!=='pins'?<div className="ixFinding" aria-live="polite"><b>{value.title}</b>
+        <span>{{part:'PCB 器件',net:'PCB 端点 · '+value.ends?.length+' 处',sample:'样机记录',file:'原始资料',price:'用量与报价'}[value.kind]}</span>
+      </div>:<div className="ixFinding" aria-live="polite"><b>{value.net}</b><span>板端 <strong>{value.boardPin}</strong></span>
         <span>固件 <strong>{value.firmwarePin}</strong></span>
         <span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>
       </div>}
@@ -97,6 +135,7 @@ export function InspectionDetail(){
   const {inspection}=useDesk()
   const {value:r}=inspection.entry
   if(!r)return null
+  if(r.kind!=='pins')return <ObjectDetail r={r}/>
   return <section className="ixDetail" aria-label="板端与固件原行">
     <div className="ixEnds"><b>PCB 端点</b>{r.ends.map(t=><span key={t.ref+'.'+t.pin}
       className={r.focus?.ref===t.ref&&r.focus.pin===t.pin?'ixTarget':''}>{t.ref}.{t.pin}</span>)}</div>
@@ -106,5 +145,58 @@ export function InspectionDetail(){
         className={t.line===r.line?'ixLine':''}><i>{t.line}</i>{t.text}</span>)}</pre>
     </div>
     <p className="dFine">{r.state==='conflict'?'先核对固件构建目标和封装映射。':'仅确认两侧声明一致。'}此处未验证实物通信。</p>
+  </section>
+}
+
+function QuoteBasis({r}){
+  const training=/练习|教学|示例/.test(r.source)
+  return <>
+    <div className="ixNotice">{training?'教学库存 · 非真实报价':'本地报价快照'}{r.pooled?' · 此行为单件估算，共用库存以合并结果为准':''}</div>
+    <p><b>{r.part}</b>　{r.pack}　{r.nominal}</p>
+    {!r.demand?<p>当前装配不装此料。</p>:<>
+      <p>{r.lot} 块板 × 每板 {r.qty} 颗，实装 {r.demand} 颗。</p>
+      {r.order!==r.demand&&<p>损耗加 {r.extra} 颗，最少 {r.moq} 颗，按 {r.multiple} 的倍数采购。采购量 {r.order} 颗。</p>}
+      {r.stock==null||r.issue?<p role="status" className="ixNotice">{r.issue||'库存未知'}，无法确认可供数量。</p>:
+        <div className="ixMath">
+          <b>{r.order===r.demand?r.lot+' × '+r.qty:r.order} − {r.stock} = {r.order-r.stock}</b>
+          <strong>{r.gap?'缺 '+r.gap+' 颗':'账面缺口 0 颗'}</strong>
+        </div>}
+    </>}
+    <p>来源　{r.source||'未声明'}。账面库存不能证明可贴数量。</p>
+  </>
+}
+function ObjectDetail({r}){
+  const {go}=useApp()
+  const [now,tick]=useState(Date.now)
+  useEffect(()=>{
+    if(!r.validUntil||now>=r.validUntil)return
+    const timeout=setTimeout(()=>tick(Date.now()),Math.min(60000,Math.max(20,r.validUntil-Date.now()+25)))
+    return ()=>clearTimeout(timeout)
+  },[r.validUntil,now])
+  if(r.validUntil&&Date.now()>=r.validUntil)return <p className="ixDetail" role="alert">报价时间条件已变化，请重新核算。</p>
+  return <section className={'ixDetail ixObject'+(r.focus?'':' ixFull')} aria-label="工程依据" data-object={r.kind}>
+    {r.kind==='price'&&<QuoteBasis r={r}/>}
+    {r.kind==='part'&&<p>中心 X {fmt(r.x)}　Y {fmt(r.y)}　{r.side==='top'?'顶层':r.side==='bottom'?'底层':r.side}　{r.locked?'已锁定':''}</p>}
+    {r.kind==='net'&&<>
+      <div className="ixList">{r.ends.map((v,i)=><div key={i}><b>{v.ref}.{v.pin}</b> {v.line?'PCB 第 '+v.line+' 行':'未记录行号'}</div>)}</div>
+      <button className="dLink" onClick={()=>go('signals',{signal:r.title})}>进入网络核对</button>
+    </>}
+    {r.kind==='sample'&&<>
+      <p>实装 {r.ref} · {r.part}　构建 {r.build||'未记录'}</p>
+      {!r.records.length&&<p>此板号暂无记录。</p>}
+      {r.records.map((v,i)=><div className="ixRecord" key={i}>
+        <b>{v.current?'当前装配':'历史或待核实'} · {v.build}</b>
+        <p>{v.time}　{v.point}　{v.condition}　{v.result}</p>
+        <small>{v.file} · 记录 {v.line}</small>
+      </div>)}
+      <button className="dLink" onClick={()=>go('bench',{sample:r.title})}>查看完整样机记录</button>
+    </>}
+    {r.file&&<div className="ixCode">
+      <div className="dRow"><FileCode2 size={16}/><b>{r.file}</b>{r.line?'原件第 '+r.line+' 行':''}</div>
+      {r.text!=null&&<pre tabIndex={0} aria-label="原件内容"><span className="ixLine" data-line={r.line}><i>{r.line}</i>{r.text}</span></pre>}
+      {r.truncated&&<small>长记录已截断，请核对完整原件。</small>}
+    </div>}
+    {r.notice&&<p>{r.notice}</p>}
+    <p className="dFine" title={r.hash}>仅查看本工程 · 内容摘要 {r.hash.slice(0,12)}</p>
   </section>
 }

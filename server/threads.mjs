@@ -1,5 +1,5 @@
 import {quoteTime}from'../core/pricing.mjs'
-import { requirements,coverage } from '../core/request.mjs'
+import { engineeringText,requirements,coverage } from '../core/request.mjs'
 import { check, clean, trace, quote } from '../core/sources.mjs'
 import { id, now, finger } from './store.mjs'
 import { drawingKey, projectDocuments } from './drawing.mjs'
@@ -199,12 +199,13 @@ function saveUI(db,t,version,ui) {
   return {version:version+1,ui}
 }
 const typed = (s) => check(validText(s,4000) && s.trim(),'请输入要记录的内容')
-function answer(p,text,refs,selected) {
+function answer(p,source,refs,selected) {
+  const text=engineeringText(source)
   const tokens=new Set([...text.toUpperCase().matchAll(/\b[A-Z]{1,6}\d+\b/g)].map(x=>x[0]))
   for (const r of refs) if (r.ref) tokens.add(r.ref)
   const components=(p.g?.parts || []).filter(c=>tokens.has(c.ref.toUpperCase()))
   const reply={roles:[],components:components.slice(0,22).map(({id,ref,x,y,side,locked})=>({id,ref,x,y,side,locked}))}
-  const brief=requirements(p,text,refs,selected)
+  const brief=requirements(p,source,refs,selected)
   const supply=brief.supply
   reply.plan={...brief,supply:undefined}
   if(supply){

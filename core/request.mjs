@@ -9,7 +9,10 @@ const refPattern=/(?<![a-z0-9_])([a-z]{1,7}\d+[a-z]?)(?![a-z0-9_])/ig
 const numberPattern=/(?<![A-Za-z0-9_.])([+−负\-]?\s*\d+(?:\.\d+)?)\s*(整拼|块板|单机|套|片|台|块|板|颗|个|张|箱|盘|件|批|只|pcs|sets?)?/gi
 const unitSet=new Set(['套','块板','整拼','台','单机','块','板','片'])
 const unique=x=>[...new Set(x)]
+// Keep original offsets. Text inside a URL must never select a part, lot or provider.
+export const engineeringText=text=>text.replace(/(?:https?:\/\/|www\.)[^\s<>"'，；。！？、）】]+/gi,v=>' '.repeat(v.length))
 export function normalize(source){
+ source=engineeringText(source)
  let text='',map=[]
  for(let i=0;i<source.length;){
     const char=String.fromCodePoint(source.codePointAt(i))
@@ -19,7 +22,7 @@ export function normalize(source){
     i+=char.length
  }
  map.push(source.length)
- return {text,map}
+ return {text:engineeringText(text),map}
 }
 function negative(text,offset,end){
  const left=text.slice(0,offset).split(/[,;。！？\n]/).at(-1)
@@ -67,6 +70,7 @@ function getSelection(p,refs){
 }
 export function purchase(p,source,refs=[],selected=''){
  const {text,map}=normalize(source)
+ if(engineeringText(source)!==source&&!refs.length)selected=''
  const parts=p.parts||[],inventory=new Map(parts.map(t=>[t.ref.toUpperCase(),t.ref]))
  const all=Array.from(text.matchAll(refPattern)).map(m=>({
    ref:m[0].toUpperCase(),start:map[m.index],end:map[m.index+m[0].length],index:m.index,clause:clauseAt(text,m.index),

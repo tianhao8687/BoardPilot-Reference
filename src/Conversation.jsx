@@ -1,4 +1,4 @@
-import {PinLink} from './Inspection'
+import {PinLink,EvidenceLink,Citation} from './Inspection'
 import{quoteTime,nextQuoteChange}from'../core/pricing.mjs'
 import {pinText}from'../core/sources.mjs'
 import {Assignment}from'./Assignments'
@@ -22,7 +22,8 @@ function Tasks({items,caption}){
 }
 function Trace({rows=[],turn}){
   const {p,go}=useApp()
-  const {locate}=useDesk()
+  const {group}=useDesk()
+  const old=turn&&turn.basis!==group.stamp
   const scoped=rows.filter(r=>r.bound)
   const omitted=rows.length-scoped.length
   if(scoped.length)rows=scoped
@@ -36,16 +37,16 @@ function Trace({rows=[],turn}){
   if(!rows.length)return <p>连接资料不足。请补齐当前版本的原理图网表、PCB 网表和固件目标，再核对引脚。</p>
   return <>
     {!!scoped.length&&<p>当前配置 {scoped[0].bound} · 以导入的 board.h 为准，评审补丁尚未写回原件。{omitted>0?'另有 '+omitted+' 个网络不属于本次配置。':''}</p>}
-    <p>{sensor?<><Ref v={sensor} tab="sch"/> 的</>:null}{rows.length} 条信号里，{errors.length?<><PinLink rows={errors} turn={turn}/>，固件未改。</>:'现有资料没有发现确定的引脚冲突。'}{missing.length?'还有 '+missing.length+' 项证据需要补齐。':''}</p>
+    <p>{sensor&&!old?<><Ref v={sensor} tab="sch"/> 的</>:null}{rows.length} 条信号里，{errors.length?<><PinLink rows={errors} turn={turn}/>，固件未改。</>:'现有资料没有发现确定的引脚冲突。'}{missing.length?'还有 '+missing.length+' 项证据需要补齐。':''}</p>
     <Delta label="信号对照" head={['信号','板上连接','固件定义']} rows={rows.map(r=>[
-      <button className="dLink" onClick={()=>go('signals',{signal:r.name})}>{r.name}</button>,pinText(r.pin),
-      r.value==null?'待补充':<PinLink rows={rows} turn={turn} net={r.name}>{pinText(r.value)}{r.line?' · 第 '+r.line+' 行':''}</PinLink>])}/>
+      <EvidenceLink kind="net" target={r.name} turn={turn}/>,pinText(r.pin),
+      r.value==null?'待补充':<PinLink rows={rows} turn={turn} net={r.name}>{pinText(r.value)}{r.line?' · '+(p.files.fw?.name||'固件')+' 第 '+r.line+' 行':''}</PinLink>])}/>
     <h3>在板上确认</h3>
-    <p>{rows.map((r,i)=><React.Fragment key={i}>{i?'，':''}{r.name} {r.tests?.length?r.tests.map(v=><Ref key={v} v={v}/>):'缺测试点'}</React.Fragment>)}。请核对目标板和固件版本，保留实板复测记录。</p>
+    <p>{rows.map((r,i)=><React.Fragment key={i}>{i?'，':''}{r.name} {r.tests?.length?r.tests.map(v=>turn?<EvidenceLink key={v} kind="part" target={v} turn={turn}/>:<Ref key={v} v={v}/>):'缺测试点'}</React.Fragment>)}。请核对目标板和固件版本，保留实板复测记录。</p>
     <button className="dLink" onClick={()=>go('signals')}>查看网表与固件补丁 <ArrowRight size={15}/></button>
   </>
 }
-function PurchaseResult({value}){
+function PurchaseResult({value,turn,task,stale}){
   const {go,run,p,busy}=useApp()
   const [idx,I]=useState(0),[boards,B]=useState(String(p.assembly?.boards||'')),[panel,P]=useState(String(p.assembly?.panel||''))
   const [historic,Mark]=useState(false),[revealed,Show]=useState(false)
@@ -70,8 +71,8 @@ function PurchaseResult({value}){
         <b>合并 {i+1} · {g.part} · {g.boards} 块板</b>
         <p>{g.rows.map(r=>r.ref).join('、')} 合计净需 {g.demand}，采购 {g.order??'待核'}，供货缺 {g.gap??'未知'}，供贴缺 {g.assemblyGap??'未知'}。{g.issue}</p>
       </div>)}
-      {rows.map((v,i)=><div key={idx+'-'+i}>{v.group?<p><Ref v={v.ref}/> · 纳入合并 {v.group}。实装可分配 {v.assigned.supply??'待核'}，缺 {v.assigned.supplyGap??'未知'} 颗。</p>:<Supply supply={v}/>}
-        <small>{v.binding} · {v.quantity} {v.unit}{v.default?'（当前项目批量）':''} × {v.factor} 板 × 每板 {v.use} 颗。实装 {v.rows[0].demand} 颗，{v.source} · 报价第 {v.rows[0].line} 行</small>
+      {rows.map((v,i)=><div key={idx+'-'+i}>{v.group?<p><EvidenceLink kind="part" target={v.ref} {...{turn,task,stale}}/> · 纳入合并 {v.group}。实装可分配 {v.assigned.supply??'待核'}，缺 {v.assigned.supplyGap??'未知'} 颗。</p>:<Supply supply={v} {...{turn,task,stale:stale||historic}}/>}
+        <div className="dFine">{v.binding} · {v.quantity} {v.unit}{v.default?'（当前项目批量）':''} × {v.factor} 板 × 每板 {v.use} 颗。实装 {v.rows[0].demand} 颗，{v.source} · <EvidenceLink kind="price" target={v.ref} offer={v} row={v.rows[0]} {...{turn,task,stale:stale||historic}}>报价记录 {v.rows[0].line}</EvidenceLink></div>
       </div>)}
       {value.total>5&&<div className="dActions"><button disabled={!idx} onClick={()=>I(idx-1)}>上一页</button>{idx+1} / {Math.ceil(value.total/5)}<button disabled={(idx+1)*5>=value.total} onClick={()=>I(idx+1)}>下一页</button></div>}
     </>}
@@ -84,14 +85,17 @@ function PurchaseResult({value}){
       </div></details>
   </div>
 }
-function Supply({supply}){
+function Supply({supply,turn,task,stale}){
   const {go}=useApp()
   const {rows,ref,lot}=supply
   if(!rows?.length)return <p>缺少可用报价。请先导入同版报价表，再确认套数和装配变体。</p>
+  const row=rows[0],time=quoteTime(row)
+  const training=/练习|教学|示例/.test(row.source)
+  const link=(r,children)=><EvidenceLink kind="price" target={ref} offer={supply} row={r} {...{turn,task,stale}}>{children}</EvidenceLink>
   return <>
-    <p>按 <b>{supply.unit?lot+' 块板':lot+' 套'}</b>核算，<Ref v={ref}/> 的 {rows[0].part} 料{rows[0].availability}。
-    {rows[1]?.delta!=null&&<>换用 {rows[1].part} 料，整批{rows[1].delta>=0?'增加':'减少'} <strong>{Math.abs(rows[1].delta/100).toFixed(2)} 元</strong>。</>}</p>
-    <Delta label="报价对照" head={['物料','单价','库存']} rows={rows.slice(0,10).map(r=>[r.part,r.unitCNY?'¥ '+r.unitCNY:money(r.fen),r.stock==null?'未知':r.stock+' 颗'])}/>
+    <p><EvidenceLink kind="part" target={ref} {...{turn,task,stale}}/> {!time.known?time.issue:row.stock==null?'库存未知':row.gap>0?<>缺 {link(row,row.gap)} 颗</>:row.availability}　· {lot} {supply.unit?'块板':'套'}{training?' · 教学库存':''}。
+        {rows[1]?.delta!=null&&<>换用 {rows[1].part} 料，整批{rows[1].delta>=0?'增加':'减少'} <strong>{Math.abs(rows[1].delta/100).toFixed(2)} 元</strong>。</>}</p>
+    <Delta label="报价对照" head={['物料','单价','库存']} rows={rows.slice(0,10).map(r=>[link(r,r.part),r.unitCNY?'¥ '+r.unitCNY:money(r.fen),!quoteTime(r).known||r.stock==null?'未知':r.stock+' 颗'])}/>
     {rows.some(r=>r.date||r.expiresAt)&&<small>按当时快照核算，有效期以原单为准。{rows[0].expiresAt||rows[0].date}</small>}
     <p>来源为{rows[0].source||'导入报价'}。账面库存不能证明可贴数量。替换前请核对封装、偏压和有效容量。</p>
     <button className="dLink" onClick={()=>go('parts')}>查看报价依据与装配选项 <ArrowRight size={14}/></button>
@@ -227,20 +231,20 @@ function Turn({t}){
   const r=t.reply,stale=group.stamp!==t.basis
   const job=p.tasks.find(j=>j.id===t.runId)
   return <article className="dTurn" data-turn={t.id}>
-    {t.refs?.length>0&&<div className="dTurnRefs">{t.refs.map((v,i)=><button key={i} onClick={()=>follow(v)}><Link2 size={13}/>{v.label}</button>)}</div>}
-    {t.text&&<div className="dRequest">{t.text}</div>}
+    {t.refs?.length>0&&<div className="dTurnRefs">{t.refs.map((v,i)=><Citation key={i} turn={t} value={v}/>)}</div>}
+    {t.text&&<div className="dRequest">{t.text.split(/((?:https?:\/\/|www\.)[^\s<>"'，；。！？、）】]+)/gi).map((v,i)=>i%2?<span key={i} title="普通外部网址，不作为工程引用">{v} ↗ <small>外部网址</small></span>:v)}</div>}
     {t.kind==='note'&&<div className="dFine dEnd">本机笔记 · {stamp(t.at)}</div>}
     {r&&<div className="dProse">
       <details className="dReceipt"><summary><CircleCheck size={15}/>本机只读核对 · {stamp(t.at)} <ChevronRight size={14} className="dCaret"/></summary>
         <div>Rev.{t.revision} / #{t.seq} · 输入 {short(t.basis)}</div>
-        {r.evidence.map(f=><button className="dEvidence" key={f.kind} onClick={()=>viewTab('files')}>{f.name} · {short(f.hash)}</button>)}
+        {r.evidence.map(f=><span className="dEvidence" key={f.kind}><EvidenceLink kind="file" target={f.kind} turn={t}>{f.name}</EvidenceLink> · {short(f.hash)}</span>)}
       </details>
       {stale&&<p className="dCaution">历史核对结果，工程输入已变化。再操作前请重新核对。</p>}
-      {r.purchase?<PurchaseResult value={r.purchase}/>:r.supply&&<Supply supply={r.supply}/>}
+      {r.purchase?<PurchaseResult value={r.purchase} turn={t} stale={stale}/>:r.supply&&<Supply supply={r.supply} turn={t} stale={stale}/>}
       {r.trace&&<Trace rows={r.trace} turn={t}/>}
-      {r.layout&&<><p><Ref v={r.layout.ref}/> 的工作位置为 {fmt(r.layout.x)}。{r.layout.locked?'工程师已固定。':''}{r.layout.silkText&&<>丝印 {r.layout.silkText} 在 {fmt(r.layout.silk)}。</>}没有改动工程。</p><button className="dLink" onClick={()=>viewTab('changes')}>查看变更与待办 <ArrowRight size={14}/></button></>}
-      {r.components?.length>0&&!r.layout&&!r.supply&&<Delta head={['位号','X','Y']} rows={r.components.map(c=>[<Ref v={c.ref}/>,fmt(c.x),fmt(c.y)])}/>}
-      {r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><button key={s.id} className="dLink" onClick={()=>go('bench',{sample:s.id})}>{s.id} · {s.build}</button>)}</div></>}
+      {r.layout&&<><p><EvidenceLink kind="part" target={r.layout.ref} turn={t}/> 的工作位置为 {fmt(r.layout.x)}。{r.layout.locked?'工程师已固定。':''}{r.layout.silkText&&<>丝印 {r.layout.silkText} 在 {fmt(r.layout.silk)}。</>}没有改动工程。</p><button className="dLink" onClick={()=>viewTab('changes')}>查看变更与待办 <ArrowRight size={14}/></button></>}
+      {r.components?.length>0&&!r.layout&&!r.supply&&<Delta head={['位号','X','Y']} rows={r.components.map(c=>[<EvidenceLink kind="part" target={c.ref} turn={t}/>,fmt(c.x),fmt(c.y)])}/>}
+      {r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}
       {r.reqs&&<p>记录了 {r.reqs.length} 条需求。<button className="dLink" onClick={()=>go('plan')}>核对方案和待补条件</button></p>}
       {r.plan?.move&&<p className="dAdvice">{r.plan.move.error||('只读预览 · '+r.plan.move.ref+' 中心 X 从 '+fmt(r.plan.move.center)+' 到 '+fmt(r.plan.move.target)+'。没有调用专业版修改。')}</p>}
       {r.plan?.constraints?.length>0&&<p>约束 · {r.plan.constraints.map(s=>s.text).join(' · ')}</p>}

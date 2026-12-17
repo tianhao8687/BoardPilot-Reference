@@ -1,4 +1,4 @@
-import {PinLink} from './Inspection'
+import {PinLink,EvidenceLink} from './Inspection'
 import {Materials} from './Materials'
 import {requestedBus} from '../core/signal-scope.mjs'
 import{ImportTemplate,ExportTemplate}from'./Portable'
@@ -248,7 +248,7 @@ function PinEvidence({t,stale}){
  const r=t.result
  return <>
    {r.evidence.map(row=><div className="waEvidence" key={row.net}>
-     <div className="dRow"><b>{row.net}</b><span className="dGrow"/><span className={row.state==='match'?'waGreen':'waAlert'}>{row.firmwarePin} · {({match:'标注一致',conflict:'冲突',unknown:'未知'})[row.state]}</span></div>
+     <div className="dRow"><b><EvidenceLink kind="net" target={row.net} task={t} stale={stale}/></b><span className="dGrow"/><span className={row.state==='match'?'waGreen':'waAlert'}>{row.firmwarePin} · {({match:'标注一致',conflict:'冲突',unknown:'未知'})[row.state]}</span></div>
      <div className="dActions">{row.targets.map(v=><button className="dLink" disabled={stale||!v.id||p.g?.parts.find(c=>c.ref===v.ref)?.id!==v.id} title={'PCB 原件第 '+v.line+' 行 · '+v.id}
        key={v.ref+'.'+v.pin} onClick={()=>locate(v.ref,'pcb')}><ScanLine size={14}/>{v.ref}.{v.pin}</button>)}
        <PinLink rows={r.evidence} task={t} net={row.net} stale={stale}>{row.source} 第 {row.line} 行</PinLink></div>
@@ -390,8 +390,8 @@ function Requirement({t,Purchase,archived}){
     {result?.mode==='question'&&<Answer t={t} j={j} stale={!fresh}/>}
     {result?.evidence&&<PinEvidence t={t} stale={!fresh}/>}
     {fresh&&t.provider==='codex'&&result?.verified&&result.evidence?.some(k=>k.state==='conflict')&&<button className="dLink" onClick={()=>go('decisions')}>到决策中心核对引脚</button>}
-    {result?.rows&&t.role==='procurement'&&<Purchase value={result}/>}
-    {result?.checks?.map(r=><div key={r.net}>{r.net}　{r.firmwarePin||'未知'}　{r.line?<PinLink rows={result.checks} net={r.net} task={t} stale={!fresh}>第 {r.line} 行</PinLink>:''}　{({match:'标注一致',unknown:'待核对',conflict:'冲突'})[r.state]}</div>)}
+    {result?.rows&&t.role==='procurement'&&<Purchase value={result} task={t} stale={!fresh}/>}
+    {result?.checks?.map(r=><div key={r.net}><EvidenceLink kind="net" target={r.net} task={t} stale={!fresh}/>　{r.firmwarePin||'未知'}　{r.line?<PinLink rows={result.checks} net={r.net} task={t} stale={!fresh}>第 {r.line} 行</PinLink>:''}　{({match:'标注一致',unknown:'待核对',conflict:'冲突'})[r.state]}</div>)}
     {result?.advice&&<details className="waInfo"><summary>固件建议 · 只读{!fresh?' · 旧版本':''}</summary>
        {result.advice.map(v=><p key={v.net}>{v.net} {v.line?'L'+v.line:''}　{v.note}</p>)}
     </details>}

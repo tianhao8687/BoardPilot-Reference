@@ -209,8 +209,8 @@ export function Drawing({hidden}){
       </label>
     </div>}
     {peek&&<div className="dSpot" role="status">
-      <div className="dSpotText"><b>{busy?'正在定位…':shown?'已定位器件 '+spot.ref+'，焊盘位置待确认':spot?.reason||'缺少可定位的同版器件'}</b>
-      {focus&&<small>板端 {focus.ref}.{focus.pin}{focus.line?' · PCB 原件第 '+focus.line+' 行':''}</small>}</div>
+      <div className="dSpotText"><b>{busy?'正在定位…':shown?'已定位器件 '+spot.ref+(focus?.pin?'，焊盘位置待确认':''):spot?.reason||'缺少可定位的同版器件'}</b>
+      {focus&&<small>板端 {focus.ref}{focus.pin?'.'+focus.pin:''}{focus.line?' · PCB 原件第 '+focus.line+' 行':''}</small>}</div>
     </div>}
     {!peek&&!!drawing&&<div className="dSpot">
       <div className="dSpotText"><b>{spot?.reason||refLabel||'正在定位'}{shown&&role&&!spot.annotation?' · '+role:''}</b>

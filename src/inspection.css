@@ -33,3 +33,15 @@
  .ixFinding{font-size:14px;gap:4px 10px}
  .ixCode pre{font-size:13px}
 }
+
+.ixObject{overflow-wrap:anywhere}
+.ixFull{flex:1;max-height:none;min-height:130px;border:0}
+.ixObject .ixCode{margin:16px 0 10px}
+.ixObject .ixCode pre span{white-space:pre-wrap;overflow-wrap:anywhere;width:auto;padding:8px}
+.ixNotice{color:#8f4704;font-weight:550}
+.ixMath{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;background:#fff7ec;border-left:3px solid #be5f08;padding:10px 12px;margin:14px 0}
+.ixMath b{font:600 19px/1.6 Consolas,monospace}
+.ixMath strong{color:#923300}
+.ixList>div,.ixRecord{border-bottom:1px solid var(--d-line);padding:8px 0}
+.ixList b{display:inline-block;min-width:90px;font-family:Consolas,monospace}
+.ixObject .dLink{margin-top:16px}

@@ -1,7 +1,10 @@
 // Read only. Resolve a reference inside the selected conversation, never a client supplied path.
-import {check,trace,pinText} from '../core/sources.mjs'
+import Papa from 'papaparse'
+import {finger} from './store.mjs'
+import {nextQuoteChange,quoteTime,omitted} from '../core/pricing.mjs'
+import {check,trace,pinText,parseParts,quote,quoteForSets} from '../core/sources.mjs'
 import {activeConfig,resolvePorts} from '../core/pin-config.mjs'
-import {threadStamp} from './threads.mjs'
+import {threadStamp,assertThreadRefs} from './threads.mjs'
 import {assertLatest,body,findAttempt,findItem,findReq} from './agents/ledger.mjs'
 import {inputKey,inspectPins} from './agents/facts.mjs'
 import {sha} from './eda.mjs'
@@ -85,9 +88,132 @@ function pins(db,p,d,ctx){
   return {net:row.net,line:row.line,state:row.state,boardPin:row.boardPin,firmwarePin:row.firmwarePin,
     focus,ends:ends.map(v=>({ref:v.ref,pin:v.pin})),code,file:p.files.fw.name,hash:d.firmware}
 }
+// CSV line numbers in saved results count non-empty records, not physical lines.
+// Use the importer's delimiter rules and the parser's cursor to preserve quoted newlines.
+export function csvRecord(text,record){
+  const raw=text.replace(/^\uFEFF/,'')
+  const leading=raw.match(/^[\r\n]*/)[0].length
+  const input=raw.slice(leading).replace(/[\r\n]+$/,'')
+  let n=0,start=0,found
+  Papa.parse(input,{delimitersToGuess:[',','\t',';'],step({data,meta},parser){
+    if(data.join('').trim()&&++n===record){
+      const value=input.slice(start,meta.cursor).replace(/(\r\n|\n|\r)$/,'')
+      const line=raw.slice(0,leading+start).split(/\r\n|\r|\n/).length
+      found={line,text:value.slice(0,12000),truncated:value.length>12000}
+      parser.abort()
+    }
+    start=meta.cursor
+  }})
+  return check(found,stale)
+}
+function projectFile(db,p,key,hash){
+  const f=p.files[key]
+  check(f&&hash&&f.hash===hash&&(!f.board||f.board===p.board)&&(!f.rev||f.rev===p.rev)&&(!f.variant||f.variant===p.variant),stale)
+  const bytes=db.get(hash)
+  check(sha(bytes)===hash,stale)
+  return {file:f.name,hash,data:bytes}
+}
+function resolveDetails(db,p,d,{thread,turn,task}){
+  const {kind,key,hash}=d
+  check(typeof key==='string'&&key.length>0&&key.length<=320&&typeof hash==='string',denied)
+  const reply=turn?.reply,refs=turn?.refs||[]
+  const cited=(type,match)=>{
+    const ref=refs.find(v=>v.type===type&&match(v))
+    if(ref)assertThreadRefs(db,p,[ref])
+    return !!ref
+  }
+  const intro=!turn&&!task
+  const purchase=task?.role==='procurement'&&task.provider==='local'?task.result:reply?.purchase
+  const offers=purchase?.rows||[]
+  const nets=task?.role==='signal'?task.result?.checks||task.result?.evidence:reply?.trace
+  const signals=nets||[]
+  if(kind==='part'){
+    check(hash===p.files.geometry?.hash,stale)
+    const found=p.g?.parts.filter(v=>v.ref===key)||[]
+    check(found.length===1,'VERIFY_FAILED · 这张板上没有唯一的 '+key+'，请核对位号。')
+    const part=found[0]
+    check(d.object===part.id,stale)
+    check(reply?.components?.some(v=>v.ref===key&&v.id===part.id)||reply?.layout?.ref===key||
+      signals.some(v=>v.refs?.includes(key)||v.tests?.includes(key)||v.targets?.some(t=>t.ref===key&&t.id===part.id))||
+      offers.some(v=>v.ref===key)||cited('object',v=>v.ref===key&&v.pcbObjectId===part.id)||
+      intro&&thread.kind==='procurement'&&key===p.ref,denied)
+    return {title:key,hash,focus:{ref:key,id:part.id,line:part.line},x:part.x,y:part.y,side:part.side,locked:part.locked}
+  }
+  if(kind==='net'){
+    check(hash===(p.files.pcb||p.files.geometry)?.hash,stale)
+    check(signals.some(v=>(v.name||v.net)===key)||cited('net',v=>v.ref===key)||
+      intro&&thread.kind==='signal'&&trace(p).some(v=>v.name===key),denied)
+    const rows=p.pcb.filter(r=>r.board===p.board&&r.name===key&&r.scope!=='local')
+    check(rows.length,'VERIFY_FAILED · 当前板没有可唯一核对的公共网络端点。')
+    const ends=rows.map(({ref,pin,line})=>({ref,pin,line}))
+    return {title:key,hash,ends}
+  }
+  if(kind==='sample'){
+    check(hash===d.stamp&&(reply?.samples?.some(v=>v.id===key)||cited('sample',v=>v.ref===key)),denied)
+    const samples=p.samples.filter(v=>v.id===key&&(!v.rev||v.rev===p.rev)&&(!v.variant||v.variant===p.variant))
+    check(samples.length===1,stale)
+    const s=samples[0]
+    const records=p.logs.filter(v=>v.sample===s.id).map(v=>({
+      line:v.line,file:v.file,build:v.build,result:v.result,condition:v.condition,point:v.point,time:v.time,
+      current:!!v.linked&&s.epoch===v.epoch&&s.build===v.build&&s.part===v.part&&!!v.condition
+    }))
+    return {title:key,part:s.part,ref:s.ref,build:s.build,hash:finger(s),records}
+  }
+  if(kind==='price'){
+    check(Number.isSafeInteger(d.lot)&&Number.isSafeInteger(d.record)&&typeof d.part==='string',denied)
+    const group=offers.find(v=>v.ref===key&&v.lot===d.lot&&v.file===hash&&v.rows.some(r=>r.line===d.record&&r.part===d.part))
+    const primary=intro&&thread.kind==='procurement'&&key===p.ref&&quoteForSets(p).some(v=>v.part===d.part&&v.line===d.record)
+    check(group||primary&&d.lot===p.lot,denied)
+    const {file,data}=projectFile(db,p,'parts',hash)
+    const text=decode(data)
+    const fromFile=parseParts(text).find(v=>v.line===d.record&&v.ref===key&&v.part===d.part)
+    const row=(group?quote(p.parts,key,group.lot,omitted(p,key)):quoteForSets(p)).find(v=>v.part===d.part&&v.line===d.record)
+    check(row&&fromFile&&fromFile.stock===(p.parts.find(v=>v.line===d.record)?.stock)&&fromFile.qty===row.qty,stale)
+    const {part,demand,order,stock,gap,qty,source,availability,extra,moq,multiple,pack,nominal}=row
+    const {known,issue}=quoteTime(fromFile)
+    const lot=group?.lot??(demand?demand/qty:null)
+    return {title:key,file,hash,lot,part,demand,order,stock,gap,qty,source,availability,extra,moq,multiple,pack,nominal,
+      pooled:!!group?.group,issue,validUntil:nextQuoteChange([fromFile]),record:d.record,...(known?csvRecord(text,d.record):{})}
+  }
+  check(kind==='file'&&Object.hasOwn(p.files,key)&&p.files[key].hash===hash,denied)
+  check(reply?.evidence?.some(v=>v.kind===key&&v.hash===hash)||cited('file',v=>v.fileHash===hash),denied)
+  const {file,data}=projectFile(db,p,key,hash)
+  // Select a row only from existing evidence. No client-supplied line, URI or file system path.
+  const base={file,title:file,hash,size:data.length}
+  if(key==='fw'){
+    const ref=signals.find(v=>!v.reason&&v.line&&v.bound)
+    if(ref){
+      const allowed=pinRows(p,{thread,turn}).find(v=>v.net===ref.name&&v.line===ref.line)
+      check(allowed,denied)
+      const [row]=readSource(db,p,hash,ref.line,p.fw.text.split(/\r?\n/)[ref.line-1],0)
+      return {...base,...row}
+    }
+  }
+  if(key==='parts'){
+    const row=offers[0]?.rows?.[0]
+    if(row&&quoteTime(row).known)return {...base,...csvRecord(decode(data),row.line)}
+  }
+  if(key==='log'){
+    const row=p.logs.find(v=>v.hash===hash&&reply?.samples?.some(s=>s.id===v.sample))
+    if(row)return {...base,...csvRecord(decode(data),row.line)}
+  }
+  if(['input','geometry','pcb','sch','manual','fw'].includes(key)){
+    const line=key==='geometry'&&p.g?.parts.find(v=>reply?.components?.some(c=>v.id===c.id))?.line||
+      key==='pcb'&&p.pcb.find(v=>v.board===p.board&&signals.some(s=>s.name===v.name))?.line||
+      key==='input'&&reply?.reqs?.length&&p.reqs?.[0]?.line
+    if(Number.isSafeInteger(line)&&line>0){
+      const text=decode(data).split(/\r\n|\n|\r/)[line-1]
+      if(text)return {...base,line,text:text.slice(0,12000),truncated:text.length>12000}
+    }
+  }
+  return {...base,notice:'这条引用只标记了文件，没有经过核对的原行。'}
+}
+const fields={pins:['geometry','firmware','net','line','conflicts'],part:['key','hash','object'],
+  price:['key','hash','lot','record','part'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
 export function inspectReference(db,p,seq,d){
   const keys=['kind','project','board','doc','revision','variant','stamp','thread','turn','item','attempt','epoch','input']
-  check(d?.kind==='pins'&&exact(d,[...keys,'geometry','firmware','net','line','conflicts']),denied)
+  check(typeof d?.kind==='string'&&Object.hasOwn(fields,d.kind)&&exact(d,[...keys,...fields[d.kind]]),denied)
   const ctx=context(db,p,seq,d)
-  return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,...pins(db,p,d,ctx)}
+  const value=d.kind==='pins'?pins(db,p,d,ctx):resolveDetails(db,p,d,ctx)
+  return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,...value}
 }
