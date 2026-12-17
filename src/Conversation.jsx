@@ -1,3 +1,5 @@
+import {Materials} from './Materials'
+import {engineeringText} from '../core/request.mjs'
 import {PinLink,EvidenceLink,Citation} from './Inspection'
 import{quoteTime,nextQuoteChange}from'../core/pricing.mjs'
 import {pinText}from'../core/sources.mjs'
@@ -240,6 +242,7 @@ function Turn({t}){
         {r.evidence.map(f=><span className="dEvidence" key={f.kind}><EvidenceLink kind="file" target={f.kind} turn={t}>{f.name}</EvidenceLink> · {short(f.hash)}</span>)}
       </details>
       {stale&&<p className="dCaution">历史核对结果，工程输入已变化。再操作前请重新核对。</p>}
+      {!stale&&(r.needSignals||r.needQuote)&&<Materials r={{id:t.id,plan:{...r.plan,source:t.text,supply:r.purchase},turn:t}}/>}
       {r.purchase?<PurchaseResult value={r.purchase} turn={t} stale={stale}/>:r.supply&&<Supply supply={r.supply} turn={t} stale={stale}/>}
       {r.trace&&<Trace rows={r.trace} turn={t}/>}
       {r.layout&&<><p><EvidenceLink kind="part" target={r.layout.ref} turn={t}/> 的工作位置为 {fmt(r.layout.x)}。{r.layout.locked?'工程师已固定。':''}{r.layout.silkText&&<>丝印 {r.layout.silkText} 在 {fmt(r.layout.silk)}。</>}没有改动工程。</p><button className="dLink" onClick={()=>viewTab('changes')}>查看变更与待办 <ArrowRight size={14}/></button></>}
@@ -249,7 +252,7 @@ function Turn({t}){
       {r.plan?.move&&<p className="dAdvice">{r.plan.move.error||('只读预览 · '+r.plan.move.ref+' 中心 X 从 '+fmt(r.plan.move.center)+' 到 '+fmt(r.plan.move.target)+'。没有调用专业版修改。')}</p>}
       {r.plan?.constraints?.length>0&&<p>约束 · {r.plan.constraints.map(s=>s.text).join(' · ')}</p>}
       {r.plan?.requirements?.some(t=>t.provider!=='local')&&<p className="dCaution">只读核对不会派单。{r.plan.requirements.filter(t=>t.provider!=='local').map(i=>i.provider+' · '+i.title).join('，')} 尚未执行。</p>}
-      {r.error&&<p className="dCaution">{r.error}</p>}
+      {r.error&&(!r.needQuote||stale)&&<p className="dCaution">{r.error}</p>}
     </div>}
     {t.kind==='model'&&<TaskResult j={job} turn={t}/>}
     {t.kind==='action'&&<div className="dLog">
@@ -314,7 +317,9 @@ export function Composer(){
   const {p,planners,open,go,busy,toast}=useApp()
   const {ui,group,edit,send,pop,stage,composer,follow,flush,focusInput}=useDesk()
   const [menu,M]=useState(''),[waiting,W]=useState(false),[composing,C]=useState(false)
-  const root=useRef()
+  const root=useRef(),sending=useRef(false)
+  const text=engineeringText(ui.draft).replace(/(?:不要|不得|禁止|不准|无需|不用|不|别)(?:再)?(?:改板|改固件|外发|发送|写入|上传|下单|烧录|移动|申请改板)/g,'')
+  const protectedRequest=/codex|workbuddy|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
   const installed=planners.filter(x=>x.installed)
   const model=installed.find(x=>x.id===ui.model)
   const missing=ui.refs.some(r=>r.source && r.source!==group.source)
@@ -332,15 +337,18 @@ export function Composer(){
     if(e&&e.offsetWidth){e.style.height='auto';e.style.height=Math.min(135,Math.max(42,e.scrollHeight))+'px'}
   },[ui.draft])
   async function issue(op){
-    if(waiting||busy||!ui.draft.trim()||composing)return
+    if(waiting||busy||sending.current||!ui.draft.trim()||composing)return
+    if(op!=='note'&&missing)return toast('引用属于旧图纸，请移除后重新选择。',true)
     if(op==='send'){
-      if(!model)return M('manual')
-      return M('grant')
+      if(protectedRequest){M('');return pop('assignment')}
+      if(model)return M('grant')
+      if(ui.model)return M('model')
+      op='check'
     }
-    M('');W(true)
+    M('');sending.current=true;W(true)
     try{
       if(await send(op,op==='model'?{model:model.id,consent:true}:{}))focusInput()
-    }finally{W(false)}
+    }finally{sending.current=false;W(false)}
   }
   function pick(k){M(menu===k?'':k)}
   return <div className="dComposerWrap"><div ref={root} className="dComposer">
@@ -353,7 +361,11 @@ export function Composer(){
       </>}
       {menu==='model'&&<>
         <strong>本轮处理方式</strong>
-        <button onClick={()=>{edit({model:''});M('')}}>仅本机 · 手动核对 {!model&&<Check size={14}/>}</button>
+        <button onClick={()=>{edit({model:''});M('');focusInput()}}>本机核对 · 回车即查 {!ui.model&&<Check size={14}/>}</button>
+        <button disabled={missing} onClick={()=>{M('');pop('assignment')}}><ClipboardList size={15}/>委托</button>
+        <button disabled={!ui.draft.trim()} onClick={()=>issue('note')}><NotebookPen size={15}/>保存为本机笔记</button>
+        <button onClick={()=>M('safety')}><ShieldCheck size={14}/>写入前确认</button>
+        {ui.model&&!model&&<p role="alert">原选模型不可用。请明确选择处理方式，未改派。</p>}
         {planners.map(m=><button key={m.id} disabled={!m.installed} onClick={()=>{M('');edit({model:m.id})}}>{m.name} · {m.installed?'只读拆分':'未安装'}{model?.id===m.id&&<Check size={14}/>}</button>)}
         <button onClick={()=>{M('');pop('settings')}}>模型与连接 <ChevronRight size={14}/></button>
       </>}
@@ -367,14 +379,6 @@ export function Composer(){
         <p>只向本地模型传递这条文字。引用供核对使用，原始图纸和附件不传给模型。任务建议仍需确认。</p>
         <button className="dLink" disabled={!!active||missing||ui.draft.length>500} onClick={()=>issue('model')}>{active?'本机规划器正忙':ui.draft.length>500?'请缩短到 500 字以内':'授权本次拆分'}</button>
         <button onClick={()=>issue('note')}>仅记为本机笔记</button>
-      </>}
-      {menu==='manual'&&<>
-        <strong>当前未调用模型</strong>
-        <button onClick={()=>{M('');pop('assignment')}} disabled={missing}><ClipboardList size={15}/>预览委托与外部 Agent</button>
-        <button onClick={()=>issue('check')} disabled={missing}><ScanLine size={15}/>按当前工程做只读核对</button>
-        <button onClick={()=>issue('note')}><NotebookPen size={15}/>保存为本机笔记</button>
-        <button onClick={()=>{M('');open('dispatch',{goal:ui.draft})}}><ClipboardList size={15}/>手动分配任务</button>
-        {installed.length>0&&<button onClick={()=>M('model')}><Cpu size={15}/>选择本地模型</button>}
       </>}
     </div>}
     {ui.refs.length>0&&<div className="dCitations">
@@ -390,14 +394,13 @@ export function Composer(){
       }}/>
     <div className="dBar">
       <Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>
-      <button className="waDelegate" disabled={waiting||!!busy} title="先预览，再逐项授权" onClick={()=>{M('');pop('assignment')}}><ClipboardList size={15}/>委托</button>
-      <button title="权限设置" onClick={()=>pick('safety')}><ShieldCheck size={14}/><span className="waConfirm">写入前确认</span><ChevronDown size={13}/></button>
       <span className="dGrow"/>
-      <button title="选择本地模型" onClick={()=>pick('model')}><Cpu size={15}/>{model?.name||'工程助手'}<ChevronDown size={13}/></button>
-      <button className="dSend" aria-label="发送或选择核对方式" disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
+      <button className="bpMode" title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
+        {protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
+      <button className="dSend" aria-label={protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
-  <div className="dUnder"><span><LockKeyhole size={12}/>{stage==='保存冲突'?'保存冲突':stage==='保存中'?'正在保存…':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
+  <div className="dUnder"><span><LockKeyhole size={12}/>{stage==='保存冲突'?'保存冲突':stage==='保存中'?'正在保存…':protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
     <span>{p.slot||p.board} / Rev.{p.rev} · {p.kit?'练习板':p.g?.readOnly?'只读':p.variant}</span></div>
   </div>
 }

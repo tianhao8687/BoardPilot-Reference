@@ -235,7 +235,7 @@ export class Work{
       check(p.seq===seq,'STALE_BASE · 工程已变化，请重新选择')
       return {...busInputs(p),planners:localModels(),providers:available(db,this.buddy)}
    }
-   if(d.op==='reviewInputs'){
+   if(d.op==='reviewInputs'||d.op==='reviewQuestion'){
       check(p.seq===seq,'STALE_BASE · 工程已变化，请重新选择')
       const {review,ticket}=stageInputs(db,p,d)
       return {review,ticket}
@@ -261,7 +261,7 @@ export class Work{
      if(d.op==='permissionProbe')return this.permission.open(cur,d)
      if(d.op==='permissionDecision')return this.permission.decide(key,d)
      if(d.op==='newWorkflow')return this.workflow(cur,d,true)
-     if(d.op==='commitInputs')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
+     if(d.op==='commitInputs'||d.op==='commitQuestion')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
      if(d.op==='revise')return deriveRequest(db,cur,d,(row,req)=>initialize(db,cur,req,row,this.buddy),stateKey)
      if(d.op==='plan')return prepare(db,cur,d,this.buddy)
      if(d.op==='start')return this.create(cur,d)

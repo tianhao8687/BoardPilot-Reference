@@ -1,4 +1,4 @@
-.bpMaterials{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 14px;border:1px solid #d3e2f9;border-radius:9px;background:#f5f9ff}
+.bpMaterials{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px 14px;border:1px solid #d3e2f9;border-radius:9px;background:#f5f9ff}
 .bpMaterials>div{flex:1 1 165px;display:grid;gap:4px}
 .bpMaterials b,.bpInputDialog h4{font-size:14px;font-weight:600;margin:0}
 .bpMaterials small,.bpInputDialog small{color:var(--d-help);line-height:1.65}
@@ -13,3 +13,16 @@
 .bpInputFigures{padding:10px 12px;background:#f1f6fc;border-radius:7px}
 .bpInputDialog .waAlert{color:#9f4906}
 .bpInputDialog .dActions{display:flex;flex-wrap:wrap}
+
+.bpMaterials .bpTask,.bpInputDialog .dActions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+.bpTask>span{font-size:13px;flex:1 1 175px;line-height:1.6}
+.bpInputDialog{width:100%;min-width:0;outline:none;scroll-margin-block:10px}
+.bpInputDialog .waForm{background:none;padding:6px 0 0}
+.bpInputDialog summary{color:var(--d-blue);cursor:pointer}
+.bpInputDialog .dActions{position:static}
+.bpInputDialog label,.bpInputDialog fieldset,.bpInputDialog select{min-width:0;max-width:100%}
+.bpScope,.bpCompare{display:grid;gap:5px;overflow-wrap:anywhere;border-left:3px solid #2563bd;background:#f2f7ff;padding:9px 12px;line-height:1.6}
+.bpCompare{background:#fff6e7;border-color:#ac5b08;color:#834300}
+.bpScope strong{color:#8a4600}
+.bpCompare button{justify-self:start;background:white}
+.dBar .bpMode{font-weight:550;color:#214c8d}

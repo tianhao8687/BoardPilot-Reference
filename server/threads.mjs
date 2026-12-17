@@ -1,3 +1,5 @@
+import {requestedBus} from '../core/signal-scope.mjs'
+import {extractFacts} from './agents/facts.mjs'
 import {quoteTime}from'../core/pricing.mjs'
 import { engineeringText,requirements,coverage } from '../core/request.mjs'
 import { check, clean, trace, quote } from '../core/sources.mjs'
@@ -232,10 +234,27 @@ function answer(p,source,refs,selected) {
     reply.roles.push('plan')
   }
   if (!reply.roles.length&&!reply.components.length) reply.error='未找到能直接核对的对象。请补充位号、网络、批量或样机编号，或手动分配任务。'
+  const bus=requestedBus(text)
+  if(brief.requirements.some(v=>v.role==='signal')&&(bus.controllers.length||bus.nets.length||/引脚|固件/.test(text))){
+    const facts=extractFacts(p,{},brief)
+    if(facts.missing.length){
+      reply.needSignals=facts.missing.join('、')
+      // A trace for another active branch would look like an answer to this question.
+      if(bus.controllers.length||bus.nets.length)delete reply.trace
+    }
+  }
+  if(supply&&(!supply.total||supply.rows.some(g=>g.rows.some(t=>t.demand&&(t.stock==null||t.expired)))))
+    reply.needQuote=supply.error||'库存或报价待核对'
   reply.evidence=Object.entries(p.files).filter(([k])=>['geometry','parts','pcb','sch','log','fw','input'].includes(k)).map(([kind,f])=>({kind,hash:f.hash,name:f.name}))
   return reply
 }
 
+// Preserve any unrelated draft, references and scroll position when rechecking a saved question.
+export function recheckQuestion(db,p,thread,question){
+  const {text,refs,selected}=question
+  assertThreadRefs(db,p,refs)
+  return append(db,p,thread,{kind:'check',text,refs,selected,recheckOf:question.id,reply:answer(p,text,refs,selected)})
+}
 export function editThread(db,p,d) {
   initial(db,p)
   if(d.op==='new') {
@@ -270,7 +289,7 @@ export function editThread(db,p,d) {
   if(d.op==='check')assertThreadRefs(db,p,t.ui.refs)
   const reply=d.op==='check'?answer(p,text,t.ui.refs,t.ui.target):null
   return db.transaction(()=>{
-    const uid=append(db,p,t.id,{kind:d.op,text,refs:t.ui.refs,reply})
+    const uid=append(db,p,t.id,{kind:d.op,text,refs:t.ui.refs,selected:t.ui.target,reply})
     if(t.title==='新对话')db.sql('UPDATE bp_threads SET title=? WHERE id=?',text.replace(/\s+/g,' ').slice(0,28),t.id)
     const next=saveUI(db,t,d.version,{...t.ui,draft:'',refs:[]})
     return {...next,turn:uid}

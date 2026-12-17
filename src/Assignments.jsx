@@ -1,3 +1,4 @@
+import {requirements,engineeringText} from '../core/request.mjs'
 import {PinLink,EvidenceLink} from './Inspection'
 import {Materials} from './Materials'
 import {requestedBus} from '../core/signal-scope.mjs'
@@ -72,7 +73,10 @@ export function useAssignments(store,active){
          ctx.cursor=0;ctx.events=[]
          try{localStorage.setItem('boardpilot.access.changed',crypto.randomUUID())}catch{}
       }
-      if(op==='commitInputs'){
+      if(op==='commitQuestion'){
+        await load(p.id)
+        toast('资料已保存，原问题已在本机重新核对。')
+      }else if(op==='commitInputs'){
         jump.current={thread,request:answer.request}
         await load(p.id)
         toast('资料已保存，已接续原委托。没有外发或改板。')
@@ -157,6 +161,33 @@ export function Providers(){
    {a.warn&&<p role="alert" className="dCaution">{a.warn}</p>}
  </>
 }
+function PlanScope({p,ui,inputs,nets,controller,actor}){
+ const text=engineeringText(ui.draft)
+ const named=/codex/i.test(text)||actor==='codex'
+ const sig=/引脚|管脚|固件|SDA|SCL|I[²2]C|线序|GPIO/i.test(text)
+ const selected=inputs.branches?.find(v=>v.key===inputs.target)
+ const host=inputs.providers?.find(v=>v.provider==='codex')
+ let plan
+ try{plan=requirements(p,ui.draft,ui.refs,ui.target)}catch(e){return <p role="alert">{e.message}</p>}
+ const move=plan.move
+ return <div className="bpScope" aria-label="本轮范围">
+   <b>仅生成本机清单 · 未发送，未改板</b>
+   <div>{plan.requirements.map(v=>(names[v.provider]||v.provider)+' · '+v.title).join('，')||'尚未识别可执行的项目，先写明对象和动作。'}</div>
+   {named&&<>
+     <strong>Codex · {host?.status==='ready'?'待逐项授权':'未接通或待检测，不会改派'}</strong>
+     {sig?<div>待核对片段　{controller||'未选控制器'} · {nets.join('、')||'未选网络'} · {p.fw.name||'缺配置'}
+       {selected?.controller===controller?' 第 '+selected.lines.join('、')+' 行':'，需核对构建目标'}。仅在另行授权后，才可发送匹配的端点和定义行。</div>:
+       <div>仅支持授权范围内的工程问答和引脚核对。具体片段会在执行前列出。</div>}
+     <small>外部服务可能计费。未授权前不发送任何内容，不提供整份工程。</small>
+   </>}
+   {move&&(move.error?<div>{move.error}</div>:move.actions?.length?move.actions.map(v=><div key={v.id}>{v.name}　X {(v.from/1000).toFixed(3)} → {((v.from+v.x)/1000).toFixed(3)} mm</div>):
+     <div>{move.ref}　X {move.center} → {move.target} mm</div>)}
+   {ui.refs.length>0&&<div>本地引用　{ui.refs.map(v=>v.label).join('、')}</div>}
+   {/外发|发给|上传|转给|发往/.test(text)&&<div>本次不会上传附件或转给收件人。清单不能代替外发授权。</div>}
+   {/改板|写入|移动|[上下左右平]移|烧录|下单/.test(text)&&<div>本轮只看预览。图纸变更须到副本逐项复核，不能自动写入、烧录或下单。</div>}
+ </div>
+}
+
 export function PlanDialog(){
  const {pop,ui,edit,assignments:a,focusInput,group}=useDesk()
  const {p}=useApp()
@@ -181,7 +212,7 @@ export function PlanDialog(){
    return()=>{valid=false;el.close()}
  },[])
  async function plan(){
-   const ok=await a.act('plan',{provider:actor,planners,scope:{nets,controller,...(buddy?{channel:wbChannel,parts:parts.split(/[\s,，、;；]+/).filter(Boolean)}:{})}})
+   const ok=await a.act('plan',{provider:/codex|workbuddy/i.test(engineeringText(ui.draft))?'auto':actor,planners,scope:{nets,controller,...(buddy?{channel:wbChannel,parts:parts.split(/[\s,，、;；]+/).filter(Boolean)}:{})}})
    if(ok)close()
    else F('创建未完成。请检查原文、引用和本次选区。')
  }
@@ -191,11 +222,12 @@ export function PlanDialog(){
     <div className="waForm">
       <small>{p.name}　/　{p.rev}　/　{group.thread.title}</small>
       <label>本轮原文<textarea aria-label="委托原文" rows={3} value={ui.draft} onChange={e=>edit({draft:e.target.value},100)} placeholder="例如，请 Codex 核对 I2C2 固件引脚，再查 C8 库存。"/></label>
-      <label>引脚核对与工程问答<select value={actor} aria-label="委托执行者" onChange={e=>A(e.target.value)}>{['auto','codex','workbuddy','local','human'].map(k=><option key={k} value={k}>{names[k]}</option>)}</select></label>
+      <PlanScope {...{ui,inputs,nets,controller,actor,p}}/>
+      <label>引脚核对与工程问答<select disabled={/codex|workbuddy/i.test(engineeringText(ui.draft))} value={/codex|workbuddy/i.test(engineeringText(ui.draft))?'auto':actor} aria-label="委托执行者" onChange={e=>A(e.target.value)}>{['auto','codex','workbuddy','local','human'].map(k=><option key={k} value={k}>{names[k]}</option>)}</select></label>
       {buddy&&<BuddyForm p={p} channel={wbChannel} setChannel={WC} parts={parts} setParts={WP}/>}
       {signal&&<>
          {!!inputs.controllers.length&&<label>固件控制器<select aria-label="固件控制器" value={controller} onChange={e=>C(e.target.value)}><option value="">请指定</option>{inputs.controllers.map(c=><option key={c}>{c}</option>)}</select></label>}
-         {!!inputs.branches?.length&&!inputs.target&&<small>配置包含多个目标。可先记录委托，再点“补充资料”选择分支。</small>}
+         {!!inputs.branches?.length&&!inputs.target&&<small>配置包含多个目标。可先记录委托，再点“补固件配置”选择分支。</small>}
          {!inputs.loaded?<small>正在读取工程选区…</small>:inputs.choices.length>0?<fieldset><legend>选取同一总线的 SDA 和 SCL</legend><div>{inputs.choices.map(n=><label key={n}><input type="checkbox" checked={nets.includes(n)} onChange={e=>N(e.target.checked?[...nets,n]:nets.filter(v=>v!==n))}/>{n}</label>)}</div></fieldset>:<small>缺 PCB 网络，先保存要求，再补齐资料。</small>}
       </>}
       <details className="waInfo">

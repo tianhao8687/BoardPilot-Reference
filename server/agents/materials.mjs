@@ -4,7 +4,7 @@ import {requirements} from '../../core/request.mjs'
 import {check} from '../../core/sources.mjs'
 import {pinConfig,resolvePorts,activeConfig} from '../../core/pin-config.mjs'
 import {requestedBus} from '../../core/signal-scope.mjs'
-import {assertThreadRefs} from '../threads.mjs'
+import {assertThreadRefs,threadStamp,recheckQuestion} from '../threads.mjs'
 import {sha} from '../eda.mjs'
 import {snapshot,extractFacts,jsonHash} from './facts.mjs'
 import {assertLatest,findReq,body} from './ledger.mjs'
@@ -22,7 +22,7 @@ export function busInputs(p){
      let nets=[],issue=null
      try{nets=resolvePorts(p,branch).pins.map(t=>t.net)}
      catch(e){issue=e.message}
-     branches.push({key:branch.key,controller,nets,issue})
+     branches.push({key:branch.key,controller,nets,issue,lines:branch.pins.map(v=>v.line)})
    }
  }catch{}
  const controllers=unique([...branches.map(t=>t.controller),...(p.fw.text||'').matchAll(/\.Signal=(I2C\d*)_(?:SDA|SCL)/gi)].map(t=>typeof t==='string'?t:t[1].toUpperCase()))
@@ -87,26 +87,39 @@ function bindSignals(p,req,m){
  return scope
 }
 
+function questionContext(db,p,d){
+ const row=db.one('SELECT body FROM bp_turns WHERE id=? AND thread=?',d.previous,d.thread)
+ const turn=row&&body(row)
+ check(turn?.kind==='check'&&turn.projectId===p.id&&turn.id===d.previous,'SCOPE_DENIED · 需要本对话中的本机核对结果')
+ check(turn.basis===threadStamp(p),'STALE_BASE · 工程输入已变化，请重新提问')
+ const plan=requirements(p,turn.text,turn.refs,turn.selected)
+ return {id:turn.id,thread:d.thread,plan,scope:{},refs:turn.refs,selected:turn.selected,baseline:{id:d.base},turn}
+}
 // Prepare on a detached project. Preview must never retain uploaded bytes or grant a task.
 export function stageInputs(db,p,d){
- const old=findReq(db,p.id,d.previous)
+ const question=d.op==='reviewQuestion'||d.op==='commitQuestion'
+ const old=question?questionContext(db,p,d):findReq(db,p.id,d.previous)
  check(d.thread===old.thread&&!old.nativeOrder&&!old.workflow,'SCOPE_DENIED · 仅可从原委托补资料，固定执行单或模板请另行重绑')
- assertLatest(db,p.id,old.id)
+ if(!question)assertLatest(db,p.id,old.id)
  const thread=db.one('SELECT archived FROM bp_threads WHERE project=? AND id=?',p.id,old.thread)
  check(thread?.archived===0,'STALE_ATTEMPT · 请先恢复原对话')
  check(!db.option('desktop-drift:'+p.id,null)&&d.base===snapshot(p).id,'STALE_BASE · 工作区已变化，先核对当前版本')
  const pending=[],m=d.materials
- const items=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',old.id).map(body)
+ const items=question?old.plan.requirements:db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',old.id).map(body)
  const has=role=>items.some(v=>v.role===role)
  check(plain(m,['parts','target','fw','nets','controller'])&&Object.keys(m).length,'SCOPE_DENIED · '+allowed)
  const signal=['target','fw','nets','controller'].some(k=>Object.hasOwn(m,k))
  check(!signal||has('signal'),'SCOPE_DENIED · 原委托没有引脚任务')
  check(!Object.hasOwn(m,'parts')||has('procurement'),'SCOPE_DENIED · 原委托没有采购任务')
+ if(question){
+   check(!signal||old.turn.reply.needSignals,'SCOPE_DENIED · 这个问题无需补固件')
+   check(!m.parts||old.turn.reply.needQuote,'SCOPE_DENIED · 这个问题无需补报价')
+ }
  const project=structuredClone(p)
  for(const k of ['parts','fw'])if(Object.hasOwn(m,k))stageFile(project,k,m[k],pending)
  const scope=signal?bindSignals(project,old,m):old.scope
  const next=snapshot(project).id
- check(next!==d.base||!same(old.scope,scope)||old.baseline.id!==d.base,'DUPLICATE_INPUT · 与原委托相同，请继续已有工作')
+ check(next!==d.base||!question&&(!same(old.scope,scope)||old.baseline.id!==d.base),'DUPLICATE_INPUT · 与原委托相同，请继续已有工作')
  assertThreadRefs(db,project,old.refs)
  const plan=requirements(project,old.plan.source,old.refs,old.selected)
  const supply=plan.supply
@@ -120,7 +133,7 @@ export function stageInputs(db,p,d){
  const impact=items.map(t=>({id:t.id,epoch:t.epoch,role:t.role,state:t.state,provider:t.provider,input:t.input}))
  const fact=has('signal')&&signal?extractFacts(project,scope,plan):null
  const review={
-    project:p.id,previous:old.id,seq:p.seq,base:d.base,next,source:jsonHash(old.plan.source),mode:'local',
+    project:p.id,previous:old.id,seq:p.seq,base:d.base,next,source:jsonHash(old.plan.source),mode:question?'question':'local',
     priorTarget:p.fw.target||null,target:project.fw.target||null,
     selection:signal?{controller:scope.controller,nets:scope.nets,lines:fact.firmware.map(r=>r.line)}:null,
     requested:requestedBus(old.plan.source),files:pending.map(({bytes,...f})=>f),
@@ -128,12 +141,18 @@ export function stageInputs(db,p,d){
     candidateCleared:!!p.candidate&&!project.candidate,requiresReview:plan.requirements.filter(x=>x.state==='blocked').map(x=>x.title),
     previousRun:jsonHash(impact),changed:next!==d.base
  }
- return {project,scope,pending,review,ticket:jsonHash(review)}
+ return {project,scope,pending,review,ticket:jsonHash(review),turn:old.turn}
 }
 export function commitInputs(db,p,d,init,key,derive){
  check(d.confirm===true,'SCOPE_DENIED · 确认保存并重新核对，不包含任何执行权限')
- const {project,scope,pending,review,ticket}=stageInputs(db,p,d)
+ const {project,scope,pending,review,ticket,turn}=stageInputs(db,p,d)
  check(typeof d.ticket==='string'&&ticket===d.ticket,'STALE_BASE · 预览或原任务已变化，请重新比较')
+ if(turn){
+   for(const part of pending)check(db.put(part.bytes)===part.hash,'资料摘要不一致')
+   db.save(project,'work-inputs','本机核对补充资料 · '+turn.id.slice(0,10)+' · 未外发或写板')
+   const fresh=recheckQuestion(db,project,d.thread,turn)
+   return {turn:fresh,seq:project.seq,review,ticket}
+ }
  // Keep the new request, project and command receipt in one SQLite transaction.
  const change={...d,change:'refresh',base:review.next}
  if(review.changed)project.seq++
