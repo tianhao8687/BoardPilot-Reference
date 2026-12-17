@@ -30,8 +30,8 @@ function LeftSide(){
     <div className="dLeftActions">
       <button onClick={newThread}><SquarePen size={17}/>新对话</button>
       <button onClick={()=>pop('search')}><Search size={17}/>搜索项目与对话<small>Ctrl K</small></button>
-      <button onClick={()=>pop('queue')}><Workflow size={17}/>项目委托</button>
-      <button onClick={()=>go('decisions')}><Inbox size={17}/>决策中心{agenda.total>0&&<span className="dPending">{agenda.total}</span>}</button>
+      <button aria-label="待处理" onClick={()=>pop('queue')}><Inbox size={17}/>待处理
+        {agenda.total>0&&<span className="bpDot" title="有工程事项"/>}<small>F8</small></button>
     </div>
     <div className="dSideLabel"><span>{filter==='all'?'项目':'已归档'}</span>
       <span className="dGrow"/><Icon label={filter==='all'?'已归档对话':'返回活跃对话'} active={filter==='archive'} icon={Archive} onClick={()=>G(filter==='all'?'archive':'all')}/>
@@ -43,7 +43,7 @@ function LeftSide(){
         const own=p.id===proj.id, collapsed=fold[proj.id]??!own
         if(filter==='archive'&&!list.length)return null
         const twin=projects.some(q=>q.id!==proj.id && q.name===proj.name)
-        return <section key={proj.id}>
+        return <section key={proj.id} data-project={proj.id}>
           <button title={[proj.name,proj.slot||proj.board,proj.rev,proj.variant,short(proj.id)].join(' · ')}
             className={'dProject'+(own?' own':'')} aria-expanded={!collapsed}
             onClick={()=>{if(!own&&!list.length) choose(proj.id);else F({...fold,[proj.id]:!collapsed})}}>
@@ -54,7 +54,7 @@ function LeftSide(){
           {!collapsed&&list.map(t=>{
             const on=t.id===current.id
             const proposal=own&&group.owner===t.id&&p.pending
-            return <div key={t.id} className={'dThread'+(on?' dCurrent':'')}>
+            return <div key={t.id} data-thread={t.id} className={'dThread'+(on?' dCurrent':'')}>
               <button className="dTitle" onClick={()=>t.archived&&own?manage('archive',{thread:t.id}):choose(proj.id,t.id)} aria-current={on?'page':undefined} title={t.title}>
                 {t.pinned?<Pin size={12}/>:<i className={on || t.unread?'readHere':''}/>}
                 <span>{t.title}</span>
@@ -75,7 +75,7 @@ function LeftSide(){
     </div>
     <div className="dSideBottom">
       <button onClick={()=>pop('tools')}><LayoutGrid size={16}/>工程工具</button>
-      <button onClick={()=>pop('settings')}><SlidersHorizontal size={16}/>模型与连接</button>
+      <button onClick={()=>pop('settings')}><SlidersHorizontal size={16}/>连接与资料</button>
       <button className="dLocal" onClick={()=>open('history')}><i className="good"/>本地工作区 <span className="dGrow"/><History size={14}/></button>
     </div>
   </aside>
@@ -86,7 +86,7 @@ function Finder({kind,selected}){
   const {pop,group,choose,locate,viewTab,manage,cite,newThread,showConnect}=useDesk()
   const [q,Q]=useState(kind==='rename'?selected.title:'')
   const ref=useRef(), keyword=q.trim().toLocaleLowerCase()
-  const title=({search:'搜索项目与对话',tools:'工程工具',rename:'重命名对话',settings:'模型与连接',add:'引用工程资料'})[kind]
+  const title=({search:'搜索项目与对话',tools:'工程工具',rename:'重命名对话',settings:'连接与资料',add:'引用工程资料'})[kind]
   const match=(...ss)=>ss.filter(Boolean).join(' ').toLowerCase().includes(keyword)
   function close(){pop('')}
   const goTo=(n)=>{close();go(n)}
@@ -101,7 +101,11 @@ function Finder({kind,selected}){
     for(const t of p.tasks.slice(0,25))add(t.id,Workflow,t.goal,'任务 · '+t.worker,()=>open('task',{id:t.id}),t.role)
   }
   if(['search','tools'].includes(kind)){
-    for (const [k,n,I]of links)add(k,I,n,k==='decisions'?'F8':'工程工具',()=>goTo(k),k)
+    if(kind==='search'){
+      add('queue',Inbox,'待处理','F8',()=>pop('queue'),'项目委托 进行中 待我确认')
+      add('settings',SlidersHorizontal,'连接与资料','设置',()=>pop('settings'),'模型与连接 接入')
+    }
+    for (const [k,n,I]of links)add(k,I,n,({decisions:'跨项目审批',tasks:'批量任务',tools:'文件与接入'})[k]||'完整视图',()=>goTo(k),k)
     add('new',FolderPlus,'新建项目','空白或练习板',()=>open('project'))
     add('read',FileInput,'读取嘉立创工程','目录或 ZIP',()=>open('intake'))
     add('work',Workflow,'新建任务','手动派发',()=>open('dispatch'))
@@ -127,12 +131,17 @@ function Finder({kind,selected}){
     <div><HeaderRow title={title} close={close}/>
       {kind==='settings'?<div className="dConfig">
         <p>本机核对可以直接用。外部 Agent 只接收本次授权的资料。改板须另行批准。</p>
+        <div className="bpResources">
+          <button className="dOutline" onClick={()=>{close();viewTab('files')}}>查看工程资料</button>
+          <button className="dOutline" onClick={()=>{close();open('import',{kind:'parts'})}}>导入资料</button>
+          <button className="dOutline" onClick={()=>goTo('tools')}>资料与接入</button>
+        </div>
         {planners.map(m=><div key={m.id}><b>{m.name}</b><span>{m.installed?'发现文件，调用时复核':'未安装'}</span></div>)}
         <Providers/><ProbeDesktop available={available}/>
         <div><b>EasyEDA Viewer</b><span>0.7.17 · 只读查看与批注</span></div>
         <button className="dSubtle" onClick={()=>{close();showConnect()}}>查看专业版会话</button>
         <button className="dSubtle" onClick={()=>goTo('tasks')}>检查本地工具</button>
-        <button className="dSubtle" onClick={()=>goTo('tools')}>资料与接入</button>
+
       </div>:<>
         <form className="dQuery" onSubmit={e=>{e.preventDefault();if(kind==='rename'&&q.trim()){manage('rename',{thread:selected.id,title:q.trim()});close()}else if(kind!=='rename')ref.current.querySelector('.dMatches button')?.click()}}>
           {kind!=='rename'&&<Search size={18}/>}<input value={q} maxLength={kind==='rename'?64:100} onChange={e=>Q(e.target.value)}
@@ -251,6 +260,7 @@ export function Workbench({fatal}) {
   }
   useLayoutEffect(()=>{
     desk.current.anchor=assignments.target
+    desk.current.showPanel=k=>{delete desk.current.nextPanel;pop(k)}
     desk.current.openQueue=()=>pop('queue')
     desk.current.showCopy=expose
     desk.current.search=()=>pop('search');desk.current.escape=escape;desk.current.changes=ui?()=>viewTab('changes'):null
@@ -264,6 +274,7 @@ export function Workbench({fatal}) {
   useEffect(()=>{if(tools)hidePopup()},[tools])
   useEffect(()=>{
     if(!group)return
+    if(!tools&&desk.current.nextPanel)desk.current.showPanel?.(desk.current.nextPanel)
     const next=desk.current.next
     if(next?.project===p.id && next.tid!==group.thread.id){
       delete desk.current.next;change(next.tid)
@@ -311,6 +322,7 @@ export function Workbench({fatal}) {
             <button className="dCurrentName" onClick={()=>threadDialog(thread)} title={thread.title}>{thread.title}</button>
           </div>
           <span className="dGrow"/>
+          {(compact||!showLeft)&&<Icon icon={Inbox} label="待处理" onClick={()=>pop('queue')}/>}
           {compact&&<Icon icon={Search} label="搜索项目与对话" onClick={()=>pop('search')}/>}
           {compact&&<Icon icon={LayoutGrid} label="工程工具" onClick={()=>pop('tools')}/>}
           <button className={'dOutline dNative'+(app.desktop?app.desktop.verified?' dPaired':' dCheckLink':'')} title={app.desktop?'上次核验 · '+app.desktop.label:'在专业版中打开'} aria-label={app.desktop?'管理专业版联动':'在专业版中打开'} onClick={showConnect}><ArrowUpRight size={16}/><span>{app.desktop?app.desktop.drift?'现场已变化':app.desktop.verified?'专业版联动':'需重新核验':'在专业版中打开'}</span></button>

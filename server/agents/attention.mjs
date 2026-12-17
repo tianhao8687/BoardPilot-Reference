@@ -37,7 +37,7 @@ export function attention(db,projects){
         })
      }
    }
-   const unknown=db.all("SELECT a.id,a.provider,a.epoch,q.role,json_extract(q.body,'$.title') AS title,r.project,r.thread,r.id AS request,b.archived FROM bp_attempts a JOIN bp_requirements q ON q.id=a.requirement JOIN bp_requests r ON r.id=q.request JOIN bp_threads b ON b.id=r.thread AND b.project=r.project WHERE a.provider IN ('codex','workbuddy') AND a.state='unknown' AND a.epoch=q.epoch")
+   const unknown=db.all("SELECT a.id,a.provider,a.epoch,q.id AS item,q.role,json_extract(q.body,'$.title') AS title,r.project,r.thread,r.id AS request,b.archived FROM bp_attempts a JOIN bp_requirements q ON q.id=a.requirement JOIN bp_requests r ON r.id=q.request JOIN bp_threads b ON b.id=r.thread AND b.project=r.project WHERE a.provider IN ('codex','workbuddy') AND a.state='unknown' AND a.epoch=q.epoch")
    for(const v of unknown){
      const title=titles[v.provider]
      append(entries,v.project,{
@@ -47,7 +47,7 @@ export function attention(db,projects){
        impact:['可能已经外发，不能再次派发同一轮。'],
        next:v.archived?'原对话已归档，请在项目委托恢复后核对。':'回原对话核对宿主历史。若仍无明确终态，保留未知。',
        keep:'此入口不代替授权，不提交新任务。',action:v.archived?'打开项目委托':'回到未知任务',
-       target:{page:'decisions',work:{thread:v.thread,request:v.request,archived:!!v.archived}}
+       target:{page:'decisions',work:{thread:v.thread,request:v.request,item:v.item,archived:!!v.archived}}
      })
    }
  }

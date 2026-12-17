@@ -1,4 +1,4 @@
-import {AssignmentOutcome,Concern,taskStatus} from './Outcomes'
+import {AssignmentOutcome,Concern,taskStatus,focusTask} from './Outcomes'
 import {requirements,engineeringText} from '../core/request.mjs'
 import {PinLink,EvidenceLink} from './Inspection'
 import {Materials} from './Materials'
@@ -38,11 +38,18 @@ export function useAssignments(store,active){
      ctx.events=[...ctx.events,...state.events].slice(-2500)
      V({...state,events:ctx.events,key})
      if(anchor&&!jump.current?.seen){
-        jump.current.seen=true
+        const selected=jump.current
+        selected.seen=true
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
-           if(!ctx.active)return
-           const card=document.querySelector('[data-request="'+anchor+'"]')
-           if(card){card.scrollIntoView({block:'start'});card.querySelector('button')?.focus({preventScroll:true})}
+           if(!ctx.active||jump.current!==selected)return
+           const card=Array.from(document.querySelectorAll('.waAssignment[data-request]')).find(el=>el.dataset.request===anchor)
+           if(!card)return
+           if(selected.item&&Array.from(card.querySelectorAll('[data-item]')).some(el=>el.dataset.item===selected.item)){
+              focusTask(card,selected.item)
+           }else{
+             card.scrollIntoView({block:'start'})
+             card.querySelector('button')?.focus({preventScroll:true})
+           }
         }))
      }
      const running=state.list.some(r=>r.items.some(t=>t.state==='active'||['sending','running','queued','stopping'].includes(t.attempts[0]?.state)))
@@ -92,8 +99,8 @@ export function useAssignments(store,active){
     }finally{lock.current=false;B('')}
  }
  const data=value.key===key?value:empty
- function target(thread,request){
-   jump.current={thread,request}
+ function target(thread,request,item){
+   jump.current={thread,request,item}
    if(ref.current.key===key)refresh()
  }
  function earlier(){ref.current.limit=Math.min(300,ref.current.limit+40);return refresh()}
@@ -555,53 +562,123 @@ export function Assignment({r,Purchase}){
  </article>
 }
 
-const category={all:'全部',attention:'待处理',active:'运行中',closed:'已核验'}
+const category={attention:'待我确认',active:'进行中',all:'全部',closed:'已核验'}
+function labelFor(t){
+ if(t.phase==='unknown')return '先对账'
+ if(t.state==='stale')return '已失效'
+ if(t.conflicts)return t.conflicts+' 处冲突'
+ if(t.copy)return '已核验副本'
+ if(t.phase==='stopping')return '等待停止回执'
+ if(t.state==='planned'&&['codex','workbuddy'].includes(t.provider))return '待授权'
+ return status[t.state==='active'?t.phase:t.state]||status[t.state]||'需核对'
+}
 export function WorkQueue(){
- const {assignments:a,pop,choose,manage}=useDesk()
- const {p}=useApp(),modal=useRef()
- const [filter,F]=useState('all'),[search,S]=useState(''),[offset,O]=useState(0)
+ const {assignments:a,pop,choose,manage,savedVersion}=useDesk()
+ const {p,run,desk,agenda,go,open,refreshAgenda,busy}=useApp(),modal=useRef()
+ const initial=desk.current.inbox?.project===p.id?desk.current.inbox:null
+ const [filter,F]=useState(initial?.filter||'attention'),[search,S]=useState(initial?.search||''),[offset,O]=useState(initial?.offset||0)
  const [value,V]=useState(),[problem,P]=useState(''),[refresh,R]=useState(0)
- const close=()=>pop('')
- useLayoutEffect(()=>{const el=modal.current;el.showModal();return()=>el.close()},[])
+ const restore=useRef(initial?.scroll||0)
+ const close=()=>{delete desk.current.batchReturn;pop('')}
+ function save(){
+   desk.current.inbox={project:p.id,filter,search,offset,scroll:modal.current?.firstElementChild?.scrollTop||0}
+ }
+ useLayoutEffect(()=>{
+   const el=modal.current
+   el.showModal()
+   refreshAgenda()
+   return()=>el.close()
+ },[])
+ useLayoutEffect(()=>{
+   if(value&&restore.current){
+     modal.current.firstElementChild.scrollTop=restore.current
+     restore.current=0
+   }
+ },[value])
  useEffect(()=>{
    let active=true,timer
    async function read(){
      try{
-        const r=await a.remote('inbox',{filter,search,offset})
-        if(active){V(r);P('');if(r.counts.active)timer=setTimeout(read,2400)}
+       const r=await a.remote('inbox',{filter,search,offset})
+       if(active){V(r);P('');if(r.counts.active)timer=setTimeout(read,2400)}
      }catch(e){if(active)P(e.message)}
    }
-   timer=setTimeout(read,search?210:0)
+   timer=setTimeout(read,search?180:0)
    return()=>{active=false;clearTimeout(timer)}
  },[p.id,p.seq,filter,search,offset,refresh])
- async function locate(r){
+ function clear(){V(undefined);restore.current=0;O(0)}
+ async function locate(r,item){
+   if(!Number.isInteger(await savedVersion()))return P('请先处理草稿保存冲突。')
    if(r.archived&&!await manage('restore',{thread:r.thread}))return P('请先保存草稿，再恢复原对话。')
-   a.target(r.thread,r.id)
+   save()
+   delete desk.current.batchReturn
+   a.target(r.thread,r.id,item)
    await choose(p.id,r.thread)
  }
- return <dialog ref={modal} className="deskDialog waDialog waQueue" aria-label="项目委托" onCancel={e=>{e.preventDefault();close()}}>
-   <div><HeaderRow title="项目委托" close={close}/>
+ async function batch(page){
+   save()
+   desk.current.batchReturn=p.id
+   if(!await go(page)){delete desk.current.batchReturn;P('完整视图未打开，请先核对工程。')}
+ }
+ async function follow(t){
+   if(!Number.isInteger(await savedVersion()))return P('请先处理草稿保存冲突。')
+   save()
+   const next=await run('agendaOpen',{id:t.id,version:t.version,reply:false})
+   if(!next||next.p.id!==t.project){
+     P('工程版本或待办已变化，未继续处理。请刷新待办。')
+     return
+   }
+   close()
+   if(t.target.dialog)open(t.target.dialog,{tab:t.target.tab,lot:t.target.lot,ticket:t.target.ticket})
+   const id=t.target.parked?'held-'+t.target.parked:t.target.conflict?'pin-review-'+t.target.conflict:null
+   if(id)requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoView({block:'center'}))
+ }
+ const hit=(...texts)=>texts.join(' ').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+ const decisions=['attention','all'].includes(filter)?agenda.rows.filter(t=>
+    (filter==='all'||t.level!=='later')&&hit(t.name,t.board,t.rev,t.title,t.detail,t.label)&&
+    !(t.project===p.id&&t.target.work?.request&&!t.target.work.job&&value?.list.some(v=>v.id===t.target.work.request))):[]
+ const running=['active','all'].includes(filter)?p.tasks.filter(t=>['running','cancelling'].includes(t.state)&&hit(t.goal,t.worker)):[]
+ return <dialog ref={modal} className="deskDialog waDialog waQueue" aria-label="待处理" onCancel={e=>{e.preventDefault();save();close()}}>
+   <div><HeaderRow title="待处理" close={()=>{save();close()}}/>
     <div className="waForm">
-      <div className="dRow"><b>{p.name}</b><small>{p.variant} · {p.rev}</small><span className="dGrow"/><Icon icon={RefreshCw} label="重新读取项目委托" onClick={()=>R(n=>n+1)}/></div>
-      <ImportTemplate key={p.id+p.seq} close={close}/>
-      <input type="search" aria-label="搜索委托" placeholder="搜索原话、对话标题、执行者或任务编号" value={search} onChange={e=>{O(0);S(e.target.value)}}/>
-      <div className="waFilters">{Object.keys(category).map(k=><button key={k} aria-pressed={k===filter} onClick={()=>{F(k);O(0)}}>{category[k]} {value?.counts[k]??''}</button>)}</div>
+      <div className="waFilters" role="group" aria-label="待办状态">{Object.entries(category).map(([k,name])=>
+        <button key={k} aria-pressed={k===filter} onClick={()=>{if(k!==filter){clear();F(k)}}}>{name}</button>)}
+        <span className="dGrow"/><Icon icon={RefreshCw} label="刷新待办" onClick={()=>{refreshAgenda();R(n=>n+1)}}/>
+      </div>
+      <input type="search" aria-label="搜索委托" placeholder="搜索原话、对话标题、执行者或任务编号" value={search} onChange={e=>{clear();S(e.target.value)}}/>
+      <div className="bpBatch">
+        <button className="dLink" onClick={()=>batch('tasks')}>批量分派</button>
+        <button className="dLink" onClick={()=>batch('decisions')}>跨项目审批与会审</button>
+        <button className="dLink" onClick={()=>{save();pop('settings')}}>连接与资料</button>
+      </div>
       {problem&&<div role="alert" className="dCaution">{problem}</div>}
-      {!value&&<p>读取本机记录…</p>}
-      {value&&!value.list.length&&<p>{filter!=='all'||search?'当前筛选下没有委托。':'还没有委托。在对话框输入工程要求，点“委托”即可预览分工。'}</p>}
-      {value?.list.map(r=><div key={r.id} className="waQueueRow">
+      <div className="dRow"><b>{p.name}</b><small>{p.slot||p.board} · {p.variant} · Rev.{p.rev} · {short(p.id)}</small>
+        <span className="dGrow"/><small>{value?'委托 '+value.counts[filter]+' 条':'正在读取…'}</small></div>
+      {running.map(t=><button className="dLink" key={t.id} onClick={()=>{save();close();open('task',{id:t.id})}}>{t.worker} · {t.goal} · 运行中</button>)}
+      {value&&!value.list.length&&!running.length&&<p>{filter!=='all'||search?'当前筛选下没有委托。':'还没有委托。在输入框选择处理方式，再点“委托”。'}</p>}
+      {value?.list.map(r=><div key={r.id} className="waQueueRow" data-queue={r.id}>
         <div className="dRow"><small>{r.title}　·　{stamp(r.at)}</small><span className="dGrow"/>{r.archived===1&&<small>已归档</small>}</div>
         <b>{r.original}</b>{r.successor&&<small>已接续 · 原委托保留历史</small>}
-        <div className="waTaskLines">{r.tasks.map(t=><div className="dRow" key={t.id}>
+        <div className="waTaskLines">{r.tasks.map(t=><button className="dRow" key={t.id} disabled={!!busy}
+          data-queue-item={t.id} onClick={()=>locate(r,t.id)}>
           <span>{t.title}</span><small>{names[t.provider]}</small><span className="dGrow"/>
-          <span className={t.conflicts?'waAlert':t.copy||t.state==='verified'?'waGreen':t.state==='stale'||t.state==='blocked'?'waAlert':''}>{t.copy?'已核验副本':t.conflicts?t.conflicts+' 处冲突':status[t.state==='active'?t.phase:t.state]||status[t.state]}</span>
-        </div>)}</div>
-        <button className="dLink" onClick={()=>locate(r)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>
+          <span className={t.conflicts||t.phase==='unknown'?'waAlert':t.copy||t.state==='verified'?'waGreen':t.state==='stale'||t.state==='blocked'?'waAlert':''}>{labelFor(t)}</span>
+          <ArrowRight size={14}/>
+        </button>)}</div>
+        <button className="dLink" onClick={()=>locate(r,r.archived?r.tasks.find(v=>v.state!=='verified')?.id:null)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>
       </div>)}
       {(offset>0||value?.more)&&<div className="dActions">
         <button className="dLink" disabled={!offset} onClick={()=>O(n=>Math.max(0,n-30))}>上一页</button>
         <button className="dLink" disabled={!value?.more} onClick={()=>O(n=>n+30)}>下一页</button>
       </div>}
+      {decisions.length>0&&<section className="bpApprovals" aria-label="跨项目待办">
+        <h4>工程待办 · 所有项目</h4>
+        {decisions.map(t=><button key={t.id} data-agenda={t.id} disabled={!!busy} onClick={()=>follow(t)}>
+          <small>{t.name} · {t.board} / {t.rev} · {short(t.project)}</small>
+          <b>{t.title}</b><span>{t.detail}　{t.action} →</span>
+        </button>)}
+      </section>}
+      <ImportTemplate key={p.id+p.seq} close={close}/>
     </div>
    </div>
  </dialog>

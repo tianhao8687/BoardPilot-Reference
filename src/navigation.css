@@ -1,0 +1,34 @@
+.shell.bpFullTool{grid-template-columns:minmax(0,1fr)}
+.bpFullTool .workspace{min-width:0}
+.bpToolTitle{font-size:14px;white-space:nowrap}
+.bpFullTool .topbar{gap:8px}
+.bpFullTool .topbar>.crumb{min-width:0;overflow:hidden;max-width:30vw}
+.bpFullTool .topbar>.crumb button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bpDot{width:6px;height:6px;border-radius:50%;background:#b54e08;flex:none}
+.studio .waQueue{width:min(650px,95vw)}
+.waQueue .waForm{gap:10px}
+.waQueue .waFilters,.bpBatch,.bpResources{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}
+.waQueue .waFilters button{padding:6px 9px}
+.waQueue .waTaskLines>button{width:100%;padding:7px 8px;text-align:left;border-radius:5px;border:1px solid var(--d-line);line-height:1.45}
+.waQueue .waTaskLines>button:hover,.bpApprovals>button:hover{background:#f2f7ff}
+.waQueue .waTaskLines{gap:4px}
+.bpApprovals{display:grid;gap:6px}
+.bpApprovals h4{margin:7px 0;color:#364d6a}
+.bpApprovals>button{display:grid;text-align:left;line-height:1.55;gap:5px;padding:10px;border-radius:6px;border:1px solid var(--d-line)}
+.bpApprovals small{color:var(--d-help)}
+.bpApprovals span{color:#274579}
+.studio .dConfig .bpResources{display:flex;gap:8px;justify-content:flex-start}
+@media(max-width:840px){
+ .bpFullTool .topbar>.crumb,.bpFullTool .topbar>.tag{display:none}
+ .bpFullTool .topbar{flex-wrap:wrap;min-height:50px;padding:5px 8px;height:auto;gap:4px}
+ .bpFullTool .topbar button{font-size:12px}
+ .bpToolTitle{font-size:13px}
+}
+@media(max-width:460px){
+ .waQueue .waFilters{gap:4px}
+ .waQueue .waFilters button{padding:6px 5px}
+ .waQueue .waForm{font-size:13px}
+ .waQueue .waTaskLines .dRow{gap:4px}
+ .waQueue .waTaskLines small{max-width:74px}
+ .bpFullTool .topbar>.spacer{display:none}
+}

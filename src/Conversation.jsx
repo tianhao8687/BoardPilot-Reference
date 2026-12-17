@@ -317,7 +317,7 @@ export function Conversation(){
     <main aria-label="工程任务对话" className="dScroll" ref={reader} onScroll={onScroll}>
       <div className="dText">
         <Intro/>
-        {assignments.more&&<button className="dLink" onClick={assignments.list.length>=300?()=>pop('queue'):assignments.earlier}>{assignments.list.length>=300?'从项目委托搜索更早记录':'读取较早的委托'}</button>}
+        {assignments.more&&<button className="dLink" onClick={assignments.list.length>=300?()=>pop('queue'):assignments.earlier}>{assignments.list.length>=300?'在待处理中查找早期委托':'读取较早的委托'}</button>}
         {entries.map(t=>t.items?<Assignment r={t} Purchase={PurchaseResult} key={t.id}/>:<Turn t={t} key={t.id}/>)}
         {showReview&&<Review key={p.pending?.id||'none'}/>}
         {replan&&showReview&&<div className="dReplanEntry">
@@ -390,12 +390,12 @@ export function Composer(){
         <button onClick={()=>M('safety')}><ShieldCheck size={14}/>写入前确认</button>
         {ui.model&&!model&&<p role="alert">原选模型不可用。请明确选择处理方式，未改派。</p>}
         {planners.map(m=><button key={m.id} disabled={!m.installed} onClick={()=>{M('');edit({model:m.id})}}>{m.name} · {m.installed?'只读拆分':'未安装'}{model?.id===m.id&&<Check size={14}/>}</button>)}
-        <button onClick={()=>{M('');pop('settings')}}>模型与连接 <ChevronRight size={14}/></button>
+        <button onClick={()=>{M('');pop('settings')}}>连接与资料 <ChevronRight size={14}/></button>
       </>}
       {menu==='safety'&&<>
         <strong>写入前确认</strong>
         <p>本机核对只读。模型建议不能改板。先审查具体位置，再应用到练习副本。导入的外部工程保持只读。</p>
-        <button onClick={()=>{M('');go('decisions')}}>查看决策中心</button>
+        <button onClick={()=>{M('');pop('queue')}}>查看待处理</button>
       </>}
       {menu==='grant'&&model&&<>
         <strong>本次授权 {model.name} 拆分说明</strong>

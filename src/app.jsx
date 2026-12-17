@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useLayoutEffect, useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ctx, Button, Tag, Notice, short, Empty } from './shared'
 import { Board } from './Board'
@@ -43,6 +43,7 @@ import {
 import './style.css'
 import { Workbench } from './Workbench'
 import './workbench.css'
+import './navigation.css'
 const links = [
   ['projects', '项目与版本', FolderKanban, Projects],
   ['tasks', 'Agent 协作', Workflow, TaskPage],
@@ -75,9 +76,9 @@ function App() {
     [dialog, O] = useState(null),
     [busy, B] = useState(''),
     [focus, setFocus] = useState(false),
-    [menu, S] = useState(false),
+    [jumpTicket, jumpAgain] = useState(0),
     [tools, showTools] = useState(new URLSearchParams(location.search).get('mode')==='tools')
-  const desk=useRef({}),agendaVersion=useRef(0)
+  const desk=useRef({}),agendaVersion=useRef(0),returnPoint=useRef(null),wasTools=useRef(false)
   const serial = useRef(0),
     timer = useRef(),
     back = useRef([]),
@@ -112,8 +113,22 @@ function App() {
     try {
       const state = await api(id ? 'state' : 'launch', id)
       if (ticket === serial.current) {
+        if(!id){
+          // Resolve historical tool bookmarks by page only. Never replay commands or approvals.
+          const query=new URLSearchParams(location.search)
+          const named=query.get('page')||location.hash.replace(/^#\/?/,'')
+          const page=({inbox:'decisions',agents:'tasks',materials:'tools',bom:'parts'})[named]||named
+          if(links.some(([key])=>key===page)){
+            if(query.has('project')&&query.get('project')!==state.p.id){
+              showTools(false)
+              toast('旧链接属于另一工程，请先切换工程。',true)
+            }else{
+              state.nav={...state.nav,page}
+              showTools(true)
+            }
+          }else if(state.entry==='review')showTools(true)
+        }
         D(state)
-        if(!id && state.entry==='review') showTools(true)
         F('')
       }
     } catch (e) {
@@ -146,10 +161,15 @@ function App() {
     B(cmd)
     serial.current++
     try {
+      if(cmd==='agendaOpen')rememberConversation()
       const tag=desk.current.current
       const next = await api(cmd,key,p.seq,body,tag?.project===key?tag.id:undefined)
       // Sample IDs, log rows, signal names and missing datum choices belong to the exact tool route.
       // Only a confirmed board frame has an equivalent focused conversation.
+      if(cmd==='agendaOpen'){
+        showTools(true)
+        jumpAgain(v=>v+1)
+      }
       if(cmd==='agendaOpen'&&!body.reply&&next.nav?.work){
         desk.current.jump={project:next.p.id,work:next.nav.work}
         showTools(false)
@@ -161,7 +181,6 @@ function App() {
       if (cmd==='commitArchive' || cmd==='create' || cmd==='addBoard' || cmd==='fork') showTools(false)
       if (['agendaNote', 'entry', 'reviewAction'].includes(cmd) && next.p?.id === p.id) next.nav = nav
       D(next.compact ? (data) => ({ ...data, nav: next.nav }) : next)
-      S(false)
       F('')
       if (!stay) O(null)
       if (msg) toast(msg)
@@ -190,7 +209,37 @@ function App() {
       lock.current = false
     }
   }
+  // The same conversation stays mounted behind full-width engineering work.
+  function rememberConversation(){
+    const reader=document.querySelector('.studioRoot .dScroll')
+    if(!tools&&reader&&p)returnPoint.current={project:p.id,thread:desk.current.current?.id,
+      top:reader.scrollTop,trigger:document.activeElement}
+  }
+  function home(panel){
+    back.current=[]
+    setFocus(false)
+    if(!panel)delete desk.current.batchReturn
+    if(panel)desk.current.nextPanel=panel
+    if(tools)showTools(false)
+    else if(panel)desk.current.showPanel?.(panel)
+  }
+  useLayoutEffect(()=>{
+    const point=returnPoint.current
+    if(wasTools.current&&!tools){
+      const panel=desk.current.nextPanel
+      delete desk.current.nextPanel
+      if(panel)desk.current.showPanel?.(panel)
+      if(point&&!desk.current.jump&&point.project===p?.id&&point.thread===desk.current.current?.id){
+        const reader=document.querySelector('.studioRoot .dScroll')
+        if(reader)reader.scrollTop=point.top
+        if(!panel&&point.trigger?.isConnected)point.trigger.focus({preventScroll:true})
+      }
+      returnPoint.current=null
+    }
+    wasTools.current=tools
+  },[tools,p?.id])
   async function go(page, params = {}, remember = true) {
+    rememberConversation()
     const extra = { ...nav, localQueue: false, ...params, page }
     if (
       page === 'board' &&
@@ -201,7 +250,7 @@ function App() {
     )
       extra.selected = p.g.ref
     if (page !== 'board') setFocus(false)
-    if (remember) back.current.push(nav)
+    if (remember&&tools&&nav.page!==page) back.current.push(nav)
     const ok=await run('navigate', { ...extra, compact: true })
     if(ok)showTools(true)
     return ok
@@ -235,9 +284,8 @@ function App() {
       if (e.defaultPrevented || e.isComposing) return
       if (e.key === 'Escape') {
         if (!dialog) {
-          if(menu) S(false)
-          else if(focus) setFocus(false)
-          else if(tools)showTools(false)
+          if(focus) setFocus(false)
+          else if(tools)home()
           else desk.current.escape?.()
         }
         return
@@ -249,12 +297,12 @@ function App() {
       }
       if (e.key === 'F8' && p && !dialog) {
         e.preventDefault()
-        go('decisions')
+        home('queue')
       }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [dialog, p, nav, tools,menu,focus])
+  }, [dialog, p, nav, tools,focus])
   if (!data)
     return (
       <div className="loading">
@@ -264,19 +312,6 @@ function App() {
     )
   const active = links.find((r) => r[0] === nav.page) || links[0],
     Content = active[3]
-  const pending = data.agenda.total
-  const navEntry = ([page, title, I]) => (
-    <button
-      key={page}
-      aria-current={active[0] === page ? 'page' : undefined}
-      className={'navLink ' + (active[0] === page ? 'active' : '')}
-      onClick={() => go(page)}
-    >
-      <I size={17} />
-      {title}
-      {page === 'decisions' && pending > 0 && <b className="count">{pending}</b>}
-    </button>
-  )
   const bar = notice && (
     <div className={'toast ' + (notice.err ? 'error' : '')} role="status">
       {notice.err ? <CircleAlert size={16} /> : <Check size={16} />}
@@ -290,7 +325,7 @@ function App() {
     <ctx.Provider
       value={{
         ...data,
-        desk, api, tools, showTools,refreshAgenda,
+        desk, api, tools, showTools,refreshAgenda,jumpTicket,home,
         links,
         go,
         inspectUsage,
@@ -312,47 +347,11 @@ function App() {
       <div className="studioRoot" hidden={tools}>
         <Workbench key={p.id} fatal={fatal}/>
       </div>
-      {tools && <div className={'shell ' + (focus ? 'focused ' : '') + (menu ? 'showMenu' : '')}>
-        {menu && <button aria-label="收起导航" className="scrim" onClick={() => S(false)} />}
-        <aside className="side">
-          <div className="brand">
-            <img src="/logo.svg" alt="" />
-            BoardPilot
-            <Button icon={X} tone="ghost mobile" label="关闭导航" onClick={() => S(false)} />
-          </div>
-          <button className="toolsReturn" onClick={()=>showTools(false)}><ArrowLeft size={16}/>回到对话</button>
-          <button className="projectBtn"  onClick={() => open('projects')}>
-            <span className="projIcon">
-              <Box size={18} />
-            </span>
-            <span>
-              <strong>{p.name}</strong>
-              <small>
-                {p.slot || p.board} · Rev.{p.rev}
-              </small>
-            </span>
-            <ChevronsUpDown size={15} />
-          </button>
-          <nav>
-            <div className="navBlock">{links.slice(0, 3).map(navEntry)}</div>
-            <div className="navBlock">
-              <h3>工程工作区</h3>
-              {links.slice(3, 9).map(navEntry)}
-            </div>
-            <div className="navBlock">{links.slice(9).map(navEntry)}</div>
-          </nav>
-          <button className="localRow" onClick={() => go('tools')}>
-            <span className="statusLight" />
-            <span>
-              本地工作区<small>仅本机服务</small>
-            </span>
-            <HardDrive size={16} />
-          </button>
-        </aside>
+      {tools && <div className={'shell bpFullTool'+(focus?' focused':'')} data-page={active[0]}>
         <div className="workspace">
           <div className="topbar">
-            <Button icon={ArrowLeft} label="回到工程对话" tone="ghost" onClick={()=>showTools(false)}>对话</Button>
-            <Button icon={Menu} tone="ghost mobile" label="打开导航" onClick={() => S(true)} />
+            <Button icon={ArrowLeft} label="回到工程对话" tone="ghost" onClick={()=>home()}>对话</Button>
+            {desk.current.batchReturn===p.id&&<Button onClick={()=>home('queue')}>返回待处理</Button>}
             {focus ? (
               <Button icon={ArrowLeft} onClick={() => setFocus(false)}>
                 退出专注
@@ -377,10 +376,11 @@ function App() {
               </button>
             </div>
             {p.kit && <Tag>{p.kit === 'K1' ? '练习板' : '换板样例'}</Tag>}
+            <b className="bpToolTitle">{active[1]}</b>
             <div className="spacer" />
             <button className="searchBtn" aria-label="搜索 Ctrl K" onClick={() => open('search')}>
               <Search size={16} />
-              <span>搜索</span>
+              <span>搜索工具和对象</span>
               <kbd>Ctrl K</kbd>
             </button>
             <Button label="导入资料" icon={FileInput} onClick={() => open('import', { kind: 'parts' })}>

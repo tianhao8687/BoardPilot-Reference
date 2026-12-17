@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { useApp } from './shared'
 
 export function useThreads(active) {
-  const {p,desk,api,toast,load,nativeJob}=useApp()
+  const {p,desk,api,toast,load,nativeJob,jumpTicket}=useApp()
   const [group,put]=useState(null), [fault,fail]=useState(''), [saving,stage]=useState(''), [index,render]=useState(0)
   const current=useRef(null), buffers=useRef(new Map()), order=useRef(0), alive=useRef(true), pending=useRef(false)
   const latest=useRef(p); latest.current=p
@@ -157,8 +157,8 @@ export function useThreads(active) {
       refresh(tid||current.current,true).then(data=>{
         if(!data||!alive.current||current.current!==data.thread.id)return
         if(w.archived)return desk.current.openQueue?.()
-        if(tid&&data.thread.id!==tid)return toast('对话已归档或不可用，请在项目委托核对。',true)
-        if(w.request)desk.current.anchor?.(data.thread.id,w.request)
+        if(tid&&data.thread.id!==tid)return toast('对话已归档或不可用，请在待处理中核对。',true)
+        if(w.request)desk.current.anchor?.(data.thread.id,w.request,w.item)
         if(w.job){
           edit({tab:'changes',target:'order/'+w.job,tool:'',right:true})
           desk.current.showCopy?.()
@@ -173,7 +173,7 @@ export function useThreads(active) {
         edit({tab,right:true,pinned:false,target:ref,tool:jump.page})
       })
     } else refresh(current.current,!current.current)
-  },[active,p.seq,nativeJob?.state])
+  },[active,p.seq,nativeJob?.state,jumpTicket])
   return {group,ui:entry()?.ui,stage:saving,error:fault,edit,cite,change,manage,send,flush,savedVersion,
     refresh:()=>refresh(current.current), recover, getCurrent:()=>current.current, latestUi:()=>entry()?.ui}
 }

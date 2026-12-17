@@ -41,7 +41,7 @@ async function starter(){
 export async function run(label,fn,{width=1366,height=768}={}){
   const root=await starter(),folder=join('lab/runs','ui-'+version+'-'+label+'-'+Date.now())
   mkdirSync(folder,{recursive:true})
-  const receipt={version,label,at:new Date().toISOString(),mode:'isolated offline teaching data',bundle:sha(readFileSync('dist/app.js')),checks:[],shots:{},network:[],errors:[],mutations:[]}
+  const receipt={version,label,at:new Date().toISOString(),mode:'isolated offline teaching data',bundle:sha(readFileSync('dist/app.js')),checks:[],shots:{},network:[],errors:[],mutations:[],reads:[]}
   const app=await sandbox(root)
   let browser,page
   try{
@@ -59,6 +59,10 @@ export async function run(label,fn,{width=1366,height=768}={}){
     page.on('request',r=>{
       if(r.method()!=='POST'||!r.url().endsWith('/api'))return
       const {cmd,body}=r.postDataJSON()
+      if(body?.op==='list'&&['fwBuild','population'].includes(cmd)){
+        receipt.reads.push([cmd,body.op])
+        return
+      }
       if(['copy','fwBuild','population','annotations'].includes(cmd)||cmd==='work'&&['start','attach','probe','permissionProbe','steer','continue'].includes(body?.op))receipt.mutations.push([cmd,body?.op])
     })
     const check=(id,what,result)=>{assert.ok(result,id+' '+what);receipt.checks.push([id,what])}

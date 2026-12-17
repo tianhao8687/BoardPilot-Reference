@@ -79,7 +79,7 @@ if(!process.argv.includes('--ui-only'))await suite.test('A04-launch',async(expec
 await suite.test('C01-launch',async(expect,out)=>{
  const ui=await uiCheck('接入测试设置',async({page,click,test,shot,app})=>{
   await page.goto(app.origin)
-  await click('模型与连接')
+  await click('连接与资料')
   await page.getByText(/Codex 接入测试指定/).waitFor()
   test('运行选项可见且中档不降级',await page.getByText('Codex 接入测试指定 6.3a · 中档。宿主未确认时停止。').isVisible())
   test('未检测时不会显示已登录',!(await page.getByRole('button',{name:'锁定本机 Codex 记录'}).isVisible()))

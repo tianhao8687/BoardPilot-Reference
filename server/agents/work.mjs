@@ -304,7 +304,7 @@ export class Work{
       for(const task of tasks){
         const t=items.find(i=>i.id===task.id)
         if(view?.verified&&['layout','silk'].includes(task.role))task.copy=true
-        if(task.role==='signal'&&task.state==='verified')task.conflicts=(t?.result?.evidence||t?.result?.checks||[]).filter(row=>row.state==='conflict').length
+        if(task.role==='signal'&&['verified','checking'].includes(task.state))task.conflicts=(t?.result?.evidence||t?.result?.checks||[]).filter(row=>row.state==='conflict').length
       }
       const active=tasks.some(q=>q.state==='active'||['sending','queued','running','stopping'].includes(q.phase))
       const complete=!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.conflicts)
