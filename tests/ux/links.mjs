@@ -33,7 +33,7 @@ await run('links',async({page,app,p,root,group,visit,click,check,shot})=>{
   const net=await body()
   check('U03','网络列出本板端点',net.includes('U1.42')&&net.includes('R3.2')&&!net.includes('U1.43'))
   await back()
-  await t.locator('.dReceipt summary').first().click()
+  await t.locator('.dReceipt summary').filter({hasText:'本机只读核对'}).click()
   await click('board.h',t)
   check('U03','原件回到获准证据行',/原件第 4 行/.test(await body())&&(await body()).includes('PB7'))
   await back()

@@ -74,6 +74,7 @@ await suite.test(mobile?'Q10-materials-phone':'Q10-materials-ui',async(expect,ou
    await confirm.click()
    await modal.waitFor({state:'hidden'})
    const child=page.locator('[data-request]:not([data-request="'+first+'"])').first()
+   await child.locator('details.bpRecords>summary').click()
    await child.locator('[aria-label="核算采购"]').waitFor()
    const childId=await child.getAttribute('data-request')
    test('接续产生新委托，原要求与保持预览的限制未删',childId!==first&&await child.locator('.waItem').count()===4&&(await child.innerText()).includes('安装孔别动'))

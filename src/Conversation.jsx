@@ -1,3 +1,4 @@
+import {LocalOutcome} from './Outcomes'
 import {Materials} from './Materials'
 import {engineeringText} from '../core/request.mjs'
 import {PinLink,EvidenceLink,Citation} from './Inspection'
@@ -205,8 +206,8 @@ function TaskResult({j,turn}){
     if(item){item.open=true;item.scrollIntoView({block:'nearest'})}
   }
   return <div className="dResult">
-    <small>{j.worker} · 第 {turn.round} 轮 · {stateLabel[record?.state]||'旧记录'} {stale&&' · 依据已变化'}</small>
-    {result&&<p>{result.summary}</p>}
+    <small>{stateLabel[record?.state]||'旧记录'} {stale&&' · 依据已变化'}</small>
+    {result&&(stale?<details><summary>查看历史结论</summary><p>{result.summary}</p></details>:<p>{result.summary}</p>)}
     {record?.reason&&<p>{record.reason}</p>}
     {model&&result&&<>
       {turn.coverage?.length>0&&<div><p>原要求 {turn.coverage.length} 项，已拆出 {turn.coverage.filter(i=>i.present).length} 项。尚未执行。</p>
@@ -223,9 +224,17 @@ function TaskResult({j,turn}){
       {model&&(!result||stale||turn.coverage?.some(t=>!t.present))&&<button className="dLink" onClick={()=>open('dispatch',{goal:turn.text})}>手动分工</button>}
     </div>
     <details id={proofId}><summary>证据 · {short(turn.input)}</summary>
-        <small>{turn.revision} · {j.worker} · 原说明与工具返回</small>
+        <small>{turn.revision} · {j.worker} · 第 {turn.round} 轮 · 原说明与工具返回</small>
         <pre>{JSON.stringify({id:j.id,round:turn.round,goal:turn.text||j.goal,input:turn.input,baseline:turn.basis,result},null,2)}</pre></details>
   </div>
+}
+function ResultDetails({r,stale,children}){
+  const hasSummary=r.trace?.some(t=>t.mismatch&&!t.reason)||r.purchase?.rows?.length
+  if(!hasSummary&&!stale)return children
+  return <details className="bpRecords">
+    <summary>{stale?'查看历史结果':'核对明细'} · {[r.trace&&'引脚',r.purchase&&'报价',r.layout&&'位置',r.samples&&'样机'].filter(Boolean).join('、')}</summary>
+    {children}
+  </details>
 }
 function Turn({t}){
   const {p,open,go,nativeJob}=useApp()
@@ -237,22 +246,25 @@ function Turn({t}){
     {t.text&&<div className="dRequest">{t.text.split(/((?:https?:\/\/|www\.)[^\s<>"'，；。！？、）】]+)/gi).map((v,i)=>i%2?<span key={i} title="普通外部网址，不作为工程引用">{v} ↗ <small>外部网址</small></span>:v)}</div>}
     {t.kind==='note'&&<div className="dFine dEnd">本机笔记 · {stamp(t.at)}</div>}
     {r&&<div className="dProse">
-      <details className="dReceipt"><summary><CircleCheck size={15}/>本机只读核对 · {stamp(t.at)} <ChevronRight size={14} className="dCaret"/></summary>
-        <div>Rev.{t.revision} / #{t.seq} · 输入 {short(t.basis)}</div>
-        {r.evidence.map(f=><span className="dEvidence" key={f.kind}><EvidenceLink kind="file" target={f.kind} turn={t}>{f.name}</EvidenceLink> · {short(f.hash)}</span>)}
-      </details>
-      {stale&&<p className="dCaution">历史核对结果，工程输入已变化。再操作前请重新核对。</p>}
+      {stale?<p className="bpOutdated">历史核对结果，工程输入已变化。请重新核对。</p>:<LocalOutcome turn={t}/>}
       {!stale&&(r.needSignals||r.needQuote)&&<Materials r={{id:t.id,plan:{...r.plan,source:t.text,supply:r.purchase},turn:t}}/>}
+      {!stale&&r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}
+      <ResultDetails r={r} stale={stale}>
       {r.purchase?<PurchaseResult value={r.purchase} turn={t} stale={stale}/>:r.supply&&<Supply supply={r.supply} turn={t} stale={stale}/>}
       {r.trace&&<Trace rows={r.trace} turn={t}/>}
       {r.layout&&<><p><EvidenceLink kind="part" target={r.layout.ref} turn={t}/> 的工作位置为 {fmt(r.layout.x)}。{r.layout.locked?'工程师已固定。':''}{r.layout.silkText&&<>丝印 {r.layout.silkText} 在 {fmt(r.layout.silk)}。</>}没有改动工程。</p><button className="dLink" onClick={()=>viewTab('changes')}>查看变更与待办 <ArrowRight size={14}/></button></>}
       {r.components?.length>0&&!r.layout&&!r.supply&&<Delta head={['位号','X','Y']} rows={r.components.map(c=>[<EvidenceLink kind="part" target={c.ref} turn={t}/>,fmt(c.x),fmt(c.y)])}/>}
-      {r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}
+      {stale&&r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}
       {r.reqs&&<p>记录了 {r.reqs.length} 条需求。<button className="dLink" onClick={()=>go('plan')}>核对方案和待补条件</button></p>}
       {r.plan?.move&&<p className="dAdvice">{r.plan.move.error||('只读预览 · '+r.plan.move.ref+' 中心 X 从 '+fmt(r.plan.move.center)+' 到 '+fmt(r.plan.move.target)+'。没有调用专业版修改。')}</p>}
       {r.plan?.constraints?.length>0&&<p>约束 · {r.plan.constraints.map(s=>s.text).join(' · ')}</p>}
       {r.plan?.requirements?.some(t=>t.provider!=='local')&&<p className="dCaution">只读核对不会派单。{r.plan.requirements.filter(t=>t.provider!=='local').map(i=>i.provider+' · '+i.title).join('，')} 尚未执行。</p>}
       {r.error&&(!r.needQuote||stale)&&<p className="dCaution">{r.error}</p>}
+      </ResultDetails>
+      <details className="dReceipt"><summary><CircleCheck size={15}/>本机只读核对 · {stamp(t.at)} <ChevronRight size={14} className="dCaret"/></summary>
+        <div>Rev.{t.revision} / #{t.seq} · 输入 {short(t.basis)}</div>
+        {r.evidence.map(f=><span className="dEvidence" key={f.kind}><EvidenceLink kind="file" target={f.kind} turn={t}>{f.name}</EvidenceLink> · {short(f.hash)}</span>)}
+      </details>
     </div>}
     {t.kind==='model'&&<TaskResult j={job} turn={t}/>}
     {t.kind==='action'&&<div className="dLog">
@@ -270,7 +282,18 @@ export function Conversation(){
   const key=group.turns.at(-1)?.id||''
   const entries=[...group.turns,...assignments.list].sort((x,y)=>x.at.localeCompare(y.at))
   const marker=[key,p.seq,nativeJob?.state,assignments.list[0]?.id,assignments.latest].join('/')
-  const toEnd=()=>{const el=reader.current;if(el){el.scrollTop=el.scrollHeight;bottom.current=true;N(false)}}
+  const toEnd=()=>{
+    const el=reader.current
+    if(!el)return
+    const newest=el.querySelectorAll('[data-turn],[data-request]')
+    const item=newest[newest.length-1]
+    if(item&&item.offsetHeight>el.clientHeight){
+      const first=item.querySelector('.bpOutcome')||item
+      el.scrollTop+=first.getBoundingClientRect().top-el.getBoundingClientRect().top-12
+    }else el.scrollTop=el.scrollHeight
+    bottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<56
+    N(false)
+  }
   useLayoutEffect(()=>{
     if(!active||!showReading||!reader.current)return
     if(!restored.current){reader.current.scrollTop=scroll.current;restored.current=true;bottom.current=reader.current.scrollHeight-reader.current.scrollTop-reader.current.clientHeight<65}

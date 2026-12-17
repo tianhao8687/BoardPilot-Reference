@@ -1,3 +1,4 @@
+import {AssignmentOutcome,Concern,taskStatus} from './Outcomes'
 import {requirements,engineeringText} from '../core/request.mjs'
 import {PinLink,EvidenceLink} from './Inspection'
 import {Materials} from './Materials'
@@ -391,7 +392,7 @@ function Requirement({t,Purchase,archived}){
  const active=j&&['queued','sending','running','stopping'].includes(j.state)
  const last=j&&a.events.filter(e=>e.attempt===j.id).at(-1)
  const model=t.role==='model'
- const canRun=!t.inherited&&fresh&&!live&&t.provider!=='human'&&(t.state!=='blocked'||j||t.provider==='workbuddy'&&t.context)&&(
+ const canRun=!t.inherited&&!t.restricted&&!j?.restricted&&!taskStatus(t).uncertain&&fresh&&!live&&t.provider!=='human'&&(t.state!=='blocked'||j||t.provider==='workbuddy'&&t.context)&&(
     ['codex','workbuddy'].includes(t.provider)&&!!t.context||t.provider==='local'||model)
  const budget=t.epoch<t.budget
  const result=t.result
@@ -404,13 +405,14 @@ function Requirement({t,Purchase,archived}){
  const conflicts=pinRows?.filter(row=>row.state==='conflict').length
  const jLabel=archived?'历史记录':!fresh?'已失效':conflicts?'已核对 · '+conflicts+' 处冲突':t.adopted||t.inherited?.adopted?'已采纳':status[live?j.state:t.state]
  const prior=j?.provider==='codex'&&!j.binding&&j.turn&&j.remote&&!t.transfers?.some(k=>k.prior===j.id)
- return <section className="waItem" aria-label={t.title} data-state={t.state} data-attempt={j?.state}>
+ return <section className="waItem" tabIndex={-1} data-item={t.id} aria-label={t.title} data-state={t.state} data-attempt={j?.state}>
     <div className="dRow">
       {active?<LoaderCircle className="dSpin" size={16}/>:t.state==='verified'&&!conflicts&&fresh?<CircleCheck className="waGreen" size={16}/>:<Clock size={15}/>}
       <b>{t.title}</b><span className="dFine">{names[t.provider]}</span><span className="dGrow"/>
       <span className={conflicts?'waAlert':!fresh?'dFine':t.state==='verified'?'waGreen':['blocked','stale'].includes(t.state)?'waAlert':'dFine'}>{conflicts&&fresh?<PinLink rows={pinRows} task={t}/>:jLabel}</span>
     </div>
-    {t.reason&&<div className="dFine">{t.reason}</div>}
+    {fresh&&<Concern t={t}/>}
+    {(t.reason||j?.reason)&&<div className="dFine">{t.reason||j.reason}</div>}
     {t.inherited&&<small>沿用原核验 {short(t.inherited.proof)}　{t.inherited.adopted?'原记录已采纳':'未授予写入权'}　原运行 {short(t.inherited.attempt)}</small>}
     {t.reused&&<div className="dFine">依赖资料未变，保留以上复算结果。</div>}
     {t.transfers?.map(k=><details className="waInfo" key={k.id}><summary>{names[k.from]} → {names[k.to]}　{k.note}</summary>
@@ -418,6 +420,7 @@ function Requirement({t,Purchase,archived}){
        <div>原始范围　{short(k.baseline)}　引用 {k.evidence?.length||0} 项</div>
        <button className="dLink" onClick={()=>downloadTransfer(k)}>保存本机交接记录</button></details>)}
     {active&&last&&<div className="waLive" role="status">{last.kind==='delta'?'正在返回结构化结果…':eventNames[last.kind]||last.kind} · #{last.seq}</div>}
+    {!fresh&&result&&<div className="dCaution">历史记录，不能作为本版结论。</div>}
     {t.provider==='workbuddy'&&<BuddyStatus j={fresh?j:null} run={run} result={result}/>}
     {result?.mode==='question'&&<Answer t={t} j={j} stale={!fresh}/>}
     {result?.evidence&&<PinEvidence t={t} stale={!fresh}/>}
@@ -444,7 +447,7 @@ function Requirement({t,Purchase,archived}){
      {model&&j?.state==='running'&&<button className="dLink" onClick={()=>run('pause')}>暂停本机模型</button>}
      {j?.provider==='codex'&&j.role==='signal'&&j?.state==='running'&&!j.restricted&&fresh&&<button className="dLink" onClick={()=>flip('steer')}>追加要求</button>}
      {j?.state==='unknown'&&<button className="dOutline" disabled={!!a.busy} onClick={()=>run('reconcile')}>核对原生历史</button>}
-     {live&&!['unknown','stopping'].includes(j.state)&&<button className="dOutline" onClick={()=>run('interrupt')}><Square size={12}/>{['queued','paused'].includes(j.state)?'取消派发':j.provider==='workbuddy'?'停止本地接纳':'中断任务'}</button>}
+     {live&&!['unknown','stopping'].includes(j.state)&&<button className="dOutline" onClick={()=>run('interrupt')}><Square size={12}/>{['queued','paused'].includes(j.state)?'取消派发':['codex','workbuddy'].includes(j.provider)?'停止本地接纳':'中断任务'}</button>}
      {fresh&&!model&&(!live||j.state==='paused')&&<button className="dLink" onClick={()=>flip('handoff')}><UserRound size={14}/>转交</button>}
      <span className="dGrow"/><small>轮次 {t.epoch} / {t.budget}</small>
     </div>
@@ -514,18 +517,24 @@ export function Assignment({r,Purchase}){
     {r.refs?.length>0&&<div className="dTurnRefs">{r.refs.map((v,i)=><button key={i} onClick={()=>follow(v)}><Link2 size={13}/>{v.label}</button>)}</div>}
     {r.revision&&<button className="dLink" onClick={()=>a.target(r.thread,r.revision.parent)}>回看原委托 · 沿用 {r.revision.carried.length} 项，重核 {r.revision.renewed.length} 项，待处理 {r.revision.remaining.length} 项</button>}
     <div className="dRequest">{r.plan.source}</div>
-    <div className="dRow waHeading"><Workflow size={16}/><b>{r.successor?'历史委托':'委托进度'}</b>{r.successor?<button className="dLink" onClick={()=>a.target(r.thread,r.successor)}>打开后续委托</button>:r.summary?<small>{r.summary.covered} / {r.summary.required} 项有核对结果</small>:<small>{r.items.filter(t=>t.required&&t.state==='verified').length} / {r.items.filter(t=>t.required).length} 项工程结果已核验</small>}<span className="dGrow"/>
+    {r.successor?<div className="bpOutdated">历史委托 · 已由后续委托接替。<button className="dLink" onClick={()=>a.target(r.thread,r.successor)}>打开后续委托</button></div>:
+      !r.nativeOrder&&!r.summary&&<AssignmentOutcome r={r}/>}
+    {!r.successor&&r.summary&&<Brief r={r}/>}
+    {!r.successor&&!!r.plan.unknown.length&&<div className="dCaution">未分配，需确认　{r.plan.unknown.join('、')}</div>}
+    {r.items.some(t=>t.state==='checking'&&t.result?.checks?.length)&&!r.items.some(t=>t.state==='blocked'||t.state==='stale'||t.state==='failed')?
+      <details className="waInfo"><summary>需要更换核对资料</summary><Materials r={r}/></details>:<Materials r={r}/>}
+    <details className="bpRecords" open={r.nativeOrder?true:undefined}>
+    <summary>{r.successor?'历史明细':'执行明细'} · {r.items.length} 项，含原文、转交与运行记录</summary>
+    <div className="dRow waHeading"><Workflow size={16}/><b>{r.successor?'历史委托':'委托进度'}</b>{r.successor?<button className="dLink" onClick={()=>a.target(r.thread,r.successor)}>打开后续委托</button>:r.summary?<small>{r.summary.covered} / {r.summary.required} 项有核对结果</small>:<small>{r.items.filter(t=>t.required&&t.state==='verified').length} / {r.items.filter(t=>t.required).length} 项通过静态核对</small>}<span className="dGrow"/>
       <Icon label="刷新委托进度" icon={RefreshCw} onClick={a.refresh}/></div>
     {r.plan.constraints.length>0&&<div className="dCaution">本轮约束　{r.plan.constraints.map(t=>t.text).join(' · ')}</div>}
-    {r.plan.unknown.length>0&&<div className="dCaution">未分配，需确认　{r.plan.unknown.join('、')}</div>}
-    {r.summary?<Brief r={r}/>:r.plan.move?.kind==='native-relative'?<div className="waForm">
+    {r.summary?(r.successor?<Brief r={r}/>:null):r.plan.move?.kind==='native-relative'?<div className="waForm">
       <b>原生锚点预览 · X 向右为正</b>
       {r.plan.move.actions.map(o=><div className="dRow" key={o.id}><b>{o.name}</b><small>{short(o.id)}</small>
         <span className="dGrow"/><span>{(o.from/1000).toFixed(3)} → {((o.from+o.x)/1000).toFixed(3)} mm</span></div>)}
       <small>基于当前 PCB 的相对位移。未校准开孔中心，未写板。原生副本仍需检查碰撞和重铺范围。</small>
       <button className="dOutline" disabled={!!r.successor} onClick={()=>locate('intent/'+r.id,'changes')}>{r.successor?'请从新版委托继续':'带入完整工程核对'}</button>
     </div>:r.plan.move&&!r.plan.move.error&&<div className="dFine">只读预览　{r.plan.move.center} → {r.plan.move.target} mm　未写板</div>}
-    <Materials r={r}/>
     {r.nativeOrder?<div className="waForm">
        <button className="dLink" onClick={()=>a.target(r.thread,r.nativeOrder.previous)}>回看原预览与固件建议</button>
        {r.items.map(t=><div key={t.id}>{t.title}　{status[t.state]}</div>)}
@@ -541,6 +550,7 @@ export function Assignment({r,Purchase}){
     {r.workflow&&<div className="dFine">来自委托模板 {short(r.workflow.digest)} · {r.workflow.changed?'已重绑不同输入':'已核对本机资料'} · 未继承批准</div>}
     {!r.nativeOrder&&<ExportTemplate r={r}/>}
     {!r.successor&&!r.nativeOrder&&<ContinueRequest r={r}/>}
+    </details>
     {a.warn&&a.list[0]?.id===r.id&&<div role="alert" className="dCaution">{a.warn}</div>}
  </article>
 }

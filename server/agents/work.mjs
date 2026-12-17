@@ -304,7 +304,7 @@ export class Work{
       for(const task of tasks){
         const t=items.find(i=>i.id===task.id)
         if(view?.verified&&['layout','silk'].includes(task.role))task.copy=true
-        if(task.role==='signal'&&task.state==='verified')task.conflicts=t?.result?.evidence?.filter(row=>row.state==='conflict').length||0
+        if(task.role==='signal'&&task.state==='verified')task.conflicts=(t?.result?.evidence||t?.result?.checks||[]).filter(row=>row.state==='conflict').length
       }
       const active=tasks.some(q=>q.state==='active'||['sending','queued','running','stopping'].includes(q.phase))
       const complete=!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.conflicts)
@@ -348,7 +348,8 @@ export class Work{
        return {...view,digest:t.context?jsonHash(t.context):null,state:stale?'stale':t.state,reason:stale?'基线或相关资料已变化，请重新预览':view.reason,
          reused:!stale&&changed&&t.state==='verified',attempts}
      })
-     const r={...req,successor:successor(db,p.id,req.id),items,complete:!req.plan.unknown.length&&items.length>0&&items.every(t=>t.state==='verified')&&closedScope(req)}
+     const r={...req,successor:successor(db,p.id,req.id),items,complete:!req.plan.unknown.length&&items.length>0&&items.every(t=>t.state==='verified'&&!t.restricted&&
+       !(t.role==='signal'&&(t.result?.checks||t.result?.evidence||[]).some(row=>row.state==='conflict')))&&closedScope(req)}
      return {...r,summary:summary(db,p,r)}
    })
    const events=db.all('SELECT e.* FROM bp_events e JOIN bp_requests r ON r.id=e.request WHERE e.project=? AND r.thread=? AND e.seq>? ORDER BY seq LIMIT 400',p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
