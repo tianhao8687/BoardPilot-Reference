@@ -1,0 +1,400 @@
+{
+  "p": {
+    "itemType": "PCB",
+    "uuid": "64f76fe88f49f4bf",
+    "name": "Main",
+    "parentProjectUuid": "97882612a538851dcb5f548141d9c7b8b5ad98d611d215a7d2e8b0169355ed36",
+    "parentBoardName": "main"
+  },
+  "parts": [
+    {
+      "id": "0759f6d1d3d9ca71",
+      "ref": "U1",
+      "uid": "6ffc6c1025131449",
+      "x": 590.55118,
+      "y": 629.92126,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "ca7e835362c43b67",
+      "ref": "U4",
+      "uid": "764f834957679d98",
+      "x": 1594.48819,
+      "y": 708.6614199999999,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "726c49e16fe9199e",
+      "ref": "TP2",
+      "uid": "9e1aef8dcdbd9b48",
+      "x": 1062.99213,
+      "y": 826.77165,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "13ebd976bb0f1227",
+      "ref": "TP3",
+      "uid": "485837848a7bd1b0",
+      "x": 1200.7874,
+      "y": 708.6614199999999,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "05443a963073d108",
+      "ref": "J3",
+      "uid": "e353ce163cf8993f",
+      "x": 1259.84252,
+      "y": 118.11024,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "430fa2e51703acbb",
+      "ref": "C8",
+      "uid": "91b1a059b295b4a1",
+      "x": 826.77165,
+      "y": 393.70079,
+      "angle": 90,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "895e100aa8d2cb27",
+      "ref": "SW1",
+      "uid": "24f99b775cf081be",
+      "x": 1830.70866,
+      "y": 295.27559,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "15ed8a986ba33143",
+      "ref": "R5",
+      "uid": "ccc8b9ce3a85daa8",
+      "x": 905.51181,
+      "y": 866.14173,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "4bc81652c57823cb",
+      "ref": "R6",
+      "uid": "2f0dc27615bde3eb",
+      "x": 905.51181,
+      "y": 748.0315,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "b0b4f9cce7e423dd",
+      "ref": "C2",
+      "uid": "31caae69ec2c9e82",
+      "x": 314.96063,
+      "y": 590.55118,
+      "angle": 90,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "6accd0333d415285",
+      "ref": "C3",
+      "uid": "d50da409c07e7011",
+      "x": 314.96063,
+      "y": 748.0315,
+      "angle": 90,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "667f2f009ad0a274",
+      "ref": "C4",
+      "uid": "2a3735cb912bfcd6",
+      "x": 1397.6378,
+      "y": 708.6614199999999,
+      "angle": 90,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "a2592b67f0dbdce7",
+      "ref": "C5",
+      "uid": "bdd5c7e25ec70a26",
+      "x": 1614.17323,
+      "y": 905.51181,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "13185714bd1e625e",
+      "ref": "D1",
+      "uid": "fd73247013547310",
+      "x": 393.70079,
+      "y": 236.22047000000003,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "c23da8651e8bb257",
+      "ref": "D2",
+      "uid": "87a3f226320d953c",
+      "x": 590.55118,
+      "y": 236.22047000000003,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    },
+    {
+      "id": "a44f50c9cedbbb77",
+      "ref": "J1",
+      "uid": "a28cc4bb3d8c58c2",
+      "x": 1141.73228,
+      "y": 1062.99213,
+      "angle": 0,
+      "locked": false,
+      "layer": 1
+    }
+  ],
+  "silk": [
+    {
+      "id": "97c13e761ae960a9",
+      "text": "USB",
+      "x": 1496.06299,
+      "y": 125.98425,
+      "locked": false
+    }
+  ],
+  "holes": [
+    {
+      "id": "51eabe48c45ffa4d",
+      "x": 126,
+      "y": 126,
+      "locked": true,
+      "hole": [
+        "ROUND",
+        102.3622
+      ]
+    },
+    {
+      "id": "5d52c7011eeb81c8",
+      "x": 2078.7,
+      "y": 126,
+      "locked": true,
+      "hole": [
+        "ROUND",
+        102.3622
+      ]
+    },
+    {
+      "id": "b024d0c58b507530",
+      "x": 126,
+      "y": 1055.1,
+      "locked": true,
+      "hole": [
+        "ROUND",
+        102.3622
+      ]
+    },
+    {
+      "id": "35eacbe77bd9d035",
+      "x": 2078.7,
+      "y": 1055.1,
+      "locked": true,
+      "hole": [
+        "ROUND",
+        102.3622
+      ]
+    }
+  ],
+  "rats": {
+    "items": [
+      {
+        "primitiveId": "rat0759f6d1d3d9ca71p0726c49e16fe9199ep0",
+        "net": "SDA",
+        "startId": "0759f6d1d3d9ca71p0",
+        "endId": "726c49e16fe9199ep0",
+        "start": {
+          "x": 728.3464600000001,
+          "y": 533.46457
+        },
+        "end": {
+          "x": 1062.99213,
+          "y": 826.77165
+        },
+        "length": 444.99075004754354,
+        "locked": false
+      },
+      {
+        "primitiveId": "rat726c49e16fe9199ep0ca7e835362c43b67p0",
+        "net": "SDA",
+        "startId": "726c49e16fe9199ep0",
+        "endId": "ca7e835362c43b67p0",
+        "start": {
+          "x": 1062.99213,
+          "y": 826.77165
+        },
+        "end": {
+          "x": 1673.2283500000003,
+          "y": 681.10236
+        },
+        "length": 627.381691037436,
+        "locked": false
+      },
+      {
+        "primitiveId": "rat13ebd976bb0f1227p0ca7e835362c43b67p1",
+        "net": "SCL",
+        "startId": "13ebd976bb0f1227p0",
+        "endId": "ca7e835362c43b67p1",
+        "start": {
+          "x": 1200.7874,
+          "y": 708.6614199999999
+        },
+        "end": {
+          "x": 1673.2283500000003,
+          "y": 708.6614199999999
+        },
+        "length": 472.44095000000027,
+        "locked": false
+      },
+      {
+        "primitiveId": "rat0759f6d1d3d9ca71p113ebd976bb0f1227p0",
+        "net": "SCL",
+        "startId": "0759f6d1d3d9ca71p1",
+        "endId": "13ebd976bb0f1227p0",
+        "start": {
+          "x": 728.3464600000001,
+          "y": 561.0236199999999
+        },
+        "end": {
+          "x": 1200.7874,
+          "y": 708.6614199999999
+        },
+        "length": 494.9720818156551,
+        "locked": false
+      }
+    ],
+    "hasMore": false,
+    "total": 4
+  },
+  "rules": {
+    "state": "failed",
+    "totalCount": 6,
+    "failedItems": 0,
+    "violations": [
+      {
+        "ruleName": "Common",
+        "errorType": "No Connection",
+        "layerIds": [
+          1
+        ],
+        "position": {
+          "x": 728.3464600000001,
+          "y": 533.46457
+        },
+        "obj1": "0759f6d1d3d9ca71p0",
+        "obj1Type": "SMD Pad",
+        "explanation": "Common",
+        "globalIndex": "err0"
+      },
+      {
+        "ruleName": "Common",
+        "errorType": "No Connection",
+        "layerIds": [
+          1
+        ],
+        "position": {
+          "x": 1062.99213,
+          "y": 826.77165
+        },
+        "obj1": "726c49e16fe9199ep0",
+        "obj1Type": "SMD Pad",
+        "explanation": "Common",
+        "globalIndex": "err1"
+      },
+      {
+        "ruleName": "Common",
+        "errorType": "No Connection",
+        "layerIds": [
+          1
+        ],
+        "position": {
+          "x": 1673.2283500000003,
+          "y": 681.10236
+        },
+        "obj1": "ca7e835362c43b67p0",
+        "obj1Type": "SMD Pad",
+        "explanation": "Common",
+        "globalIndex": "err2"
+      },
+      {
+        "ruleName": "Common",
+        "errorType": "No Connection",
+        "layerIds": [
+          1
+        ],
+        "position": {
+          "x": 1200.7874,
+          "y": 708.6614199999999
+        },
+        "obj1": "13ebd976bb0f1227p0",
+        "obj1Type": "SMD Pad",
+        "explanation": "Common",
+        "globalIndex": "err3"
+      },
+      {
+        "ruleName": "Common",
+        "errorType": "No Connection",
+        "layerIds": [
+          1
+        ],
+        "position": {
+          "x": 1673.2283500000003,
+          "y": 708.6614199999999
+        },
+        "obj1": "ca7e835362c43b67p1",
+        "obj1Type": "SMD Pad",
+        "explanation": "Common",
+        "globalIndex": "err4"
+      },
+      {
+        "ruleName": "Common",
+        "errorType": "No Connection",
+        "layerIds": [
+          1
+        ],
+        "position": {
+          "x": 728.3464600000001,
+          "y": 561.0236199999999
+        },
+        "obj1": "0759f6d1d3d9ca71p1",
+        "obj1Type": "SMD Pad",
+        "explanation": "Common",
+        "globalIndex": "err5"
+      }
+    ],
+    "checkedAt": 1797448671689
+  },
+  "selection": {
+    "ids": [
+      "05443a963073d108",
+      "97c13e761ae960a9"
+    ],
+    "selected": [
+      "05443a963073d108",
+      "97c13e761ae960a9"
+    ]
+  }
+}

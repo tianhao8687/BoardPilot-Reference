@@ -1,0 +1,24 @@
+{
+  "full": {
+    "sha": "b2c6175cc72361b2dbace3e4a9522ed828063891d8d7b6cbbb4423be37210744",
+    "source": "P05",
+    "files": {
+      "Logger-B.zip": "8c56abf6b4be4af12c18e5714b59664201621cd5653487edf1ac1df80fb1e600",
+      "rules.json": "715f91045321c2409d52d59e35ba9412c177a2d7f8d9260442e9c9507a24a1e9",
+      "bom.csv": "b6a33ec7a0791bc098b786cd6f014cb50b437e9e2057248dc38f5a50a62d99b1",
+      "position.csv": "04428304696f4578a23da736329edb5265d6b09de11c2fd295c816cf28af81e6",
+      "gerber.zip": "f4e054870da28f3f209faebeef8a8f72005ed9689f546abe1fe0067225db3e4e"
+    }
+  },
+  "negative": {
+    "sha": "91009b97ea37e75b6197826bbf076ad4659de5a153dcd604d3c3f5456abd530c",
+    "source": "P18",
+    "files": {
+      "Logger-B.zip": "117fde13782ee2ec32d0ac1dff5eeda3f6e469ca4f4a4f8f00c913123e16f257",
+      "rules.json": "3a071c61cbe7389db84470d1e1adf802571617d5b53f16e41830446d6c6ad1e4",
+      "bom.csv": "dde09d3ddcf2588b0822387eade14f6a3f4fd52e68c102d054cb1bb71adfe2e7",
+      "position.csv": "04428304696f4578a23da736329edb5265d6b09de11c2fd295c816cf28af81e6",
+      "gerber.zip": "d60a8a1c12d44b9e68fab603fe8a59f3c39a7400ebe42321b09e4a055448e91b"
+    }
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "schema": "boardpilot.reference.v1",
+  "units": {
+    "length": "um",
+    "price": "CNY_fen",
+    "rotation": "deg"
+  },
+  "baseline": {
+    "board": "main",
+    "outline_um": [
+      56000,
+      30000
+    ],
+    "holes_um": [
+      [
+        3200,
+        3200
+      ],
+      [
+        52800,
+        3200
+      ],
+      [
+        3200,
+        26800
+      ],
+      [
+        52800,
+        26800
+      ]
+    ],
+    "nets": {
+      "SDA": [
+        "U1.GPIO8",
+        "TP2.1",
+        "U4.SDA"
+      ],
+      "SCL": [
+        "U1.GPIO9",
+        "TP3.1",
+        "U4.SCL"
+      ]
+    },
+    "J3": {
+      "anchor_x_um": 32000
+    },
+    "silk": {
+      "label": "USB",
+      "dx_from_J3_um": 6000
+    }
+  },
+  "cases": [
+    {
+      "id": "K2",
+      "expect": {
+        "silk_candidate_x_um": 35000
+      }
+    },
+    {
+      "id": "K3",
+      "expect": {
+        "pins_mismatched": [
+          "SDA",
+          "SCL"
+        ]
+      }
+    },
+    {
+      "id": "K4",
+      "expect": {
+        "shortage_A": [
+          94,
+          494
+        ],
+        "delta_fen": [
+          400,
+          2000
+        ]
+      }
+    },
+    {
+      "id": "K6",
+      "expect": {
+        "duration_verified": false
+      }
+    }
+  ]
+}

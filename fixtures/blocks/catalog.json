@@ -1,0 +1,414 @@
+{
+  "id": "P09",
+  "mapsTo": "F05-4",
+  "at": "2026-12-16T20:49:45.476Z",
+  "origin": "BoardPilot self-authored signal-only fixture. No external parts or customer files.",
+  "results": {
+    "base": {
+      "source": {
+        "BP-Interface/BP-Interface.eprj3": "33e83d1be8e31bb3359bfafd5924de74f7bd900aaa0c0ff0ae819663d7660106",
+        "BP-Interface/pcb/SignalBoard.epcb2": "6941fa924016ceca7a3848e4e8c5f5dc9c4d1412cb91adb0086ad5944ea82dfc",
+        "BP-Interface/sch/Interface/Interface.ecfg": "7b1bbc4e1bdb2d8e506f05e39f914aa4e37b59482ed1d61d14a4de8f6b3fd1db",
+        "BP-Interface/sch/Interface/SensorBus.esch2": "df696b56d790d7c84a67ebc31c70c642345efdf2143e74a512a5b8769cd82ffc"
+      },
+      "events": [
+        {
+          "time": "2026-12-16T20:49:49.428Z",
+          "sid": "5543ef0a-1bc5-48f1-95bc-8fab79e8f0c2",
+          "op": "open",
+          "entry": "BP-Interface\\BP-Interface.eprj3"
+        },
+        {
+          "time": "2026-12-16T20:49:53.048Z",
+          "sid": "5543ef0a-1bc5-48f1-95bc-8fab79e8f0c2",
+          "op": "bind",
+          "uuid": "4ff60d8ca5cfcf1e15c8fbb2001d74996226957cf89a32317599bbbd969d6173",
+          "tab": "20adfeed5368d1c6",
+          "page": "237867ad3ea74692",
+          "board": "add6e671219cc5ff",
+          "attempt": 12
+        },
+        {
+          "time": "2026-12-16T20:49:54.135Z",
+          "sid": "5543ef0a-1bc5-48f1-95bc-8fab79e8f0c2",
+          "op": "focus",
+          "doc": "237867ad3ea74692",
+          "active": {
+            "documentType": 1,
+            "uuid": "237867ad3ea74692",
+            "tabId": "237867ad3ea74692@4ff60d8ca5cfcf1e15c8fbb2001d74996226957cf89a32317599bbbd969d6173",
+            "parentProjectUuid": "4ff60d8ca5cfcf1e15c8fbb2001d74996226957cf89a32317599bbbd969d6173"
+          }
+        },
+        {
+          "time": "2026-12-16T20:49:57.978Z",
+          "sid": "5543ef0a-1bc5-48f1-95bc-8fab79e8f0c2",
+          "op": "focus",
+          "doc": "20adfeed5368d1c6",
+          "active": {
+            "documentType": 3,
+            "uuid": "20adfeed5368d1c6",
+            "tabId": "20adfeed5368d1c6@4ff60d8ca5cfcf1e15c8fbb2001d74996226957cf89a32317599bbbd969d6173",
+            "parentProjectUuid": "4ff60d8ca5cfcf1e15c8fbb2001d74996226957cf89a32317599bbbd969d6173"
+          }
+        },
+        {
+          "time": "2026-12-16T20:49:59.324Z",
+          "sid": "5543ef0a-1bc5-48f1-95bc-8fab79e8f0c2",
+          "op": "inspect",
+          "items": 4,
+          "selected": [
+            "a84cef9b85214515",
+            "5e9440ee107a088d"
+          ],
+          "rules": "failed",
+          "ratlines": 4
+        },
+        {
+          "time": "2026-12-16T20:49:59.928Z",
+          "sid": "5543ef0a-1bc5-48f1-95bc-8fab79e8f0c2",
+          "op": "close",
+          "status": "closed"
+        }
+      ],
+      "validation": [
+        {
+          "file": "sch/Interface/SensorBus.esch2",
+          "ok": true
+        },
+        {
+          "file": "pcb/SignalBoard.epcb2",
+          "ok": true
+        }
+      ],
+      "sensor": {
+        "Device": "b0370e81329de76d",
+        "Symbol": "a3761e0d041c51ab",
+        "Footprint": "2d8b63dda92d9b7f",
+        "DeviceName": "BP-SEN-A",
+        "pins": [
+          "SCL",
+          "SDA"
+        ]
+      },
+      "sch": [
+        "SCL TP3.1",
+        "SCL U1.GPIO9",
+        "SCL U4.SCL",
+        "SDA TP2.1",
+        "SDA U1.GPIO8",
+        "SDA U4.SDA"
+      ],
+      "pcb": [
+        "SCL TP3.1",
+        "SCL U1.GPIO9",
+        "SCL U4.SCL",
+        "SDA TP2.1",
+        "SDA U1.GPIO8",
+        "SDA U4.SDA"
+      ],
+      "strict": true,
+      "count": 0,
+      "types": {},
+      "missing": [],
+      "pcbRules": "failed",
+      "ratlines": 4,
+      "after": {
+        "BP-Interface/BP-Interface.eprj3": "33e83d1be8e31bb3359bfafd5924de74f7bd900aaa0c0ff0ae819663d7660106",
+        "BP-Interface/pcb/SignalBoard.epcb2": "6941fa924016ceca7a3848e4e8c5f5dc9c4d1412cb91adb0086ad5944ea82dfc",
+        "BP-Interface/sch/Interface/Interface.ecfg": "7b1bbc4e1bdb2d8e506f05e39f914aa4e37b59482ed1d61d14a4de8f6b3fd1db",
+        "BP-Interface/sch/Interface/SensorBus.esch2": "df696b56d790d7c84a67ebc31c70c642345efdf2143e74a512a5b8769cd82ffc"
+      },
+      "zip": "base/BP-Interface.zip",
+      "sha": "2e484ba106c8526e46d6192d488058b64b1b1131435c66b652416ebfe392a1ef",
+      "files": {
+        "BP-Interface.zip": "2e484ba106c8526e46d6192d488058b64b1b1131435c66b652416ebfe392a1ef",
+        "pcb.enet": "1a9acfe275299060694b7685fc7b9a8022a7d3d4f9117f5a3d391344a4205eb1",
+        "schematic.enet": "b7ad0bd2d21c2552caec227733cc48f8f2ec7842dd09d06d429f6b0c919749e2",
+        "rules.json": "4e2a4b517d258df319eb14fea62ac12303c1de8b9ac476b0a060fa79f49b97dc"
+      }
+    },
+    "swap": {
+      "source": {
+        "BP-Interface/BP-Interface.eprj3": "33e83d1be8e31bb3359bfafd5924de74f7bd900aaa0c0ff0ae819663d7660106",
+        "BP-Interface/pcb/SignalBoard.epcb2": "4bfaf7771ecd14675294814021ba857b7ee0fbcf0a4e5b8a7b44c4d051a67856",
+        "BP-Interface/sch/Interface/Interface.ecfg": "7b1bbc4e1bdb2d8e506f05e39f914aa4e37b59482ed1d61d14a4de8f6b3fd1db",
+        "BP-Interface/sch/Interface/SensorBus.esch2": "23fa8786ede3bb6ca607fd292185531e2e29b530e70a8daf07671b8b2795eab5"
+      },
+      "events": [
+        {
+          "time": "2026-12-16T20:50:02.159Z",
+          "sid": "180597a5-a079-40b7-991f-d58e89404520",
+          "op": "open",
+          "entry": "BP-Interface\\BP-Interface.eprj3"
+        },
+        {
+          "time": "2026-12-16T20:50:05.502Z",
+          "sid": "180597a5-a079-40b7-991f-d58e89404520",
+          "op": "bind",
+          "uuid": "79cca3533a6b302bafc4edeb01abc3263be4ec811b7c263233dacc29d0077a57",
+          "tab": "20adfeed5368d1c6",
+          "page": "237867ad3ea74692",
+          "board": "add6e671219cc5ff",
+          "attempt": 11
+        },
+        {
+          "time": "2026-12-16T20:50:06.554Z",
+          "sid": "180597a5-a079-40b7-991f-d58e89404520",
+          "op": "focus",
+          "doc": "237867ad3ea74692",
+          "active": {
+            "documentType": 1,
+            "uuid": "237867ad3ea74692",
+            "tabId": "237867ad3ea74692@79cca3533a6b302bafc4edeb01abc3263be4ec811b7c263233dacc29d0077a57",
+            "parentProjectUuid": "79cca3533a6b302bafc4edeb01abc3263be4ec811b7c263233dacc29d0077a57"
+          }
+        },
+        {
+          "time": "2026-12-16T20:50:10.369Z",
+          "sid": "180597a5-a079-40b7-991f-d58e89404520",
+          "op": "focus",
+          "doc": "20adfeed5368d1c6",
+          "active": {
+            "documentType": 3,
+            "uuid": "20adfeed5368d1c6",
+            "tabId": "20adfeed5368d1c6@79cca3533a6b302bafc4edeb01abc3263be4ec811b7c263233dacc29d0077a57",
+            "parentProjectUuid": "79cca3533a6b302bafc4edeb01abc3263be4ec811b7c263233dacc29d0077a57"
+          }
+        },
+        {
+          "time": "2026-12-16T20:50:11.660Z",
+          "sid": "180597a5-a079-40b7-991f-d58e89404520",
+          "op": "inspect",
+          "items": 4,
+          "selected": [
+            "a84cef9b85214515",
+            "5e9440ee107a088d"
+          ],
+          "rules": "failed",
+          "ratlines": 4
+        },
+        {
+          "time": "2026-12-16T20:50:12.279Z",
+          "sid": "180597a5-a079-40b7-991f-d58e89404520",
+          "op": "close",
+          "status": "closed"
+        }
+      ],
+      "validation": [
+        {
+          "file": "sch/Interface/SensorBus.esch2",
+          "ok": true
+        },
+        {
+          "file": "pcb/SignalBoard.epcb2",
+          "ok": true
+        }
+      ],
+      "sensor": {
+        "Device": "9bb8687e9c18d7b1",
+        "Symbol": "a3761e0d041c51ab",
+        "Footprint": "2d8b63dda92d9b7f",
+        "DeviceName": "BP-SEN-B",
+        "pins": [
+          "SCL",
+          "SDA"
+        ]
+      },
+      "sch": [
+        "SCL TP3.1",
+        "SCL U1.GPIO9",
+        "SCL U4.SCL",
+        "SDA TP2.1",
+        "SDA U1.GPIO8",
+        "SDA U4.SDA"
+      ],
+      "pcb": [
+        "SCL TP3.1",
+        "SCL U1.GPIO9",
+        "SCL U4.SCL",
+        "SDA TP2.1",
+        "SDA U1.GPIO8",
+        "SDA U4.SDA"
+      ],
+      "strict": true,
+      "count": 0,
+      "types": {},
+      "missing": [],
+      "pcbRules": "failed",
+      "ratlines": 4,
+      "after": {
+        "BP-Interface/BP-Interface.eprj3": "33e83d1be8e31bb3359bfafd5924de74f7bd900aaa0c0ff0ae819663d7660106",
+        "BP-Interface/pcb/SignalBoard.epcb2": "4bfaf7771ecd14675294814021ba857b7ee0fbcf0a4e5b8a7b44c4d051a67856",
+        "BP-Interface/sch/Interface/Interface.ecfg": "7b1bbc4e1bdb2d8e506f05e39f914aa4e37b59482ed1d61d14a4de8f6b3fd1db",
+        "BP-Interface/sch/Interface/SensorBus.esch2": "23fa8786ede3bb6ca607fd292185531e2e29b530e70a8daf07671b8b2795eab5"
+      },
+      "zip": "swap/BP-Interface.zip",
+      "sha": "88615567db5e2b3aa7661014c2931575db01d2359c1ea4e08bf4301d6e416202",
+      "files": {
+        "BP-Interface.zip": "88615567db5e2b3aa7661014c2931575db01d2359c1ea4e08bf4301d6e416202",
+        "pcb.enet": "db40fd813fc67e8a5c22c000c3858f2aa90045d360ec962691e8b4d3f6f52c66",
+        "schematic.enet": "e1463d9f9770b10ee8e65378b8bc20ab85ca2fbaa40f6c0732aac6f80bd98260",
+        "rules.json": "4e2a4b517d258df319eb14fea62ac12303c1de8b9ac476b0a060fa79f49b97dc"
+      }
+    },
+    "disconnected": {
+      "source": {
+        "BP-Interface/BP-Interface.eprj3": "33e83d1be8e31bb3359bfafd5924de74f7bd900aaa0c0ff0ae819663d7660106",
+        "BP-Interface/pcb/SignalBoard.epcb2": "4bfaf7771ecd14675294814021ba857b7ee0fbcf0a4e5b8a7b44c4d051a67856",
+        "BP-Interface/sch/Interface/Interface.ecfg": "7b1bbc4e1bdb2d8e506f05e39f914aa4e37b59482ed1d61d14a4de8f6b3fd1db",
+        "BP-Interface/sch/Interface/SensorBus.esch2": "792eebe467801e4c62ec0a4c4a51ddda1ab68d8ed23dae477ec7b7f25644e376"
+      },
+      "events": [
+        {
+          "time": "2026-12-16T20:50:14.540Z",
+          "sid": "8435a06e-e65a-42b7-aa5f-2c57a3ed763a",
+          "op": "open",
+          "entry": "BP-Interface\\BP-Interface.eprj3"
+        },
+        {
+          "time": "2026-12-16T20:50:17.837Z",
+          "sid": "8435a06e-e65a-42b7-aa5f-2c57a3ed763a",
+          "op": "bind",
+          "uuid": "ddd1c1b3090a8fa5c4738583c40708b2c4e83c1b6e601ea02f29001b21c4288d",
+          "tab": "20adfeed5368d1c6",
+          "page": "237867ad3ea74692",
+          "board": "add6e671219cc5ff",
+          "attempt": 11
+        },
+        {
+          "time": "2026-12-16T20:50:18.871Z",
+          "sid": "8435a06e-e65a-42b7-aa5f-2c57a3ed763a",
+          "op": "focus",
+          "doc": "237867ad3ea74692",
+          "active": {
+            "documentType": 1,
+            "uuid": "237867ad3ea74692",
+            "tabId": "237867ad3ea74692@ddd1c1b3090a8fa5c4738583c40708b2c4e83c1b6e601ea02f29001b21c4288d",
+            "parentProjectUuid": "ddd1c1b3090a8fa5c4738583c40708b2c4e83c1b6e601ea02f29001b21c4288d"
+          }
+        },
+        {
+          "time": "2026-12-16T20:50:22.620Z",
+          "sid": "8435a06e-e65a-42b7-aa5f-2c57a3ed763a",
+          "op": "focus",
+          "doc": "20adfeed5368d1c6",
+          "active": {
+            "documentType": 3,
+            "uuid": "20adfeed5368d1c6",
+            "tabId": "20adfeed5368d1c6@ddd1c1b3090a8fa5c4738583c40708b2c4e83c1b6e601ea02f29001b21c4288d",
+            "parentProjectUuid": "ddd1c1b3090a8fa5c4738583c40708b2c4e83c1b6e601ea02f29001b21c4288d"
+          }
+        },
+        {
+          "time": "2026-12-16T20:50:23.892Z",
+          "sid": "8435a06e-e65a-42b7-aa5f-2c57a3ed763a",
+          "op": "inspect",
+          "items": 4,
+          "selected": [
+            "a84cef9b85214515",
+            "5e9440ee107a088d"
+          ],
+          "rules": "failed",
+          "ratlines": 4
+        },
+        {
+          "time": "2026-12-16T20:50:24.501Z",
+          "sid": "8435a06e-e65a-42b7-aa5f-2c57a3ed763a",
+          "op": "close",
+          "status": "closed"
+        }
+      ],
+      "validation": [
+        {
+          "file": "sch/Interface/SensorBus.esch2",
+          "ok": true
+        },
+        {
+          "file": "pcb/SignalBoard.epcb2",
+          "ok": true
+        }
+      ],
+      "sensor": {
+        "Device": "9bb8687e9c18d7b1",
+        "Symbol": "a3761e0d041c51ab",
+        "Footprint": "2d8b63dda92d9b7f",
+        "DeviceName": "BP-SEN-B",
+        "pins": [
+          "SCL",
+          "SDA"
+        ]
+      },
+      "sch": [
+        "SDA TP2.1",
+        "SDA U1.GPIO8",
+        "SDA U4.SDA"
+      ],
+      "pcb": [
+        "SCL TP3.1",
+        "SCL U1.GPIO9",
+        "SCL U4.SCL",
+        "SDA TP2.1",
+        "SDA U1.GPIO8",
+        "SDA U4.SDA"
+      ],
+      "strict": false,
+      "count": 1,
+      "types": {
+        "warn": 1
+      },
+      "missing": [
+        "SCL TP3.1",
+        "SCL U1.GPIO9",
+        "SCL U4.SCL"
+      ],
+      "pcbRules": "failed",
+      "ratlines": 4,
+      "after": {
+        "BP-Interface/BP-Interface.eprj3": "33e83d1be8e31bb3359bfafd5924de74f7bd900aaa0c0ff0ae819663d7660106",
+        "BP-Interface/pcb/SignalBoard.epcb2": "4bfaf7771ecd14675294814021ba857b7ee0fbcf0a4e5b8a7b44c4d051a67856",
+        "BP-Interface/sch/Interface/Interface.ecfg": "7b1bbc4e1bdb2d8e506f05e39f914aa4e37b59482ed1d61d14a4de8f6b3fd1db",
+        "BP-Interface/sch/Interface/SensorBus.esch2": "792eebe467801e4c62ec0a4c4a51ddda1ab68d8ed23dae477ec7b7f25644e376"
+      },
+      "zip": "disconnected/BP-Interface.zip",
+      "sha": "bf1d7ebec7a159032481e329427c47f97b6a12f7d0344d6a27e6e1c59d2529e4",
+      "files": {
+        "BP-Interface.zip": "bf1d7ebec7a159032481e329427c47f97b6a12f7d0344d6a27e6e1c59d2529e4",
+        "pcb.enet": "7c57c7734b53d9cee476321a9cb5fed3378ff63609c758892833082dd7dd815d",
+        "schematic.enet": "364129e297e0bebddeee0a84c7b36c8ca8d3d1d18c3dc842351eacade7912b24",
+        "rules.json": "a1ca01ea7af3c2a8515ddfa6a4af80c4efaf9ddc7802b53dcb02a34b7d9c8601"
+      }
+    }
+  },
+  "simulation": "未仿真，未提供电气模型",
+  "production": false,
+  "pass": true,
+  "delta": {
+    "counts": [
+      0,
+      0
+    ],
+    "strict": [
+      true,
+      true
+    ],
+    "added": 0,
+    "missing": []
+  },
+  "faultControl": {
+    "counts": [
+      0,
+      1
+    ],
+    "strict": [
+      true,
+      false
+    ],
+    "added": 1,
+    "missing": [
+      "SCL TP3.1",
+      "SCL U1.GPIO9",
+      "SCL U4.SCL"
+    ]
+  }
+}

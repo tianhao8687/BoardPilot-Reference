@@ -1,0 +1,72 @@
+{
+  "id": "P16",
+  "at": "2026-12-17T07:55:07.509793+00:00",
+  "target": "pico",
+  "platform": "rp2040",
+  "bus": "I2C0",
+  "sdk": "pico-sdk-a1438dff1d38bd9c65dbd693f0e5db4b9ae91779",
+  "toolchain": "xpack-arm-none-eabi-gcc-15.2.1-1.1",
+  "source": "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf#page=14",
+  "allowed": [
+    "board_config.h"
+  ],
+  "events": [],
+  "pass": true,
+  "flashed": false,
+  "physical": "unchecked",
+  "production": false,
+  "tools": [
+    "cmake version 3.31.10",
+    "1.13.0.git.kitware.jobserver-pipe-1",
+    "arm-none-eabi-gcc.exe (xPack GNU Arm Embedded GCC x86_64) 15.2.1 20251203"
+  ],
+  "original": {
+    "elf": "b39fb05a8363ce1fb224cf82640643fc6ae17547e15717d7ce03b6db2db94c0d",
+    "size": 46016,
+    "entry": "0x100001e9",
+    "bin": "b22970d8261c2816723617bf2cf4775d2f2147fbe7a2febe685701062d2c93a0",
+    "bytes": 18968,
+    "stack": "0x20042000",
+    "reset": "0x100001f7",
+    "header": "140f2f895677bb615f8c46858422cfc3c2b7d6388865918d73bacbcbbeeec53f",
+    "compiled": true
+  },
+  "patched": {
+    "elf": "1d13770c1fb2c2ecff790e851c344653af6847cc743a50e473ffe1a52e8fa051",
+    "size": 46016,
+    "entry": "0x100001e9",
+    "bin": "db4421d831c1179e8890203f64dcb64e72a8ef34a0e5fed92cbc25a67a9631ba",
+    "bytes": 18968,
+    "stack": "0x20042000",
+    "reset": "0x100001f7",
+    "header": "04d99abf662aab061887bde916813eb50b9b2f3c99e49fffa6305920a329f6bd",
+    "compiled": true
+  },
+  "before": {
+    "main.c": "69883b69b277b9698490ed24d7c82c6561cfb3e346eb3c40ab3c2112e6cab328",
+    "CMakeLists.txt": "ca7a5cadb9d552ee3d692224b35d4541a6b70ae9a3a65d6a5e7341511c605dc4",
+    "NOTES.md": "15809902fa385f93bcf5a694e43ef2f4d80039551626060e476ff303b35b32fe",
+    "board_config.h": "140f2f895677bb615f8c46858422cfc3c2b7d6388865918d73bacbcbbeeec53f"
+  },
+  "after": {
+    "main.c": "69883b69b277b9698490ed24d7c82c6561cfb3e346eb3c40ab3c2112e6cab328",
+    "CMakeLists.txt": "ca7a5cadb9d552ee3d692224b35d4541a6b70ae9a3a65d6a5e7341511c605dc4",
+    "NOTES.md": "15809902fa385f93bcf5a694e43ef2f4d80039551626060e476ff303b35b32fe",
+    "board_config.h": "04d99abf662aab061887bde916813eb50b9b2f3c99e49fffa6305920a329f6bd"
+  },
+  "originalMux": {
+    "SDA": 9,
+    "SCL": 8,
+    "valid": false
+  },
+  "patchedMux": {
+    "SDA": 8,
+    "SCL": 9,
+    "valid": true
+  },
+  "linkerFlags": [
+    "-no-canonical-prefixes",
+    "-Wl,--strip-debug"
+  ],
+  "distribution": "reference, debug info stripped at link time"
+}

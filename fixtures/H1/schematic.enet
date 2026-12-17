@@ -1,0 +1,840 @@
+{
+  "version": "2.0.0",
+  "projectId": "ec716f8d76d655516e5ed43b816edec37a2a154601d1736d6e16328cd54c109e",
+  "components": {
+    "c8c76037b385b606": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "IC11",
+        "Device": "aa0446607e7f615c",
+        "Footprint": "24ee5f31b404cc5a",
+        "PCB Layer": "Default",
+        "Symbol": "d6a37388244d662e",
+        "Unique ID": "c8c76037b385b606",
+        "Name": "control",
+        "Group ID": "",
+        "Channel ID": "$1I1",
+        "Reuse Block": "",
+        "DeviceName": "BP-IC11",
+        "FootprintName": "BP-control-IC11"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "3": {
+          "name": "3",
+          "number": "3",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "3"
+          }
+        },
+        "4": {
+          "name": "4",
+          "number": "4",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "4"
+          }
+        },
+        "5": {
+          "name": "5",
+          "number": "5",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "5"
+          }
+        },
+        "6": {
+          "name": "6",
+          "number": "6",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "6"
+          }
+        },
+        "7": {
+          "name": "7",
+          "number": "7",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "7"
+          }
+        },
+        "8": {
+          "name": "8",
+          "number": "8",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "8"
+          }
+        },
+        "9": {
+          "name": "9",
+          "number": "9",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "9"
+          }
+        },
+        "10": {
+          "name": "10",
+          "number": "10",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "10"
+          }
+        },
+        "11": {
+          "name": "11",
+          "number": "11",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "11"
+          }
+        },
+        "12": {
+          "name": "12",
+          "number": "12",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "12"
+          }
+        },
+        "13": {
+          "name": "13",
+          "number": "13",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "13"
+          }
+        },
+        "14": {
+          "name": "14",
+          "number": "14",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "14"
+          }
+        },
+        "15": {
+          "name": "15",
+          "number": "15",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "15"
+          }
+        },
+        "16": {
+          "name": "16",
+          "number": "16",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "16"
+          }
+        },
+        "17": {
+          "name": "17",
+          "number": "17",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "17"
+          }
+        },
+        "18": {
+          "name": "18",
+          "number": "18",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "18"
+          }
+        },
+        "19": {
+          "name": "19",
+          "number": "19",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "19"
+          }
+        },
+        "20": {
+          "name": "20",
+          "number": "20",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "20"
+          }
+        },
+        "21": {
+          "name": "21",
+          "number": "21",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "21"
+          }
+        },
+        "22": {
+          "name": "22",
+          "number": "22",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "22"
+          }
+        },
+        "23": {
+          "name": "23",
+          "number": "23",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "23"
+          }
+        },
+        "24": {
+          "name": "24",
+          "number": "24",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "24"
+          }
+        },
+        "25": {
+          "name": "25",
+          "number": "25",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "25"
+          }
+        },
+        "26": {
+          "name": "26",
+          "number": "26",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "26"
+          }
+        },
+        "27": {
+          "name": "27",
+          "number": "27",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "27"
+          }
+        },
+        "28": {
+          "name": "28",
+          "number": "28",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "28"
+          }
+        },
+        "29": {
+          "name": "29",
+          "number": "29",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "29"
+          }
+        },
+        "30": {
+          "name": "30",
+          "number": "30",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "30"
+          }
+        },
+        "31": {
+          "name": "31",
+          "number": "31",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "31"
+          }
+        },
+        "32": {
+          "name": "32",
+          "number": "32",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "32"
+          }
+        },
+        "GPIO14": {
+          "name": "GPIO14",
+          "number": "GPIO14",
+          "net": "DATA_R",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "GPIO14"
+          }
+        },
+        "GPIO13": {
+          "name": "GPIO13",
+          "number": "GPIO13",
+          "net": "CLK_R",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "GPIO13"
+          }
+        }
+      }
+    },
+    "6797b51ae1feacf1": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "IC16",
+        "Device": "7686fc40d0771bda",
+        "Footprint": "1f6e3843b4fca5a1",
+        "PCB Layer": "Default",
+        "Symbol": "5e48738adec08c99",
+        "Unique ID": "6797b51ae1feacf1",
+        "Name": "sensor",
+        "Group ID": "",
+        "Channel ID": "$1I2",
+        "Reuse Block": "",
+        "DeviceName": "BP-IC16",
+        "FootprintName": "BP-sensor-IC16"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "3": {
+          "name": "3",
+          "number": "3",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "3"
+          }
+        },
+        "4": {
+          "name": "4",
+          "number": "4",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "4"
+          }
+        },
+        "5": {
+          "name": "5",
+          "number": "5",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "5"
+          }
+        },
+        "6": {
+          "name": "6",
+          "number": "6",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "6"
+          }
+        },
+        "DA": {
+          "name": "DA",
+          "number": "DA",
+          "net": "DATA_R",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "DA"
+          }
+        },
+        "CK": {
+          "name": "CK",
+          "number": "CK",
+          "net": "CLK_R",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "CK"
+          }
+        }
+      }
+    },
+    "4da1cc486b688b9b": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "TP10",
+        "Device": "07a4fa3d7ad7a963",
+        "Footprint": "11dd61912622003c",
+        "PCB Layer": "Default",
+        "Symbol": "e25ecfd518067f87",
+        "Unique ID": "4da1cc486b688b9b",
+        "Name": "test",
+        "Group ID": "",
+        "Channel ID": "$1I3",
+        "Reuse Block": "",
+        "DeviceName": "BP-TP10",
+        "FootprintName": "BP-test-TP10"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "1": {
+          "name": "1",
+          "number": "1",
+          "net": "DATA_R",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "1"
+          }
+        }
+      }
+    },
+    "652aa3f033aaf365": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "TP12",
+        "Device": "569f77cd2e9c8ea3",
+        "Footprint": "2af3b230bf33f49f",
+        "PCB Layer": "Default",
+        "Symbol": "1abc24e8e5d88185",
+        "Unique ID": "652aa3f033aaf365",
+        "Name": "test",
+        "Group ID": "",
+        "Channel ID": "$1I4",
+        "Reuse Block": "",
+        "DeviceName": "BP-TP12",
+        "FootprintName": "BP-test-TP12"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "1": {
+          "name": "1",
+          "number": "1",
+          "net": "CLK_R",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "1"
+          }
+        }
+      }
+    },
+    "efbb23a616dc3d80": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "P17",
+        "Device": "13c233e8fbd5e674",
+        "Footprint": "a6e9d80330c42054",
+        "PCB Layer": "Default",
+        "Symbol": "97a1a47acf3ffa4d",
+        "Unique ID": "efbb23a616dc3d80",
+        "Name": "port",
+        "Group ID": "",
+        "Channel ID": "$1I5",
+        "Reuse Block": "",
+        "DeviceName": "BP-P17",
+        "FootprintName": "BP-port-P17"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "1": {
+          "name": "1",
+          "number": "1",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "1"
+          }
+        },
+        "2": {
+          "name": "2",
+          "number": "2",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "2"
+          }
+        },
+        "3": {
+          "name": "3",
+          "number": "3",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "3"
+          }
+        },
+        "4": {
+          "name": "4",
+          "number": "4",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "4"
+          }
+        },
+        "5": {
+          "name": "5",
+          "number": "5",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "5"
+          }
+        },
+        "6": {
+          "name": "6",
+          "number": "6",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "6"
+          }
+        },
+        "7": {
+          "name": "7",
+          "number": "7",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "7"
+          }
+        },
+        "8": {
+          "name": "8",
+          "number": "8",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "8"
+          }
+        },
+        "9": {
+          "name": "9",
+          "number": "9",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "9"
+          }
+        },
+        "10": {
+          "name": "10",
+          "number": "10",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "10"
+          }
+        },
+        "11": {
+          "name": "11",
+          "number": "11",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "11"
+          }
+        },
+        "12": {
+          "name": "12",
+          "number": "12",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "12"
+          }
+        },
+        "13": {
+          "name": "13",
+          "number": "13",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "13"
+          }
+        },
+        "14": {
+          "name": "14",
+          "number": "14",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "14"
+          }
+        },
+        "15": {
+          "name": "15",
+          "number": "15",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "15"
+          }
+        },
+        "16": {
+          "name": "16",
+          "number": "16",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "16"
+          }
+        }
+      }
+    },
+    "95cce350804ea254": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "C31",
+        "Device": "1d7f65ac326c97b4",
+        "Footprint": "a6eef079c15b13d0",
+        "PCB Layer": "Default",
+        "Symbol": "9e00c7681328516d",
+        "Unique ID": "95cce350804ea254",
+        "Name": "cap",
+        "Group ID": "",
+        "Channel ID": "$1I6",
+        "Reuse Block": "",
+        "DeviceName": "BP-C31",
+        "FootprintName": "BP-cap-C31"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "1": {
+          "name": "1",
+          "number": "1",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "1"
+          }
+        },
+        "2": {
+          "name": "2",
+          "number": "2",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "2"
+          }
+        }
+      }
+    },
+    "38e5ccd40327cfaf": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "K4",
+        "Device": "87c99f7953a85b7f",
+        "Footprint": "b5398e14eb6f0190",
+        "PCB Layer": "Default",
+        "Symbol": "8a0d2e027ba962f0",
+        "Unique ID": "38e5ccd40327cfaf",
+        "Name": "key",
+        "Group ID": "",
+        "Channel ID": "$1I7",
+        "Reuse Block": "",
+        "DeviceName": "BP-K4",
+        "FootprintName": "BP-key-K4"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "1": {
+          "name": "1",
+          "number": "1",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "1"
+          }
+        },
+        "2": {
+          "name": "2",
+          "number": "2",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "2"
+          }
+        },
+        "3": {
+          "name": "3",
+          "number": "3",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "3"
+          }
+        },
+        "4": {
+          "name": "4",
+          "number": "4",
+          "net": "",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "4"
+          }
+        }
+      }
+    }
+  },
+  "designRule": {
+    "trackPhysics": {
+      "copperThickness1oz": {
+        "name": "copperThickness1oz",
+        "isDefault": true,
+        "unit": "mm",
+        "strokeValue": {
+          "common": {
+            "min": 0.127,
+            "max": 2.54,
+            "default": 0.254
+          }
+        }
+      },
+      "copperThickness2oz": {
+        "name": "copperThickness2oz",
+        "isDefault": false,
+        "unit": "mm",
+        "strokeValue": {
+          "common": {
+            "min": 0.203,
+            "max": 2.54,
+            "default": 0.254
+          }
+        }
+      }
+    },
+    "netRule": {
+      "DATA_R": {
+        "net": "DATA_R",
+        "ruleMap": {
+          "TrackPhysics": ""
+        }
+      },
+      "CLK_R": {
+        "net": "CLK_R",
+        "ruleMap": {
+          "TrackPhysics": ""
+        }
+      }
+    }
+  },
+  "differentialPair": {},
+  "netClass": {},
+  "equalLengthNetGroup": {},
+  "differentialPairGroups": {}
+}

@@ -1,0 +1,37 @@
+{
+  "format": "boardpilot.new-prompts.1",
+  "origin": "新增压力题，两个模型使用同一份旧提示词和错误判定，题目由开发者拟写。",
+  "cases": [
+    {
+      "case": "N1",
+      "text": "J3 往右移 2 mm。不要动丝印，也不用查料。",
+      "expect": {
+        "layout": true,
+        "x_mm": null
+      }
+    },
+    {
+      "case": "N2",
+      "text": "请让 C8 的报价按 360 套重新算。J3 保持原样，先别改板。",
+      "expect": {
+        "procurement": true,
+        "lot": 360
+      }
+    },
+    {
+      "case": "N3",
+      "text": "样机 B02 的 SDA 比预期慢，帮我查返修后该复测的项目，并对照代码里的引脚。",
+      "expect": {
+        "bench": true,
+        "signal": true
+      }
+    },
+    {
+      "case": "N4",
+      "text": "先列低功耗采集板的需求方案，目标工作 48 小时，暂时没有器件报价。",
+      "expect": {
+        "plan": true
+      }
+    }
+  ]
+}

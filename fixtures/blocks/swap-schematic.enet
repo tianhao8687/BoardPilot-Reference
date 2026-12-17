@@ -1,0 +1,208 @@
+{
+  "version": "2.0.0",
+  "projectId": "79cca3533a6b302bafc4edeb01abc3263be4ec811b7c263233dacc29d0077a57",
+  "components": {
+    "9df8e1018a87ef39": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "U1",
+        "Device": "149720e146bc644e",
+        "Footprint": "27737c5d18376fb9",
+        "PCB Layer": "Default",
+        "Symbol": "30715141792d10e9",
+        "Unique ID": "9df8e1018a87ef39",
+        "Name": "BP-MASTER",
+        "Group ID": "",
+        "Channel ID": "$1I1",
+        "Reuse Block": "",
+        "DeviceName": "BP-MASTER",
+        "FootprintName": "BP-control-U1"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "GPIO8": {
+          "name": "GPIO8",
+          "number": "GPIO8",
+          "net": "SDA",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "GPIO8"
+          }
+        },
+        "GPIO9": {
+          "name": "GPIO9",
+          "number": "GPIO9",
+          "net": "SCL",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "GPIO9"
+          }
+        }
+      }
+    },
+    "8034ef3aa228295c": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "U4",
+        "Device": "9bb8687e9c18d7b1",
+        "Footprint": "2d8b63dda92d9b7f",
+        "PCB Layer": "Default",
+        "Symbol": "a3761e0d041c51ab",
+        "Unique ID": "8034ef3aa228295c",
+        "Name": "BP-SEN-B",
+        "Group ID": "",
+        "Channel ID": "$1I2",
+        "Reuse Block": "",
+        "DeviceName": "BP-SEN-B",
+        "FootprintName": "BP-sensor-U4"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "SDA": {
+          "name": "SDA",
+          "number": "SDA",
+          "net": "SDA",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "SDA"
+          }
+        },
+        "SCL": {
+          "name": "SCL",
+          "number": "SCL",
+          "net": "SCL",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "SCL"
+          }
+        }
+      }
+    },
+    "ea13410b10cb741d": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "TP2",
+        "Device": "64ffa211ce7bd871",
+        "Footprint": "b54a2daae5f89b53",
+        "PCB Layer": "Default",
+        "Symbol": "71dadb76029b641f",
+        "Unique ID": "ea13410b10cb741d",
+        "Name": "test",
+        "Group ID": "",
+        "Channel ID": "$1I3",
+        "Reuse Block": "",
+        "DeviceName": "BP-TP2",
+        "FootprintName": "BP-test-TP2"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "1": {
+          "name": "1",
+          "number": "1",
+          "net": "SDA",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "1"
+          }
+        }
+      }
+    },
+    "592685db3df2ae3b": {
+      "props": {
+        "Add into BOM": "yes",
+        "Convert to PCB": "yes",
+        "Designator": "TP3",
+        "Device": "27d3bfc7cb3b4523",
+        "Footprint": "0b7144814287b9ab",
+        "PCB Layer": "Default",
+        "Symbol": "575fb23de978360f",
+        "Unique ID": "592685db3df2ae3b",
+        "Name": "test",
+        "Group ID": "",
+        "Channel ID": "$1I4",
+        "Reuse Block": "",
+        "DeviceName": "BP-TP3",
+        "FootprintName": "BP-test-TP3"
+      },
+      "altLibs": {
+        "devices": [],
+        "footprints": []
+      },
+      "pinInfoMap": {
+        "1": {
+          "name": "1",
+          "number": "1",
+          "net": "SCL",
+          "pinClass": "",
+          "pinDifferentialPairClass": "",
+          "props": {
+            "Pin Number": "1"
+          }
+        }
+      }
+    }
+  },
+  "designRule": {
+    "trackPhysics": {
+      "copperThickness1oz": {
+        "name": "copperThickness1oz",
+        "isDefault": true,
+        "unit": "mm",
+        "strokeValue": {
+          "common": {
+            "min": 0.127,
+            "max": 2.54,
+            "default": 0.254
+          }
+        }
+      },
+      "copperThickness2oz": {
+        "name": "copperThickness2oz",
+        "isDefault": false,
+        "unit": "mm",
+        "strokeValue": {
+          "common": {
+            "min": 0.203,
+            "max": 2.54,
+            "default": 0.254
+          }
+        }
+      }
+    },
+    "netRule": {
+      "SDA": {
+        "net": "SDA",
+        "ruleMap": {
+          "TrackPhysics": ""
+        }
+      },
+      "SCL": {
+        "net": "SCL",
+        "ruleMap": {
+          "TrackPhysics": ""
+        }
+      }
+    }
+  },
+  "differentialPair": {},
+  "netClass": {},
+  "equalLengthNetGroup": {},
+  "differentialPairGroups": {}
+}

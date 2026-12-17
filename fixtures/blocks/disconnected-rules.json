@@ -1,0 +1,29 @@
+{
+  "strict": false,
+  "violations": [
+    {
+      "type": "warn",
+      "rule": "CHECKFLOATPIN",
+      "primitives": [
+        {
+          "primitiveId": "cc4f6e80a4d1592b-pin1",
+          "sheet": "237867ad3ea74692",
+          "designator": "U1",
+          "name": "GPIO9"
+        },
+        {
+          "primitiveId": "0e736a781c06e4f5-pin1",
+          "sheet": "237867ad3ea74692",
+          "designator": "U4",
+          "name": "SCL"
+        },
+        {
+          "primitiveId": "e52344adf4a675a4-pin0",
+          "sheet": "237867ad3ea74692",
+          "designator": "TP3",
+          "name": "1"
+        }
+      ]
+    }
+  ]
+}

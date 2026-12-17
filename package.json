@@ -1,0 +1,35 @@
+{
+  "name": "boardpilot-local-lab",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "BoardPilot 硬件 Agent 工作台 · 公开参考原型",
+  "engines": {
+    "node": ">=24.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node server/start.mjs",
+    "test": "node scripts/accept.mjs",
+    "eda": "node scripts/eda.mjs",
+    "examples": "node scripts/examples.mjs",
+    "verify": "node scripts/verify-public.mjs",
+    "smoke": "node tests/public-smoke.mjs",
+    "desk": "node scripts/quote-desk.mjs"
+  },
+  "dependencies": {
+    "diff": "9.0.0",
+    "fflate": "0.8.4",
+    "jose": "6.3.1",
+    "lucide-react": "1.93.0",
+    "papaparse": "5.7.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0",
+    "prettier": "3.10.3"
+  }
+}

@@ -1,0 +1,166 @@
+{
+  "version": "2.0.0",
+  "projectId": "79cca3533a6b302bafc4edeb01abc3263be4ec811b7c263233dacc29d0077a57",
+  "components": {
+    "9df8e1018a87ef39": {
+      "props": {
+        "Footprint": "27737c5d18376fb9",
+        "Designator": "U1",
+        "Name": "BP-MASTER",
+        "Add into BOM": "yes",
+        "Unique ID": "9df8e1018a87ef39",
+        "Reuse Block": "",
+        "Group ID": "",
+        "Channel ID": "$1I1",
+        "DeviceName": "BP-MASTER",
+        "FootprintName": "BP-control-U1",
+        "Device": "149720e146bc644e",
+        "PCB Layer": "TopLayer",
+        "Convert to PCB": "yes"
+      },
+      "footprintAttrKeys": [],
+      "pinInfoMap": {
+        "GPIO8": {
+          "name": "",
+          "number": "GPIO8",
+          "net": "SDA",
+          "pinClass": "",
+          "pinDifferentialPairClass": ""
+        },
+        "GPIO9": {
+          "name": "",
+          "number": "GPIO9",
+          "net": "SCL",
+          "pinClass": "",
+          "pinDifferentialPairClass": ""
+        }
+      },
+      "altLibs": {}
+    },
+    "8034ef3aa228295c": {
+      "props": {
+        "Footprint": "2d8b63dda92d9b7f",
+        "Designator": "U4",
+        "Name": "BP-SEN-B",
+        "Add into BOM": "yes",
+        "Unique ID": "8034ef3aa228295c",
+        "Reuse Block": "",
+        "Group ID": "",
+        "Channel ID": "$1I2",
+        "DeviceName": "BP-SEN-B",
+        "FootprintName": "BP-sensor-U4",
+        "Device": "9bb8687e9c18d7b1",
+        "PCB Layer": "TopLayer",
+        "Convert to PCB": "yes"
+      },
+      "footprintAttrKeys": [],
+      "pinInfoMap": {
+        "SDA": {
+          "name": "",
+          "number": "SDA",
+          "net": "SDA",
+          "pinClass": "",
+          "pinDifferentialPairClass": ""
+        },
+        "SCL": {
+          "name": "",
+          "number": "SCL",
+          "net": "SCL",
+          "pinClass": "",
+          "pinDifferentialPairClass": ""
+        }
+      },
+      "altLibs": {}
+    },
+    "ea13410b10cb741d": {
+      "props": {
+        "Footprint": "b54a2daae5f89b53",
+        "Designator": "TP2",
+        "Name": "test",
+        "Add into BOM": "yes",
+        "Unique ID": "ea13410b10cb741d",
+        "Reuse Block": "",
+        "Group ID": "",
+        "Channel ID": "$1I3",
+        "DeviceName": "BP-TP2",
+        "FootprintName": "BP-test-TP2",
+        "Device": "64ffa211ce7bd871",
+        "PCB Layer": "TopLayer",
+        "Convert to PCB": "yes"
+      },
+      "footprintAttrKeys": [],
+      "pinInfoMap": {
+        "1": {
+          "name": "",
+          "number": "1",
+          "net": "SDA",
+          "pinClass": "",
+          "pinDifferentialPairClass": ""
+        }
+      },
+      "altLibs": {}
+    },
+    "592685db3df2ae3b": {
+      "props": {
+        "Footprint": "0b7144814287b9ab",
+        "Designator": "TP3",
+        "Name": "test",
+        "Add into BOM": "yes",
+        "Unique ID": "592685db3df2ae3b",
+        "Reuse Block": "",
+        "Group ID": "",
+        "Channel ID": "$1I4",
+        "DeviceName": "BP-TP3",
+        "FootprintName": "BP-test-TP3",
+        "Device": "27d3bfc7cb3b4523",
+        "PCB Layer": "TopLayer",
+        "Convert to PCB": "yes"
+      },
+      "footprintAttrKeys": [],
+      "pinInfoMap": {
+        "1": {
+          "name": "",
+          "number": "1",
+          "net": "SCL",
+          "pinClass": "",
+          "pinDifferentialPairClass": ""
+        }
+      },
+      "altLibs": {}
+    }
+  },
+  "designRule": {
+    "trackPhysics": {
+      "trackWidth": {
+        "name": "trackWidth",
+        "isDefault": true,
+        "unit": "mm",
+        "strokeValue": {
+          "1": {
+            "default": 0.254,
+            "min": 0.127,
+            "max": 2.54
+          }
+        }
+      }
+    },
+    "netRule": {
+      "SDA": {
+        "net": "SDA",
+        "ruleMap": {
+          "TrackPhysics": ""
+        }
+      },
+      "SCL": {
+        "net": "SCL",
+        "ruleMap": {
+          "TrackPhysics": ""
+        }
+      }
+    }
+  },
+  "netClass": {},
+  "equalLengthNetGroup": {},
+  "differentialPair": {},
+  "differentialPairGroups": {}
+}

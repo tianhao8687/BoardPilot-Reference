@@ -1,0 +1,172 @@
+{
+  "format": "boardpilot.detour.1",
+  "case": "K1 · P04 自绘布通对照，J3 为 32 mm。禁布矩形来自附加设计要求，不是原生 DRC 规则。",
+  "plan": {
+    "unit": "mm",
+    "doc": "64f76fe88f49f4bf",
+    "source": {
+      "id": "f6aaa8628c9038ec",
+      "name": "SDA",
+      "locked": false,
+      "side": "top",
+      "x": 26,
+      "y": 16,
+      "x2": 35,
+      "y2": 16,
+      "width": 0.2
+    },
+    "rule": {
+      "left": 30,
+      "right": 33,
+      "bottom": 15.6,
+      "top": 16.4,
+      "gap": 0.25,
+      "offset": 1,
+      "direction": "down"
+    },
+    "region": [
+      25.65,
+      14.65,
+      35.35,
+      16.35
+    ],
+    "points": [
+      [
+        26,
+        16
+      ],
+      [
+        28.6,
+        16
+      ],
+      [
+        29.6,
+        15
+      ],
+      [
+        33.4,
+        15
+      ],
+      [
+        34.4,
+        16
+      ],
+      [
+        35,
+        16
+      ]
+    ],
+    "lengthBefore": 9,
+    "lengthAfter": 9.828,
+    "native": "unchecked",
+    "production": false,
+    "note": "仅供工程师在副本上复核。未检查焊盘、过孔、圆弧、铺铜、阻抗、完整连通和原生规则。"
+  },
+  "before": {
+    "archive": "8c56abf6b4be4af12c18e5714b59664201621cd5653487edf1ac1df80fb1e600",
+    "pcb": "81814bc79bc3aa69784ebaf100e82e47c414e4629c593daf25d587df1a067bca",
+    "endpoints": [
+      "SCL TP3.1",
+      "SCL U1.GPIO9",
+      "SCL U4.SCL",
+      "SDA TP2.1",
+      "SDA U1.GPIO8",
+      "SDA U4.SDA"
+    ],
+    "lines": 30,
+    "externalKeepout": 1,
+    "state": "passed",
+    "failedChecks": 0,
+    "violations": 0,
+    "unconnected": 0
+  },
+  "after": {
+    "archive": "295abd9ef5554ae76a02d6e1f1cc3f6bd9e0888a94429400d83180126e546f51",
+    "pcb": "bcb93b6041672f5be0baed5428cb143e5e9824d2903e3b362cf98c09c39dd16e",
+    "endpoints": [
+      "SCL TP3.1",
+      "SCL U1.GPIO9",
+      "SCL U4.SCL",
+      "SDA TP2.1",
+      "SDA U1.GPIO8",
+      "SDA U4.SDA"
+    ],
+    "lines": 34,
+    "externalKeepout": 0,
+    "state": "passed",
+    "failedChecks": 0,
+    "violations": 0,
+    "unconnected": 0
+  },
+  "changed": [
+    {
+      "id": "6a9c0235e06d2b1c",
+      "name": "SDA",
+      "locked": false,
+      "side": "top",
+      "x": 26,
+      "y": 16,
+      "x2": 28.6,
+      "y2": 16,
+      "width": 0.2
+    },
+    {
+      "id": "7d07f0f4f4199215",
+      "name": "SDA",
+      "locked": false,
+      "side": "top",
+      "x": 28.6,
+      "y": 16,
+      "x2": 29.6,
+      "y2": 15,
+      "width": 0.2
+    },
+    {
+      "id": "29fefeb82bdde2eb",
+      "name": "SDA",
+      "locked": false,
+      "side": "top",
+      "x": 29.6,
+      "y": 15,
+      "x2": 33.4,
+      "y2": 15,
+      "width": 0.2
+    },
+    {
+      "id": "dac1a56683acb7a3",
+      "name": "SDA",
+      "locked": false,
+      "side": "top",
+      "x": 33.4,
+      "y": 15,
+      "x2": 34.4,
+      "y2": 16,
+      "width": 0.2
+    },
+    {
+      "id": "94c1c2d1e22bb216",
+      "name": "SDA",
+      "locked": false,
+      "side": "top",
+      "x": 34.4,
+      "y": 16,
+      "x2": 35,
+      "y2": 16,
+      "width": 0.2
+    }
+  ],
+  "unchangedFiles": {
+    "Logger-B/Logger-B.eprj3": "0f081d82edec008fff00c52fec7120648336e3527299b1f1b3dc9b478a368701",
+    "Logger-B/sch/Interfaces/Interfaces.ecfg": "af70988a162fe853ed5a907ed0b72c667e8d6a5e7726a5af392629b3f98a6e2d",
+    "Logger-B/sch/Interfaces/Sensor.esch2": "00d480604360f830b08f412271a5ee191b03a7f87e1cf0d7095a5d6ddf7b3846"
+  },
+  "unchangedTraces": 29,
+  "unchangedRecords": 785,
+  "outsideRegionDelta": 0,
+  "unconnectedDelta": 0,
+  "parts": 16,
+  "holes": 4,
+  "verifiedBy": "嘉立创 EDA 专业版 · 受控副本重新打开并回读",
+  "physicalTest": false,
+  "production": false
+}

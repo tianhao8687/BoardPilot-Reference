@@ -1,0 +1,7 @@
+assembly,cable,left_ref,left_pin,left_signal,left_mv,right_ref,right_pin,right_signal,right_mv,required,fitted
+室内版,WH-01,J3,1,SDA,3300,J1,1,SDA,3300,yes,yes
+室内版,WH-01,J3,2,SCL,3300,J1,2,SCL,3300,yes,yes
+室外版,WH-01,J3,1,SDA,3300,J1,1,SDA,3300,yes,yes
+室外版,WH-01,J3,2,SCL,3300,J1,2,SCL,3300,yes,yes
+简装版,WH-01,J3,1,SDA,3300,J1,1,SDA,3300,no,no
+简装版,WH-01,J3,2,SCL,3300,J1,2,SCL,3300,no,no
