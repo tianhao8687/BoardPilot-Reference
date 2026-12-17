@@ -38,16 +38,27 @@ async function starter(){
   cpSync(base,root,{recursive:true})
   return root
 }
-export async function run(label,fn,{width=1366,height=768}={}){
+export async function run(label,fn,{width=1366,height=768,touch=false,zoom=1}={}){
   const root=await starter(),folder=join('lab/runs','ui-'+version+'-'+label+'-'+Date.now())
   mkdirSync(folder,{recursive:true})
   const receipt={version,label,at:new Date().toISOString(),mode:'isolated offline teaching data',bundle:sha(readFileSync('dist/app.js')),checks:[],shots:{},network:[],errors:[],mutations:[],reads:[]}
   const app=await sandbox(root)
   let browser,page
   try{
-    browser=await chromium.launch({channel:process.env.BP_BROWSER||'chrome',headless:true})
-    receipt.browser=browser.version()
-    page=await browser.newPage({viewport:{width,height}})
+    const options={channel:process.env.BP_BROWSER||'chrome',headless:true}
+    if(zoom!==1){
+      // Exercise Chromium's own zoom in a throwaway profile, never the user's settings.
+      const profile=temp()
+      mkdirSync(join(profile,'Default'))
+      writeFileSync(join(profile,'Default','Preferences'),JSON.stringify({partition:{default_zoom_level:{x:Math.log(zoom)/Math.log(1.2)}}}))
+      browser=await chromium.launchPersistentContext(profile,{...options,viewport:null,args:['--disable-background-networking','--window-size='+width+','+height]})
+      receipt.browser=browser.browser()?.version()
+      page=browser.pages()[0]
+    }else{
+      browser=await chromium.launch(options)
+      receipt.browser=browser.version()
+      page=await browser.newPage({viewport:{width,height},hasTouch:touch})
+    }
     page.setDefaultTimeout(6500)
     page.on('pageerror',e=>receipt.errors.push(e.message))
     await page.route('**/*',r=>{
@@ -66,7 +77,13 @@ export async function run(label,fn,{width=1366,height=768}={}){
       if(['copy','fwBuild','population','annotations'].includes(cmd)||cmd==='work'&&['start','attach','probe','permissionProbe','steer','continue'].includes(body?.op))receipt.mutations.push([cmd,body?.op])
     })
     const check=(id,what,result)=>{assert.ok(result,id+' '+what);receipt.checks.push([id,what])}
-    const shot=async n=>{receipt.shots[n]=sha(await page.screenshot({path:join(folder,n+'.png'),animations:'disabled'}))}
+    const capture=zoom!==1?await page.context().newCDPSession(page):null
+    const shot=async n=>{
+      const data=capture?Buffer.from((await capture.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data,'base64'):
+        await page.screenshot({animations:'disabled'})
+      writeFileSync(join(folder,n+'.png'),data)
+      receipt.shots[n]=sha(data)
+    }
     const click=(name,scope=page)=>button(scope,name).click()
     const {p}=await app.act('state')
     const group=await app.act('threads',p.id,p.seq)

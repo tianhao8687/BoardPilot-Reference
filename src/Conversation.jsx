@@ -276,7 +276,7 @@ function Turn({t}){
 }
 export function Conversation(){
   const {p,open,replan,go,toast,nativeJob,analysis}=useApp()
-  const {group,assignments,pop,reader,ui,edit,showReading,active,viewTab}=useDesk()
+  const {group,assignments,pop,reader,ui,edit,showReading,active,viewTab,ownReply,inspection}=useDesk()
   const [newer,N]=useState(false),[revise,R]=useState(false)
   const bottom=useRef(false), restored=useRef(false),last=useRef(''), scroll=useRef(ui.scroll)
   const key=group.turns.at(-1)?.id||''
@@ -298,8 +298,11 @@ export function Conversation(){
     if(!active||!showReading||!reader.current)return
     if(!restored.current){reader.current.scrollTop=scroll.current;restored.current=true;bottom.current=reader.current.scrollHeight-reader.current.scrollTop-reader.current.clientHeight<65}
     else if(last.current!==marker){
-      const user=group.turns.at(-1)?.kind
-      if(bottom.current ||(assignments.list[0]?.id&&last.current.split('/')[3]!==assignments.list[0].id) || (key&&key!==last.current.split('/')[0]&&['check','model','note'].includes(user)))toEnd()
+      const sent=ownReply.current
+      const mine=sent&&sent.thread===group.thread.id&&(sent.id===key||sent.id===assignments.list[0]?.id)
+      if(mine)ownReply.current=null
+      const typing=document.activeElement?.matches('textarea,input,select,[contenteditable=true]')
+      if(mine||bottom.current&&!typing&&!inspection.entry&&reader.current.scrollHeight-reader.current.clientHeight>0)toEnd()
       else N(true)
     }
     last.current=marker
@@ -314,7 +317,7 @@ export function Conversation(){
   }
   const showReview=group.owner===group.thread.id
   return <div className="dConversation">
-    <main aria-label="工程任务对话" className="dScroll" ref={reader} onScroll={onScroll}>
+    <main aria-label="工程任务对话" tabIndex={-1} className="dScroll" ref={reader} onScroll={onScroll}>
       <div className="dText">
         <Intro/>
         {assignments.more&&<button className="dLink" onClick={assignments.list.length>=300?()=>pop('queue'):assignments.earlier}>{assignments.list.length>=300?'在待处理中查找早期委托':'读取较早的委托'}</button>}
@@ -337,10 +340,23 @@ export function Conversation(){
 }
 
 export function Composer(){
-  const {p,planners,open,go,busy,toast}=useApp()
+  const {p,planners,open,go,busy,toast,desk}=useApp()
   const {ui,group,edit,send,pop,stage,composer,follow,flush,focusInput}=useDesk()
   const [menu,M]=useState(''),[waiting,W]=useState(false),[composing,C]=useState(false)
   const root=useRef(),sending=useRef(false)
+  const selectionKey=JSON.stringify([p.id,group.thread.id])
+  const cursors=desk.current.draftCursors??=new Map()
+  useLayoutEffect(()=>{
+    const el=composer.current
+    const range=cursors.get(selectionKey)
+    if(range&&el?.value.length===range.length)el.setSelectionRange(range.start,range.end,range.direction)
+    return ()=>{
+      if(!el)return
+      cursors.delete(selectionKey)
+      cursors.set(selectionKey,{length:el.value.length,start:el.selectionStart,end:el.selectionEnd,direction:el.selectionDirection})
+      if(cursors.size>48)cursors.delete(cursors.keys().next().value)
+    }
+  },[selectionKey])
   const text=engineeringText(ui.draft).replace(/(?:不要|不得|禁止|不准|无需|不用|不|别)(?:再)?(?:改板|改固件|外发|发送|写入|上传|下单|烧录|移动|申请改板)/g,'')
   const protectedRequest=/codex|workbuddy|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
   const installed=planners.filter(x=>x.installed)
@@ -350,10 +366,10 @@ export function Composer(){
   useEffect(()=>{
     if(!menu)return
     const outside=e=>{if(!root.current?.contains(e.target))M('')}
-    const escape=e=>{if(e.key==='Escape'){M('');e.preventDefault()}}
+    const escape=e=>{if(e.key==='Escape'&&!e.isComposing){M('');e.preventDefault();composer.current?.focus({preventScroll:true})}}
     document.addEventListener('pointerdown',outside)
-    document.addEventListener('keydown',escape)
-    return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)}
+    document.addEventListener('keydown',escape,true)
+    return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape,true)}
   },[menu])
   useLayoutEffect(()=>{
     const e=composer.current
@@ -413,7 +429,10 @@ export function Composer(){
     <textarea ref={composer} aria-label="对话草稿" rows={1} maxLength={4000} value={ui.draft} disabled={waiting}
       placeholder="描述下一步，或从右侧引用工程对象…" onCompositionStart={()=>C(true)} onCompositionEnd={()=>C(false)}
       onBlur={()=>flush()} onChange={e=>edit({draft:e.target.value},80)} onKeyDown={e=>{
-        if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&!composing&&e.keyCode!==229){e.preventDefault();issue('send')}
+        if(e.key!=='Enter'||e.nativeEvent.isComposing||e.keyCode===229)return
+        // Some keyboards omit the composition flag during candidate confirmation.
+        if(composing){e.preventDefault();return}
+        if(!e.shiftKey){e.preventDefault();issue('send')}
       }}/>
     <div className="dBar">
       <Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>

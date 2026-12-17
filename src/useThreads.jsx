@@ -4,6 +4,7 @@ import { useApp } from './shared'
 export function useThreads(active) {
   const {p,desk,api,toast,load,nativeJob,jumpTicket}=useApp()
   const [group,put]=useState(null), [fault,fail]=useState(''), [saving,stage]=useState(''), [index,render]=useState(0)
+  const ownReply=useRef(null)
   const current=useRef(null), buffers=useRef(new Map()), order=useRef(0), alive=useRef(true), pending=useRef(false)
   const latest=useRef(p); latest.current=p
   const request=(cmd,body)=>api(cmd,p.id,latest.current.seq,body)
@@ -99,6 +100,7 @@ export function useThreads(active) {
       if(b.error)throw Error(b.error)
       const ui=b.ui
       const r=await request(op==='plan'?'work':op==='model'?'threadPlan':'thread',{op,thread:b.id,version:b.version,...fields})
+      ownReply.current={thread:b.id,id:r.turn||r.request}
       b.version=r.version
       b.ui=b.ui.draft===ui.draft?{...b.ui,draft:'',refs:[]}:b.ui
       if(!alive.current||current.current!==b.id)return false
@@ -174,6 +176,6 @@ export function useThreads(active) {
       })
     } else refresh(current.current,!current.current)
   },[active,p.seq,nativeJob?.state,jumpTicket])
-  return {group,ui:entry()?.ui,stage:saving,error:fault,edit,cite,change,manage,send,flush,savedVersion,
+  return {group,ownReply,ui:entry()?.ui,stage:saving,error:fault,edit,cite,change,manage,send,flush,savedVersion,
     refresh:()=>refresh(current.current), recover, getCurrent:()=>current.current, latestUi:()=>entry()?.ui}
 }

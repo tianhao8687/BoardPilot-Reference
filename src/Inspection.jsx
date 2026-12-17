@@ -9,33 +9,59 @@ export function useInspection(group,reader){
   const {p,api}=useApp()
   const [shown,set]=useState(null)
   const origin=useRef(null),capture=useRef(null),restore=useRef(null),serial=useRef(0)
-  const scope=[p.id,group?.thread.id,p.seq,group?.stamp].join('/')
+  const trail=useRef([]),current=useRef(null)
+  const scope=JSON.stringify([p.id,group?.thread.id,p.seq,group?.stamp,group?.source])
   const entry=shown?.scope===scope?shown:null
+  function display(value){
+    current.current=value
+    set(value)
+  }
   useLayoutEffect(()=>{
     serial.current++
     origin.current=null
     restore.current=null
-    set(null)
+    trail.current=[]
+    display(null)
   },[scope])
-  function back(focus=true){
+  function dismiss(focus=true){
     const prior=origin.current
+    const token=++serial.current
     origin.current=null
-    serial.current++
-    set(null)
+    trail.current=[]
+    display(null)
     if(!prior)return
     restore.current=prior.view
     if(focus)requestAnimationFrame(()=>{
-      if(origin.current||!prior.trigger.isConnected)return
+      if(token!==serial.current||origin.current)return
       if(reader.current)reader.current.scrollTop=prior.scroll
-      prior.trigger.focus({preventScroll:true})
+      if(prior.trigger?.isConnected)prior.trigger.focus({preventScroll:true})
+      else reader.current?.focus({preventScroll:true})
     })
   }
-  async function inspect(trigger,items,index=0){
+  function back(focus=true){
+    if(!focus||!trail.current.length)return dismiss(focus)
+    const previous=trail.current.pop()
+    // Recheck the old pointer. Never keep returned source lines as a history entry.
+    inspect(previous.trigger,previous.items,previous.index,'back',previous.view)
+  }
+  async function inspect(trigger,items,index=0,mode='open',view=null){
     const token=++serial.current
     const pointer=items[index]
-    if(!origin.current)origin.current={trigger,view:capture.current?.(),scroll:reader.current?.scrollTop||0}
-    const next={scope,items,index,token}
-    set(next)
+    if(!pointer)return dismiss()
+    const last=current.current
+    if(!origin.current){
+      origin.current={trigger,view:capture.current?.(),scroll:reader.current?.scrollTop||0}
+    }else if(mode==='open'){
+      if(last?.value&&last.trigger!==trigger){
+        trail.current.push({trigger:last.trigger,items:last.items,index:last.index,view:capture.current?.()})
+        if(trail.current.length>8)trail.current.shift()
+      }else if(!last?.value&&!trail.current.length){
+        origin.current.trigger=trigger
+        origin.current.scroll=reader.current?.scrollTop||0
+      }
+    }
+    const next={scope,items,index,token,trigger,depth:trail.current.length,view,mode}
+    display(next)
     try{
       const value=await api('inspectReference',p.id,p.seq,{
         ...pointer,thread:group.thread.id,project:p.id,board:p.board,revision:p.rev,variant:p.variant,
@@ -44,12 +70,12 @@ export function useInspection(group,reader){
       if(token!==serial.current)return
       if(value.project!==p.id||value.thread!==group.thread.id||value.stamp!==group.stamp||value.kind!==pointer.kind)
         throw Error('当前工程或对话已变化，请重新核对。')
-      set({...next,value})
+      display({...next,value})
     }catch(e){
-      if(token===serial.current)set({...next,error:e.message.replace(/^[A-Z_]+ · /,'')})
+      if(token===serial.current)display({...next,error:e.message.replace(/^[A-Z_]+ · /,'')})
     }
   }
-  return {entry,inspect,back,capture,restore,step:n=>inspect(origin.current.trigger,entry.items,entry.index+n)}
+  return {entry,inspect,back,dismiss,capture,restore,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
 }
 
 function ownerOf(turn,task){
@@ -107,13 +133,22 @@ export function PinLink({rows,turn,task,stale,net,children}){
 }
 
 export function InspectionHeader(){
-  const {p}=useApp(),{inspection}=useDesk()
-  const {entry:{value,items,index,error},back,step}=inspection
+  const {p}=useApp(),{inspection,ui,edit,small}=useDesk()
+  const {entry:{value,items,index,error,depth,mode,token},back,step,dismiss}=inspection
+  const pinned=!small&&ui.pinned&&['pcb','sch'].includes(ui.tab)
+  const title=items[index].net||items[index].key
   const home=useRef(null)
-  useLayoutEffect(()=>{home.current?.focus({preventScroll:true})},[])
+  useLayoutEffect(()=>{
+    if(mode!=='step'){
+      home.current?.focus({preventScroll:true})
+      const panel=home.current?.closest('.dEngineering')
+      if(panel)panel.scrollTop=0
+    }
+  },[token])
   return <header className="ixHead">
     <div className="dRow">
-      <button type="button" ref={home} className="ixBack" aria-label="关闭并返回原句" onClick={()=>back()}><ArrowLeft size={16}/>返回</button>
+      <button type="button" ref={home} className="ixBack" aria-label={depth?'返回上一条依据':'关闭并返回原句'} onClick={()=>back()}><ArrowLeft size={16}/>{depth?'上条依据':'返回'}</button>
+      {depth>0&&<button className="ixBack" aria-label="关闭并返回原句" onClick={()=>dismiss()}>回原句</button>}
       <span className="ixBoard" title={p.name}>{p.slot||p.name} · Rev.{p.rev} · {p.variant}</span>
       <span className="dGrow"/>
       {items.length>1&&<div className="ixPager">
@@ -122,13 +157,14 @@ export function InspectionHeader(){
         <Icon icon={ChevronRight} label="下一处" disabled={index===items.length-1} onClick={()=>step(1)}><span>下一处</span></Icon>
       </div>}
     </div>
-    {error?<p role="alert">{error}</p>:!value?<p role="status">正在核对当前版本的原件…</p>:
+    {error?<p role="alert">{error}</p>:!value?<p role="status">正在核对 {title} 的当前版本…</p>:
       value.kind!=='pins'?<div className="ixFinding" aria-live="polite"><b>{value.title}</b>
         <span>{{part:'PCB 器件',net:'PCB 端点 · '+value.ends?.length+' 处',sample:'样机记录',file:'原始资料',price:'用量与报价'}[value.kind]}</span>
       </div>:<div className="ixFinding" aria-live="polite"><b>{value.net}</b><span>板端 <strong>{value.boardPin}</strong></span>
         <span>固件 <strong>{value.firmwarePin}</strong></span>
         <span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>
       </div>}
+    {pinned&&<div className="bpPinned">已固定原视野，图中选区保持不变。<button className="dLink" onClick={()=>edit({pinned:false})}>取消固定并定位</button></div>}
   </header>
 }
 export function InspectionDetail(){

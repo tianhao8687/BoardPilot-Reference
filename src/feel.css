@@ -1,0 +1,56 @@
+.studio .dConversation{display:flex;flex-direction:column}
+.studio .dScroll{scroll-padding-block:14px 24px;min-height:0;flex:1}
+.studio .dNewer{position:static;transform:none;align-self:center;min-height:36px;flex:none;margin:3px auto;color:#1646a5}
+.studio .dText{font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif}
+.studio :is(button,summary,a,input,select,textarea,[tabindex]):focus-visible,
+.bpFullTool :is(button,summary,a,input,select,textarea,[tabindex]):focus-visible{outline:2px solid #2059db;outline-offset:2px}
+.studio .dComposer:focus-within{border-color:#4e79d5;box-shadow:0 0 0 2px #2059db18}
+.studio .dDivider:focus-visible{background:#2059db}
+.studio .dComposerWrap{padding-bottom:env(safe-area-inset-bottom,0px)}
+.studio .ixHead .ixBack{min-height:34px}
+.ixFixed .ixFull{max-height:48%;min-height:120px;flex:0 1 auto}
+.bpPinned{font-size:12px;color:#435c7b}
+.studio .bpCompare,.studio [role=alert]{overflow-wrap:anywhere}
+.studio .bpCompare>b,.studio .ixRisk{color:#b42318}
+.studio .dBar .bpMode{min-width:0;white-space:normal}
+.studio .dThread:focus-within .dMore{display:flex}
+.studio .ixCode .dRow b{min-width:0;overflow-wrap:anywhere}
+.studio .ixHead button,.studio .ixLink,.studio summary,.studio .bpState{touch-action:manipulation}
+.studio .ixLink:active{background:#e7f0ff}
+@media (max-width:830px),(pointer:coarse){
+ .studio .dTop,.studio .dFileBar,.studio .dTabs{gap:2px}
+ .studio .dBar button:not(.dSend),.studio .dTop button,.studio .ixHead button,.studio .dIcon,.studio .bpState,.studio .waTaskLines button,.studio .dOutline,.studio .dPrimary,.studio .dLink,.studio summary{min-height:38px}
+ .studio .dBar .dSend{width:40px;height:40px}
+ .studio .dIcon{min-width:36px}
+ .studio .dTop button{padding-inline:4px}
+ .studio .dThread .dMore{display:flex}
+ .studio .ixLink{display:inline-flex;align-items:center;min-height:32px;padding-inline:3px}
+ .studio .ixHead{padding:7px 12px}
+ .studio .dTop .dCrumb{flex:1 1 auto;min-width:0}
+ .studio .ixHead .dRow{gap:3px}
+ .studio .ixBoard{flex-basis:100%;max-width:100%}
+ .studio .ixOpen .dFrame{min-height:140px}
+ .studio .dComposerWrap{padding-top:4px}
+ .studio .bpMaterials{padding:10px}
+ .studio .dFileBar,.studio .dTabs{padding-inline:8px;flex-wrap:wrap;height:auto;min-height:42px}
+ .studio .dTabs>button{min-height:38px;padding-inline:5px}
+ .studio .dDelta td{word-break:break-word;overflow-wrap:anywhere}
+ .studio .dDelta button{min-width:0;max-width:100%}
+ .studio .waDialog .waForm>.dActions:last-child{position:static;min-height:44px;padding:8px 0;flex-wrap:wrap}
+ .studio .waDialog>div{scroll-padding:12px}
+ .studio .dUnder{overflow-wrap:anywhere}
+}
+@media (max-height:650px){
+ .studio .dComposer textarea{max-height:85px}
+ .studio .bpCompare[role=alert]{scroll-margin-block-end:68px}
+ .studio .ixOpen .dDrawing{flex:none;height:225px}
+ .studio .ixOpen .ixDetail{flex:none;max-height:none}
+ .studio .ixOpen .ixFull{flex:auto}
+ .studio .ixHead{padding-block:5px}
+ .studio .dTop{height:44px}
+ .studio .dUnder{min-height:23px}
+ .studio .waDialog .waForm>.dActions:last-child{position:static}
+}
+@media(prefers-reduced-motion:reduce){
+ .studio *,.bpFullTool *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}

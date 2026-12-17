@@ -1,3 +1,4 @@
+import './feel.css'
 import {useInspection,InspectionHeader,InspectionDetail} from './Inspection'
 import {useAssignments,Providers,PlanDialog,WorkQueue}from'./Assignments'
 import React,{useEffect,useState,useRef,useLayoutEffect} from 'react'
@@ -189,6 +190,7 @@ export function Workbench({fatal}) {
   const [parallel,setParallel]=useState(false)
   const inspection=useInspection(group,reader)
   const peek=inspection.entry
+  const keepDrawing=!!peek&&ui?.pinned&&!small&&['pcb','sch'].includes(ui.tab)
   const showRight=!!peek||!parallel&&(!small?ui?.right||enlarged:smallPane==='drawing')
   function beside(value){
     setParallel(value);link(false);big(false);D(false)
@@ -254,6 +256,8 @@ export function Workbench({fatal}) {
     else if(drawer)D(false)
     else if(connect)link(false)
     else if(peek)inspection.back()
+    else if(ui?.notes)edit({notes:false})
+    else if(ui?.layers)edit({layers:false})
     else if(enlarged)big(false)
     else if(adjust)adjustTo(null)
     else if(small && showRight)setSmallPane('conversation')
@@ -271,7 +275,7 @@ export function Workbench({fatal}) {
     return ()=>window.removeEventListener('resize',resize)
   },[])
   useEffect(()=>{if(!compact)D(false);if(small)big(false)},[small,compact])
-  useEffect(()=>{if(tools)hidePopup()},[tools])
+  useEffect(()=>{if(tools){pop('');D(false);link(false);big(false)}},[tools])
   useEffect(()=>{
     if(!group)return
     if(!tools&&desk.current.nextPanel)desk.current.showPanel?.(desk.current.nextPanel)
@@ -316,7 +320,7 @@ export function Workbench({fatal}) {
       <div className="dMain">
         <header className="dTop">
           {(!showLeft||compact)&&<Icon label="打开项目栏" icon={PanelLeft} onClick={()=>compact?D(true):setLeft(true)}/>}
-          {small&&showRight&&<Icon label="返回对话" icon={ArrowLeft} onClick={toggle}/>}
+          {small&&showRight&&!peek&&<Icon label="返回对话" icon={ArrowLeft} onClick={toggle}/>}
           <div className="dCrumb">
             <button onClick={()=>go('projects')} title={p.name+' · '+p.variant}>{p.name}</button><span>/</span>
             <button className="dCurrentName" onClick={()=>threadDialog(thread)} title={thread.title}>{thread.title}</button>
@@ -327,7 +331,7 @@ export function Workbench({fatal}) {
           {compact&&<Icon icon={LayoutGrid} label="工程工具" onClick={()=>pop('tools')}/>}
           <button className={'dOutline dNative'+(app.desktop?app.desktop.verified?' dPaired':' dCheckLink':'')} title={app.desktop?'上次核验 · '+app.desktop.label:'在专业版中打开'} aria-label={app.desktop?'管理专业版联动':'在专业版中打开'} onClick={showConnect}><ArrowUpRight size={16}/><span>{app.desktop?app.desktop.drift?'现场已变化':app.desktop.verified?'专业版联动':'需重新核验':'在专业版中打开'}</span></button>
           {!small&&<Icon label="操作记录" icon={Files} onClick={()=>open('history')}/>}
-          <Icon label={showRight?'收起工程区':'打开工程区'} active={showRight} icon={PanelRight} onClick={toggle}/>
+          {(!small||!showRight)&&<Icon label={showRight?'收起工程区':'打开工程区'} active={showRight} icon={PanelRight} onClick={toggle}/>}
         </header>
         {parallel&&<div className="dPairBar"><span>并排阅读 · 用系统分屏排列两个窗口</span><button onClick={showConnect}>选区与同步</button><button onClick={()=>beside(false)}>恢复图纸</button></div>}
         {app.desktop?.drift&&<div className="dCaution">{app.desktop.unsaved?'专业版现场与磁盘有差异。':'专业版磁盘文件已改变。'} {app.desktop.diffs?.[0]} <button onClick={showConnect}>核对变更</button></div>}
@@ -338,7 +342,7 @@ export function Workbench({fatal}) {
             <Composer key={'draft'+thread.id}/>
           </div>
           {showReading&&showRight&&bar('main')}
-          <section className={'dEngineering'+(peek?' ixOpen':'')} hidden={!showRight} aria-label="工程区">
+          <section className={'dEngineering'+(peek?' ixOpen':'')+(keepDrawing?' ixFixed':'')} hidden={!showRight} aria-label="工程区">
             <div className="dTabs" hidden={!!peek}>
               {tabs.map(([id,label,I])=><button key={id} aria-pressed={ui.tab===id} onClick={()=>viewTab(id)}><I size={15}/>{label}{id==='changes'&&n>0&&<small>{n}</small>}</button>)}
               <span className="dGrow"/>
@@ -346,7 +350,7 @@ export function Workbench({fatal}) {
               {small?<Icon icon={ArrowLeft} label="回到任务" onClick={toggle}/>:<Icon icon={enlarged?Minimize2:Maximize2} label={enlarged?'恢复对话':'专注看板'} onClick={()=>big(!enlarged)}/>}
             </div>
             {peek&&<InspectionHeader/>}
-            <Drawing hidden={peek?!peek.value?.focus&&peek.value?.kind!=='pins':!showRight||!['pcb','sch'].includes(ui.tab)}/>
+            <Drawing pinned={keepDrawing} hidden={peek?!keepDrawing&&!peek.value?.focus&&peek.value?.kind!=='pins':!showRight||!['pcb','sch'].includes(ui.tab)}/>
             {peek&&<InspectionDetail/>}
             {!peek&&ui.tab==='changes'&&<Changes key={thread.id}/>}
             {!peek&&ui.tab==='files'&&<Materials/>}

@@ -82,6 +82,7 @@ export function useAssignments(store,active){
          try{localStorage.setItem('boardpilot.access.changed',crypto.randomUUID())}catch{}
       }
       if(op==='commitQuestion'){
+        store.ownReply.current={thread,id:answer.turn}
         await load(p.id)
         toast('资料已保存，原问题已在本机重新核对。')
       }else if(op==='commitInputs'){
