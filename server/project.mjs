@@ -1,3 +1,5 @@
+import{importElectrical}from'./mlcc.mjs'
+import {importComparison}from'./order.mjs'
 import { readSchNet } from './source-map.mjs'
 import { parseEnvelope } from './envelope.mjs'
 import { readFileSync } from 'node:fs'
@@ -31,6 +33,8 @@ export const labels = {
   drawings: '开孔尺寸表',
   bom: '装配 BOM',
   parts: '物料与报价',
+  orderCheck:'人工订单对照',
+  datasheet:'电容物性证据',
   fw: '固件定义',
   input: '需求原文',
   log: '样机记录',
@@ -71,7 +75,7 @@ export function deps(p) {
     board: finger([g?.width, g?.height, g?.holes, g?.frame]),
     silk: finger(g?.silk),
     nets: finger([p.files.sch?.hash, p.files.pcb?.hash]),
-    procurement: finger([p.ref, p.lot, p.dnp, p.parts, p.variant, p.candidate]),
+    procurement: finger([p.ref, p.lot, p.dnp, p.parts, p.variant, p.candidate,p.assembly,p.omitted,p.capConditions,p.electrical,p.files.orderCheck?.hash]),
     firmware: finger([p.fw.text, p.fw.target, p.files.binary?.hash]),
     probe: p.probe ? finger([p.probe, p.keep]) : null,
     measurements: p.measurements?.length ? finger(p.measurements) : null,
@@ -194,6 +198,8 @@ export function importSource(store, p, kind, name, bytes, extra = {}) {
   }
   if (kind === 'budget') {
     p.plan.budget = budgetCSV(text)
+    const rows=csv(text)
+    p.budgetSource={name,hash,at:ref.at,options:structuredClone(p.plan.budget.options),records:['A','B'].map(s=>rows.map((r,i)=>r.side===s?i+1:null).filter(Boolean))}
     p.budgetBasis = requirementKey(p)
   }
   if (kind === 'template') {
@@ -202,11 +208,14 @@ export function importSource(store, p, kind, name, bytes, extra = {}) {
   }
   if (kind === 'bom') p.bom = parseBom(text)
   if (kind === 'manufacture') p.fab = inspectArchive(bytes)
+  if(kind==='datasheet')importElectrical(p,text,ref)
+  if(kind==='orderCheck')p.orderCheck=importComparison(p,text)
   if (kind === 'parts') {
     p.parts = parseParts(text)
     p.ref = p.parts[0].ref
     p.candidate = null
     p.dnp = false
+    p.omitted=[]
   }
   if (kind === 'input') {
     p.reqs = requirements(text)

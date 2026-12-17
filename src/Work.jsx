@@ -1,3 +1,5 @@
+import{FaultLibrary}from'./FaultLibrary'
+import{Production}from'./Production'
 import { ReplanHistory } from './Replan'
 import { IntakeButton, SourcePanel } from './Intake'
 import { Agenda } from './Agenda'
@@ -251,7 +253,7 @@ export function Delivery() {
     [extra, E] = useState(null),
     fab = analysis.review.fab
   const critical = agenda.rows.filter(
-    (t) => t.project === p.id && (t.level === 'stop' || ['lot', 'sample', 'interpret'].includes(t.kind)),
+    (t) => t.project === p.id && (t.level === 'stop' || ['lot', 'sample', 'interpret', 'pilot'].includes(t.kind)),
   )
   const generating = ['running', 'cancelling'].includes(nativeJob?.state)
   const build = () => run('native', {}, '已开始生成，可以切换视图或取消发布')
@@ -269,6 +271,7 @@ export function Delivery() {
         </Button>
       </Toolbar>
       <Notice tone="warn">仅供工程评审。缺少实物验证和生产签核，不能投产或下单。</Notice>
+      {p.index&&<Production key={p.id+'/'+p.seq}/>}
       {critical.length > 0 && (
         <div className="agendaInbox">
           <ClipboardCheck size={17} />
@@ -279,7 +282,8 @@ export function Delivery() {
         </div>
       )}
       <div className="flowgrid">
-        <Sect title="齐套情况" action={<Tag tone="bad">禁止投产</Tag>}>
+        <Sect title={p.index?"原工程附件齐套情况":"齐套情况"} action={<Tag tone="bad">禁止投产</Tag>}>
+          {p.index&&<Notice>这里只统计原工程内的附件。上方的装配变体另行归档，不会改写原件或补齐投产签核。</Notice>}
           {analysis.review.rows.map(([k, v]) => (
             <KeyVal k={k} key={k}>
               {v}
@@ -540,6 +544,7 @@ export function Library() {
   return (
     <>
       <Toolbar title="经验库" detail="保留判断依据和适用条件。每块新板重新确认。" />
+      <FaultLibrary key={p.id+'/'+p.seq}/>
       <div className="flowgrid">
         <Sect title="基于最近一次决定保存建议">
           <Field label="建议" value={title} onChange={(e) => T(e.target.value)} />

@@ -1,0 +1,738 @@
+import{busInputs,stageInputs,commitInputs}from'./materials.mjs'
+import {currentCodex,canSeeJob,publicAttempt,localOnly,identityNote,visibleEvent} from './account-view.mjs'
+import {summary,briefReport,confirmedPins}from'./report.mjs'
+import{portableExport,describePortable,mapPortable,availability}from'./portable.mjs'
+import{deriveRequest}from'./revise.mjs'
+import{BuddyGateway,BuddyRun,buddyFields,prepareBuddy,reviewDatasheet}from'./workbuddy.mjs'
+import {answerFacts,selectQuestion,answerCheck,answerPointer}from'./question.mjs'
+import {PermissionProbe,probeText}from'./permission-probe.mjs'
+import {localModels,isPlanner,includePlanners,plannerInput,plannerEngine,validatePlanner}from'./planners.mjs'
+import {attach}from'./bind.mjs'
+import {command,scopedRead,logRefusal}from'./permissions.mjs'
+import {check,clean,trace}from'../../core/sources.mjs'
+import {requirements}from'../../core/request.mjs'
+import {id,now}from'../store.mjs'
+import {readThreads,assertThreadRefs}from'../threads.mjs'
+import {extractFacts,verifyPins,snapshot,inputKey,jsonHash,inspectPins}from'./facts.mjs'
+import {install,successor,unique,acyclic,event,publicError,body,findItem,findReq,findAttempt,storeItem,storeAttempt}from'./ledger.mjs'
+import {probeCodex,CodexRun,verifyCodexAccount}from'./codex-run.mjs'
+
+const closedScope=r=>!r.plan.constraints.length||!!r.nativeOrder||
+   (r.workflow?.mode==='preview-only'&&r.plan.preview&&r.plan.constraints.every(c=>c.key==='preview')&&r.plan.requirements.every(t=>['signal','datasheet','procurement'].includes(t.role)))
+function refreshAvailability(t,req,services,buddy){
+ if(t.provider==='workbuddy')prepareBuddy(t,req.scope,buddy)
+ if(req.workflow&&t.provider==='codex'&&t.state!=='blocked'){
+    const service=availability(services,'codex',req.scope.channel)
+    if(service.status!=='ready'){t.state='blocked';t.reason=service.note}
+ }
+}
+const terminal=new Set(['failed','returned','interrupted','cancelled','rejected','superseded'])
+const netScope=(p,d={})=>{
+ const nets=d.nets??[]
+ check(Array.isArray(nets)&&nets.length<=10&&nets.every(n=>typeof n==='string'&&p.pcb.some(r=>r.name===n)),'SCOPE_DENIED · 不能查询本工程外的网络')
+ const controller=d.controller?clean(d.controller,'控制器',40):''
+ check(!controller||/^I2C\d{0,2}$/.test(controller),'未确认 I2C 控制器')
+ return {nets:[...new Set(nets)],controller,...buddyFields(d)}
+}
+function available(db,buddy){
+ const items=db.all('SELECT * FROM bp_provider').map(body)
+ return [...items.filter(i=>!i.provider.startsWith("workbuddy-")).map(({account,...v})=>{
+   if(v.provider==='codex'&&v.status==='ready'&&currentCodex(db)!==account)return {provider:'codex',status:'unchecked',at:v.at,note:'上次检测已过期，请重新检测账号。'}
+   return v
+ }),...buddy.list()]
+}
+const approveNote={
+ separate:'请分开列出 SDA 与 SCL，分别给出对应固件行号和构建限制。不要改变任务范围。',
+ caution:'请把网络名标注和已证明的电气事实分开，未知信息请明确列出。不要使用工具。'
+}
+function localResult(db,p,req,item){
+ if(item.role==='question')return {state:'checking',result:answerCheck(db,p,req),note:'仅按当前材料列事实，未调用对话模型。'}
+ const r=req.plan
+ if(item.role==='procurement'){
+   const s=r.supply
+   const missing=s?.rows.some(g=>g.rows.some(x=>x.demand&&(x.stock==null||x.cost==null||x.expired)))
+   const state=!s?.total||s.error?'blocked':missing?'checking':'verified'
+   return {state,result:s,note:s?.error||(missing?'部分报价过期、受限或缺数据，请补证后再核对。':'已按物料行与数量复算，仅用于本版的独立估算。')}
+ }
+ if(item.role==='signal'){
+   const result=inspectPins(p,req.scope,req.plan)
+   return {state:result.missing.length?'blocked':'checking',result,note:result.missing.join('、')||result.scope}
+ }
+ if(item.role==='layout'||item.role==='silk'){
+   const valid=r.move&&!r.move.error&&!r.move.overlaps?.length
+   return {state:valid?'checking':'blocked',result:item.role==='layout'?r.move:r.move?.silk,note:r.move?.error||(valid?'只读几何建议，尚未改板。':'请核对物理冲突与开孔依据。')}
+ }
+ if(item.role==='bench')return {state:'checking',result:{samples:p.samples.length,logs:p.logs.length},note:'请从样机工具核实实装、测量条件与复测记录。'}
+ if(item.role==='plan')return {state:'checking',result:{requirements:p.reqs},note:'已有需求草案，请核对预算与缺项。'}
+ return {state:'blocked',note:'MISSING_INPUT · 需要工程师补充资料。'}
+}
+function initialize(db,p,request,row,buddy){
+    const {plan,scope,id:rid}=request
+    const data={...row,id:id(),request:rid,project:p.id,epoch:0,input:inputKey(p,row.role,scope,plan),budget:1,provider:row.provider}
+    if(row.role==='question'&&['local','codex'].includes(row.provider)){
+       const f=answerFacts(db,p,request)
+       if(f.missing.length){data.state='blocked';data.reason=f.missing.join('、')}
+       else if(row.provider==='codex')data.context=f.context
+    }
+    else if(row.provider==='local'&&row.role==='signal'){
+       const f=extractFacts(p,scope,plan)
+       if(f.missing.length){data.state='blocked';data.reason='MISSING_INPUT · '+f.missing.join('、')}
+    }
+    else if(row.provider==='workbuddy')prepareBuddy(data,scope,buddy)
+    else if(row.provider==='codex'){
+       if(row.role==='signal'){
+          const f=extractFacts(p,scope,plan)
+          if(!f.missing.length)data.context=f.context
+          if(f.missing.length){data.state='blocked';data.reason='MISSING_INPUT · '+f.missing.join('、')}
+       }else {data.state='blocked';data.reason='UNSUPPORTED_PROVIDER · 当前只提供受控的引脚静态核对。'}
+    }
+    else if(row.provider==='human'){data.state='blocked';data.reason='需要人工提供可追溯材料'}
+    return data
+}
+function prepare(db,p,d,buddy) {
+ const group=readThreads(db,p,{thread:d.thread})
+ const t=group.thread
+ check(t.id===d.thread&&Number.isInteger(d.version)&&t.version===d.version,'STALE_BASE · 草稿已改变，未创建委托')
+ const text=t.ui.draft.trim()
+ check(text.length>0&&text.length<=2500,'请填写 1 至 2500 字的委托')
+ assertThreadRefs(db,p,t.ui.refs)
+ const scope=netScope(p,d.scope)
+ const plan=requirements(p,text,t.ui.refs,t.ui.target)
+ if(!plan.requirements.length)throw Error('MISSING_INPUT · 暂时不能确定目标，请指定查料、引脚、布局或手册。')
+ if(d.provider&&d.provider!=='auto'){
+    check(['codex','local','workbuddy','human'].includes(d.provider),'UNSUPPORTED_PROVIDER · 未接入该执行者')
+    for(const row of plan.requirements){
+      if(['signal','question','review'].includes(row.role)){
+        if(row.provider==='codex'||row.provider==='workbuddy')check(row.provider===d.provider,'AMBIGUOUS_TARGET · 点名执行者与选项不一致')
+        row.provider=d.provider
+      }
+    }
+ }
+ includePlanners(plan,d.planners)
+ acyclic(plan.requirements)
+ const base=snapshot(p),rid=id(),at=now()
+ const request={id:rid,project:p.id,thread:t.id,plan,scope,baseline:base,at,refs:t.ui.refs,seq:p.seq,selected:t.ui.target}
+ if(plan.requirements.some(v=>v.role==='question'))request.question=selectQuestion(db,p,request)
+ db.sql('INSERT INTO bp_requests VALUES(?,?,?,?,?,?)',rid,p.id,t.id,base.id,at,JSON.stringify(request))
+ for(const row of plan.requirements){
+    const data=initialize(db,p,request,row,buddy)
+    storeItem(db,data)
+ }
+ event(db,p.id,rid,null,'request.created',{baseline:base.id,count:plan.requirements.length,preview:plan.preview,thread:t.id})
+ const updated=db.sql("UPDATE bp_threads SET ui=json_set(ui,'$.draft','','$.refs',json('[]')),version=version+1,updated=?,title=CASE WHEN title='新对话' THEN ? ELSE title END WHERE id=? AND version=?",at,text.slice(0,28),t.id,d.version)
+ check(updated.changes===1,'STALE_BASE · 提交时草稿发生变化')
+ return {request:rid,version:d.version+1}
+}
+const stateKey=(db,p,q,r)=>{
+  try{
+     if(['signal','layout','silk','question','review','bench'].includes(q.role)&&db.option('desktop-drift:'+p.id,null))return null
+     if(q.role==='question')assertThreadRefs(db,p,r.refs)
+     if(['layout','silk'].includes(q.role)&&r.baseline.id!==snapshot(p).id)return null
+     return inputKey(p,q.role,r.scope,r.plan)
+  }catch{return null}
+}
+export class Work{
+ constructor(db,desktop,opts={}){
+   this.db=db;this.desktop=desktop;this.closed=false
+   this.executors=new Map();this.concurrency=2;this.factory=opts.factory||((j,c)=>new CodexRun(db,j,c))
+   install(db)
+   this.buddy=opts.buddy||new BuddyGateway(process.env.BOARDPILOT_OFFLINE==='1'?'':process.env.BOARDPILOT_WB_GATEWAY)
+   this.permission=new PermissionProbe(db)
+   // Last session's identity is historical. A new host process must be probed before use.
+   db.sql("DELETE FROM bp_provider WHERE provider IN ('codex','workbuddy-cloud','workbuddy-local')")
+   db.transaction(()=>{
+     for(const row of db.all("SELECT body FROM bp_attempts WHERE state IN ('running','sending','stopping','queued')")){
+       const j=body(row)
+       j.accept=false;j.state=j.state==='queued'?'paused':'unknown'
+       j.reason='重启后待对账，不自动重发'
+       storeAttempt(db,j)
+       const t=findItem(db,j.project,j.requirement)
+       if(t.epoch===j.epoch)storeItem(db,{...t,state:'blocked',reason:j.reason})
+       event(db,j.project,j.request,j.id,'restart.review',{state:j.state})
+     }
+   })
+ }
+ close(){
+   this.closed=true;this.permission.close();this.buddy.close()
+   for(const {engine,timer}of this.executors.values()){clearTimeout(timer);engine.close()}
+   this.executors.clear()
+ }
+ async handle(key,seq,d){
+   const db=this.db
+   check(d?.v===1,'不支持的委托协议')
+   const p=db.read(key)
+   try{
+     command(db,key,d)
+     return await this.dispatch(p,seq,d)
+   }catch(e){
+     if(!this.closed)logRefusal(db,p,d,e)
+     throw e
+   }
+ }
+ async dispatch(p,seq,d){
+   const db=this.db,key=p.id
+   if(['exportWorkflow','describeWorkflow','mapWorkflow'].includes(d.op)){
+      check(p.seq===seq,'STALE_BASE · 请先刷新当前项目')
+      if(d.op==='exportWorkflow')return portableExport(db,p,d,stateKey)
+      if(d.op==='describeWorkflow')return describePortable(p,d)
+      return this.workflow(p,d,false)
+   }
+   if(d.op==='wbAuth'){
+     check(p.seq===seq,'STALE_BASE · 请先刷新当前项目')
+     const response=await this.buddy.auth(d)
+     if(d.step==='revoke'){
+        for(const {engine} of this.executors.values())if(engine instanceof BuddyRun&&engine.j.context.channel===d.channel)await engine.interrupt().catch(()=>{})
+     }
+     return response
+   }
+   if(d.op==='wbDecision'){
+     const j=findAttempt(db,p.id,d.attempt),t=findItem(db,p.id,d.item)
+     const engine=this.executors.get(j.id)?.engine
+     check(p.seq===seq&&j.provider==='workbuddy'&&j.accept&&j.state==='running'&&j.epoch===d.epoch&&t.epoch===d.epoch&&j.requirement===t.id&&engine instanceof BuddyRun&&this.granted(j)&&t.input===stateKey(db,p,t,findReq(db,p.id,t.request)),'STALE_ATTEMPT · 此轮已不再接纳确认')
+     await engine.decide(d)
+     if(!this.closed)event(db,p.id,t.request,j.id,'workbuddy.confirmed',{action:d.action,epoch:d.epoch})
+     return {handled:true}
+   }
+   if(d.op==='lockCodex'){
+     const current=currentCodex(db)
+     check(d.confirm===true&&current&&current.slice(0,9)===d.alias&&p.seq===seq,'STALE_BASE · 账号或当前项目已变化，请刷新')
+     this.probing=null
+     db.sql("DELETE FROM bp_provider WHERE provider='codex'")
+     this.permission.pending?.complete('decline')
+     db.audit(p.id,'provider-lock','隐藏本机 Codex 记录。未操作外部账号或原生客户端。')
+     return {locked:true}
+   }
+   if(d.op==='permissions')return {probe:this.permission.latest(key),text:probeText}
+   if(d.op==='attach')return attach(this,p,seq,d)
+   if(d.op==='history'){
+      const a=findAttempt(db,key,d.attempt)
+      const identity=currentCodex(db)
+      check(canSeeJob(a,identity,this.buddy),identityNote)
+      if(a.provider==='codex'){
+        const valid=await verifyCodexAccount(db,identity)
+        check(!this.closed,'连接中止')
+        if(!valid&&identity===currentCodex(db))db.sql("DELETE FROM bp_provider WHERE provider='codex'")
+        check(valid&&identity===currentCodex(db),identityNote)
+      }
+      const records=db.all("SELECT * FROM bp_events WHERE project=? AND attempt=? AND kind!='delta' ORDER BY seq",key,a.id).map(v=>({...v,body:body(v)}))
+      return {attempt:publicAttempt(a,identity,this.buddy),events:records,message:a.state==='returned'&&a.message?{...a.message,text:a.raw}:null}
+   }
+   if(d.op==='transfer'){
+      const t=findItem(db,key,d.item)
+      return {document:check(t.transfers?.find(v=>v.id===d.transfer),'SCOPE_DENIED · 找不到本项交接')}
+   }
+   if(d.op==='inbox')return this.inbox(p,d)
+   if(d.op==='list')return this.list(p,d)
+   if(d.op==='report'){
+     const req=findReq(db,key,d.request)
+     check(req.thread===d.thread,'SCOPE_DENIED · 对账表仅限所在对话')
+     check(p.seq===seq&&!this.desktop?.summary(p.id)?.drift,'STALE_BASE · 请先刷新当前工程')
+     const r=this.list(p,{thread:d.thread,anchor:req.id,limit:1}).list.find(t=>t.id===req.id)
+     return briefReport(db,p,r)
+   }
+   if(d.op==='inputs'){
+      check(p.seq===seq,'STALE_BASE · 工程已变化，请重新选择')
+      return {...busInputs(p),planners:localModels(),providers:available(db,this.buddy)}
+   }
+   if(d.op==='reviewInputs'){
+      check(p.seq===seq,'STALE_BASE · 工程已变化，请重新选择')
+      const {review,ticket}=stageInputs(db,p,d)
+      return {review,ticket}
+   }
+   if(d.op==='probe'){
+     check(p.seq===seq,'STALE_BASE · 请确认工程')
+     const probing=id()
+     this.probing=probing
+     db.sql("DELETE FROM bp_provider WHERE provider='codex'")
+     const [r]=await Promise.all([process.env.BOARDPILOT_OFFLINE==='1'?{provider:'codex',at:now(),status:'offline',note:'OFFLINE · 本机模式关闭对外连接'}:probeCodex(db),this.buddy.probe('local'),this.buddy.probe('cloud')])
+     check(!this.closed,'连接中止')
+     check(this.probing===probing,'STALE_ATTEMPT · 连接状态已经更新，请刷新')
+     const records=[r]
+     for(const v of records)db.sql('INSERT OR REPLACE INTO bp_provider VALUES(?,?,?)',v.provider,v.at,JSON.stringify(v))
+     db.audit(key,'provider-probe',available(db,this.buddy).map(i=>i.provider+' '+i.status).join(' · '))
+     return {providers:available(db,this.buddy)}
+   }
+   if(d.op==='source')return this.source(p,d)
+   if(d.op==='plan'&&!db.one('SELECT id FROM bp_threads WHERE id=? AND project=?',d.thread,key))throw Error('SCOPE_DENIED · 请先打开本项目对话')
+   let action=null
+   const result=unique(db,key,seq,d,cur=>{
+     if(d.item)check(!findItem(db,key,d.item).native,'SCOPE_DENIED · 原生变更必须使用同一份审批单，不能转给模型或直接执行')
+     if(d.op==='permissionProbe')return this.permission.open(cur,d)
+     if(d.op==='permissionDecision')return this.permission.decide(key,d)
+     if(d.op==='newWorkflow')return this.workflow(cur,d,true)
+     if(d.op==='commitInputs')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
+     if(d.op==='revise')return deriveRequest(db,cur,d,(row,req)=>initialize(db,cur,req,row,this.buddy),stateKey)
+     if(d.op==='plan')return prepare(db,cur,d,this.buddy)
+     if(d.op==='start')return this.create(cur,d)
+     return this.control(cur,d,fn=>{action=fn})
+   })
+   if(!result.replay){
+     if(action)await action()
+     this.pump()
+   }
+   return result
+ }
+ workflow(p,d,save){
+   const db=this.db
+   return mapPortable(db,p,d,{scope:netScope,services:available(db,this.buddy),init:(row,r)=>initialize(db,p,r,row,this.buddy)},save)
+ }
+ inbox(p,d){
+   const db=this.db
+   const offset=Number.isInteger(d.offset)&&d.offset>=0?d.offset:0
+   const search=typeof d.search==='string'?d.search.trim().slice(0,80).toLowerCase():''
+   const rows=db.all("SELECT r.id,r.thread,r.at,json_extract(r.body,'$.plan.source') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=? ORDER BY r.rowid DESC",p.id)
+   const counts={all:0,active:0,attention:0,closed:0},services=available(db,this.buddy)
+   const list=[]
+   for(const r of rows){
+      const tasks=db.all('SELECT q.id,q.role,q.state,q.epoch,q.provider,json_extract(q.body,\'$.title\') AS title,a.state AS phase, a.id AS attempt FROM bp_requirements q LEFT JOIN bp_attempts a ON q.id=a.requirement AND q.epoch=a.epoch WHERE q.request=? ORDER BY q.rowid',r.id)
+      if(search&&![r.title,r.original,r.id,...tasks.flatMap(a=>[a.provider,a.title,a.attempt])].some(x=>x?.toLowerCase().includes(search)))continue
+      const v=findReq(db,p.id,r.id)
+      const rows=db.all('SELECT body FROM bp_requirements WHERE request=?',r.id).map(body)
+      const stale=rows.filter(i=>i.input!==stateKey(db,p,i,v)).map(i=>i.id)
+      const later=successor(db,p.id,r.id)
+      for(const q of tasks){
+         if(stale.includes(q.id))q.state='stale'
+         else if(!q.attempt&&['codex','workbuddy'].includes(q.provider)){
+            const entry={...q}
+            refreshAvailability(entry,v,services,this.buddy)
+            q.state=entry.state
+         }
+      }
+      const items=rows.map(i=>({...i,state:tasks.find(q=>q.id===i.id)?.state}))
+      const view=summary(db,p,{...v,items,successor:later})
+      for(const task of tasks){
+        const t=items.find(i=>i.id===task.id)
+        if(view?.verified&&['layout','silk'].includes(task.role))task.copy=true
+        if(task.role==='signal'&&task.state==='verified')task.conflicts=t?.result?.evidence?.filter(row=>row.state==='conflict').length||0
+      }
+      const active=tasks.some(q=>q.state==='active'||['sending','queued','running','stopping'].includes(q.phase))
+      const complete=!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.conflicts)
+      const group=active?'active':complete?'closed':'attention'
+      counts[group]++;counts.all++
+      if(!Object.hasOwn(counts,d.filter)||d.filter==='all'||group===d.filter)list.push({...r,tasks,group,successor:later})
+   }
+   return {list:list.slice(offset,offset+30),more:offset+30<list.length,offset,counts}
+ }
+ list(p,d){
+   const db=this.db
+   const limit=Number.isInteger(d.limit)?Math.max(1,Math.min(d.limit,300)):40
+   const total=db.one('SELECT count(*) AS n FROM bp_requests WHERE project=? AND thread=?',p.id,d.thread).n
+   const requests=db.all('SELECT body FROM bp_requests WHERE project=? AND thread=? ORDER BY rowid DESC LIMIT ?',p.id,d.thread,limit).map(body)
+   if(d.anchor&&!requests.some(q=>q.id===d.anchor)){
+      const req=findReq(db,p.id,d.anchor)
+      check(req.thread===d.thread,'SCOPE_DENIED · 请先回到该委托所在对话')
+      requests.push(req)
+   }
+   const current=snapshot(p),services=available(db,this.buddy)
+   const identity=currentCodex(db),access=new Map()
+   const hasAccess=attempt=>{
+     if(!attempt)return true
+     if(!access.has(attempt)){
+       const j=body(db.one('SELECT body FROM bp_attempts WHERE id=?',attempt))
+       access.set(attempt,canSeeJob(j,identity,this.buddy))
+     }
+     return access.get(attempt)
+   }
+   const list=requests.map(req=>{
+     const rows=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',req.id).map(body)
+     const items=rows.map(t=>{
+       const input=stateKey(db,p,t,req)
+       const attempts=db.all('SELECT body FROM bp_attempts WHERE requirement=? ORDER BY epoch DESC',t.id).map(o=>{const j=publicAttempt(body(o),identity,this.buddy);access.set(j.id,!j.restricted);const engine=this.executors.get(j.id)?.engine;if(engine instanceof BuddyRun&&j.accept&&input===t.input)j.assist=engine.feedback();return j})
+       if(!attempts.length)refreshAvailability(t,req,services,this.buddy)
+       const kept=t.input===input
+       const changed=req.baseline.id!==current.id
+       const stale=!kept||changed&&['layout','silk'].includes(t.role)
+       const hidden=t.inherited?!hasAccess(t.inherited.attempt):attempts[0]?.restricted&&attempts[0]?.provider===t.provider
+       const view=hidden?{...t,restricted:true,result:localOnly(t),reason:identityNote}:t
+       return {...view,digest:t.context?jsonHash(t.context):null,state:stale?'stale':t.state,reason:stale?'基线或相关资料已变化，请重新预览':view.reason,
+         reused:!stale&&changed&&t.state==='verified',attempts}
+     })
+     const r={...req,successor:successor(db,p.id,req.id),items,complete:!req.plan.unknown.length&&items.length>0&&items.every(t=>t.state==='verified')&&closedScope(req)}
+     return {...r,summary:summary(db,p,r)}
+   })
+   const events=db.all('SELECT e.* FROM bp_events e JOIN bp_requests r ON r.id=e.request WHERE e.project=? AND r.thread=? AND e.seq>? ORDER BY seq LIMIT 400',p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
+   return {list,total,testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
+ }
+ create(p,d){
+   const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
+   check(!t.inherited,'SCOPE_DENIED · 已沿用核验事实，原委托保留完整历史')
+   check(t.state!=='stale'&&t.input===stateKey(db,p,t,req),'STALE_BASE · 请先重新核对输入')
+   const last=body(db.one('SELECT body FROM bp_attempts WHERE requirement=? ORDER BY epoch DESC LIMIT 1',t.id))
+   if(d.epoch!=null)check(d.epoch===t.epoch,'STALE_ATTEMPT · 任务轮次已变化，请刷新')
+   if(d.attempt!=null)check(last?.id===d.attempt,'STALE_ATTEMPT · 不是最新一轮')
+   if(last)check(terminal.has(last.state),'CALL_UNKNOWN · 已有运行，先核对原任务')
+   if(t.state==='blocked'&&!last&&t.provider==='local')throw Error(t.reason||'MISSING_INPUT · 需要补充资料')
+   const buddy=t.provider==='workbuddy'?this.buddy.authorize(t,d):null
+   check(isPlanner(t)||buddy||t.provider==='codex'||t.provider==='local','UNSUPPORTED_PROVIDER · 该要求需要人工处理')
+   if(isPlanner(t)){
+     check(d.consent===true,'SCOPE_DENIED · 需单独授权本轮本机拆分')
+     check(localModels().some(v=>v.id===t.provider&&v.installed),'UNSUPPORTED_PROVIDER · 本机无此模型')
+   }
+   if(t.role==='signal'&&['local','codex'].includes(t.provider)){
+     const f=extractFacts(p,req.scope,req.plan)
+     check(!f.missing.length,'MISSING_INPUT · '+f.missing.join('、'))
+     if(t.provider==='codex')check(jsonHash(t.context)===jsonHash(f.context),'SCOPE_DENIED · 待发片段与当前控制器不符')
+   }
+   const external=t.provider==='codex'
+   let account=buddy?.account||null
+   if(external){
+     const connected=body(db.one('SELECT * FROM bp_provider WHERE provider=?','codex'))
+     if(connected?.status==='forbidden')throw Error('SCOPE_DENIED · 当前账号缺少此项权限')
+     if(connected?.status==='offline')throw Error('OFFLINE · 请先恢复宿主连接')
+     if(connected?.status==='missing')throw Error('UNSUPPORTED_PROVIDER · 尚未安装 Codex')
+     check(connected?.status==='ready'&&connected.account&&connected.account===currentCodex(db),'AUTH_REQUIRED · 请先检测 Codex 账号')
+     check(d.consent===true&&t.context&&d.digest===jsonHash(t.context)&&d.alias===connected.alias,'SCOPE_DENIED · 请核对本轮账号与具体外发字段后再授权')
+     if(t.role==='question'){
+        const facts=answerFacts(db,p,req)
+        check(!facts.missing.length&&jsonHash(facts.context)===d.digest,'MISSING_INPUT · 问题范围或引用已经变化')
+     }else check(t.role==='signal'&&!extractFacts(p,req.scope,req.plan).missing.length,'MISSING_INPUT · 无法核对完整引脚')
+     account=connected.account
+   }
+   check(t.epoch<t.budget,'轮次已用完。请单独增加授权预算。')
+   if(d.resume)check(last?.remote&&!last.binding&&last.workspace&&last.turn&&last.account===account&&last.provider===t.provider&&last.input===t.input&&!t.transfers?.some(a=>a.prior===last.id),'STALE_ATTEMPT · 之前的线程不可接续')
+   if(t.dependencies?.length){
+     const items=db.all('SELECT body FROM bp_requirements WHERE request=?',req.id).map(body)
+     check(t.dependencies.every(key=>items.some(q=>q.key===key&&['checking','verified'].includes(q.state)&&stateKey(db,p,q,req)===q.input)),'MISSING_INPUT · 前置任务未通过检查。')
+   }
+   const job={id:id(),requirement:t.id,request:t.request,thread:req.thread,project:p.id,role:t.role,provider:t.provider,
+     epoch:t.epoch+1,input:t.input,baseline:snapshot(p).id,account,accept:true,created:now(),state:d.pause?'paused':'queued',cost:null,
+     context:t.context,contextHash:t.context&&jsonHash(t.context),workspace:d.resume?last.workspace:id(),
+     remote:d.resume?last.remote:null,parentTurn:d.resume?last.turn:null,turn:null,timeout:150000}
+   if(buddy){
+      if(d.resume)check(t.context.channel==='cloud'&&last.message?.stopReason==='end_turn'&&last.session===buddy.session&&last.state==='returned','STALE_ATTEMPT · 仅当前授权会话正常结束的云端轮次可追加')
+      Object.assign(job,{session:buddy.session,lowRisk:t.context.channel==='local'&&d.lowRisk===true,timeout:230000,previous:d.resume?last.id:undefined})
+   }
+   if(isPlanner(t))job.plannerDigest=jsonHash(plannerInput(db,req,t,p))
+   storeAttempt(db,job)
+   storeItem(db,{...t,adopted:null,state:d.pause?'paused':'active',epoch:job.epoch,reason:null,result:null})
+   db.sql('INSERT INTO bp_outbox VALUES(?,?,?)',job.id,job.state,now())
+   db.sql('INSERT INTO bp_grants VALUES(?,?,?,?,?,NULL)',id(),p.id,job.id,job.contextHash||job.input,new Date(Date.now()+300000).toISOString())
+   event(db,p.id,t.request,job.id,'attempt.queued',{provider:t.provider,epoch:job.epoch,hash:job.input,budget:t.budget,paused:!!d.pause})
+   return {attempt:job.id,request:t.request,epoch:job.epoch}
+ }
+
+ control(p,d,after){
+   const db=this.db
+   const t=findItem(db,p.id,d.item),req=findReq(db,p.id,t.request)
+   check(Number.isInteger(d.epoch)&&d.epoch===t.epoch,'STALE_ATTEMPT · 这不是当前轮次，请刷新')
+   const log=(kind,what={},run=d.attempt)=>event(db,p.id,t.request,run,kind,what)
+   if(d.op==='budget'){
+     check(d.confirm===true&&t.budget===d.budget&&t.budget<10,'SCOPE_DENIED · 需按当前总轮数单独确认，最多 10 轮')
+     t.budget++
+     storeItem(db,t)
+     log('budget.added',{item:t.id,budget:t.budget,cost:null},null)
+     return {budget:t.budget}
+   }
+   if(d.op==='handoff'){
+     check(!isPlanner(t)&&d.confirm===true&&['human','local','codex','workbuddy'].includes(d.provider)&&d.provider!==t.provider,'请选择新的执行者并确认')
+     check(!db.one('SELECT id FROM bp_requirements WHERE request=? AND role=? AND provider=?',req.id,t.role,d.provider),'相同责任人已存在，请在原条目中操作')
+     const prior=body(db.one('SELECT body FROM bp_attempts WHERE requirement=? ORDER BY epoch DESC LIMIT 1',t.id))
+     if(prior){
+       check(terminal.has(prior.state)||prior.state==='paused','必须先停止旧任务并确认终态')
+       if(prior.state==='paused'){prior.state='superseded';prior.accept=false;storeAttempt(db,prior);this.retire(prior)}
+     }
+     check(t.input===stateKey(db,p,t,req),'STALE_BASE · 资料已经变化')
+     const note=publicError(clean(d.reason,'转交原因',240))
+     const rows=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',req.id).map(body)
+     const remaining=rows.filter(v=>v.id===t.id||v.state!=='verified'||v.input!==stateKey(db,p,v,req)).map(v=>v.key)
+     const summary={id:id(),from:t.provider,to:d.provider,at:now(),note,original:publicError(req.plan.source,2500),remaining,
+       refusal:t.reason?publicError(t.reason):null,evidence:req.refs.map(v=>({type:v.type,docId:publicError(v.docId||''),objectId:v.objectId,hash:v.fileHash})),
+       epoch:t.epoch,request:req.id,material:t.context?jsonHash(t.context):null,adoption:false,grant:false,scope:'local',
+       restrictions:req.plan.constraints,baseline:req.baseline.id,input:t.input,prior:prior?.id||null}
+     t.transfers=[...(t.transfers||[]),summary]; t.provider=d.provider
+     t.result=null;t.state='planned';t.reason=null;t.adopted=null;t.context=null;t.inherited=null
+     if(t.provider==='codex'&&t.role==='question'){
+       const facts=answerFacts(db,p,req)
+       if(!facts.missing.length)t.context=facts.context
+       else{t.state='blocked';t.reason=facts.missing.join('、')}
+     }else if(t.provider==='codex'&&t.role==='signal'){
+       const f=extractFacts(p,req.scope,req.plan)
+       if(!f.missing.length)t.context=f.context
+       else {t.state='blocked';t.reason=f.missing.join('、')}
+     }else if(t.provider==='workbuddy')prepareBuddy(t,req.scope,this.buddy)
+     else if(t.provider!=='local'){t.state='blocked';t.reason=t.provider==='human'?'等待人工提交证据':t.provider==='workbuddy'?'AUTH_REQUIRED · 未检测到获准应用':'UNSUPPORTED_PROVIDER · 当前不支持该角色'}
+     storeItem(db,t)
+     log('requirement.handoff',{id:summary.id,from:summary.from,to:summary.to,reason:note},prior?.id||null)
+     return {handoff:summary}
+   }
+   if(d.op==='human'){
+     check(t.provider==='human'&&d.confirm===true,'SCOPE_DENIED · 需要先转交本人')
+     check(t.input===stateKey(db,p,t,req),'STALE_BASE · 相关资料已变化')
+     const ref=check(Object.values(p.files).find(f=>f.hash===d.hash),'请先导入并选择当前工程资料')
+     db.get(ref.hash)
+     const evidence={file:ref.name,hash:ref.hash,note:clean(d.note,'人工意见',1000),by:'工程师本人',at:now(),verified:false}
+     const run={id:id(),requirement:t.id,request:t.request,thread:req.thread,project:p.id,role:t.role,provider:t.provider,epoch:t.epoch+1,input:t.input,baseline:snapshot(p).id,created:now(),ended:now(),state:'returned',cost:null}
+     storeAttempt(db,run)
+     storeItem(db,{...t,epoch:run.epoch,result:evidence,state:'checking',reason:'人工记录，仍待独立核验'})
+     log('human.submitted',{hash:ref.hash},run.id)
+     return {attempt:run.id}
+   }
+   if(d.op==='adopt'&&t.inherited){
+     check(!t.adopted&&t.state==='verified'&&!t.inherited.adopted&&t.role==='signal'&&t.provider==='codex'&&
+       t.result?.proof&&d.proof===t.inherited.proof&&t.input===stateKey(db,p,t,req),'STALE_BASE · 沿用证据已变或已采纳')
+     const result=confirmedPins(db,p,req,t)
+     check(result.proof===d.proof,'STALE_BASE · 签收依据有变化')
+     t.adopted={at:now(),proof:d.proof,base:snapshot(p).id,attempt:t.inherited.attempt,inherited:true}
+     storeItem(db,t);log('evidence.adopted',t.adopted,null)
+     return {adopted:t.adopted}
+   }
+   const j=findAttempt(db,p.id,d.attempt)
+   check(j.requirement===t.id&&j.epoch===t.epoch,'STALE_ATTEMPT · 旧任务不能控制新轮次')
+   const handle=this.executors.get(j.id)
+   if(d.op==='adopt'){
+     check(j.state==='returned'&&t.state==='verified'&&j.accept&&d.proof===t.result.proof&&d.proof,'SCOPE_DENIED · 未通过工程核验')
+     check(t.input===stateKey(db,p,t,req)&&j.input===t.input,'STALE_BASE · 相关资料已变化，不可采纳旧结论')
+     check(!t.adopted,'已采纳，请刷新')
+     t.adopted={at:now(),proof:d.proof,base:snapshot(p).id,attempt:j.id}
+     storeItem(db,t);log('evidence.adopted',t.adopted)
+     return {adopted:t.adopted}
+   }
+   if(['steer','continue'].includes(d.op))check(canSeeJob(j,currentCodex(db),this.buddy),identityNote)
+   if(d.op==='steer'){
+     check(j.role==='signal'&&j.state==='running'&&j.accept&&j.turn&&j.turn===d.expectedTurn&&handle?.engine?.steer,'STALE_ATTEMPT · 无法追加到已结束或不匹配的轮次')
+     check(t.input===stateKey(db,p,t,req)&&d.confirm===true&&Object.hasOwn(approveNote,d.note),'SCOPE_DENIED · 仅允许本轮已确认的追加语句')
+     const note=approveNote[d.note]
+     log('turn.steer.requested',{turn:j.turn,note})
+     after(async()=>{try{await handle.engine.steer(note,j.turn)}catch(e){
+       if(!this.closed)log('turn.steer.rejected',{why:publicError(e)})
+       throw Error(publicError(e))
+     }})
+     return {pending:true}
+   }
+   if(d.op==='reconcile'){
+     check(j.state==='unknown'&&!handle&&['codex','workbuddy'].includes(j.provider),'STALE_ATTEMPT · 仅核对结果未知的原生任务')
+     log('reconcile.requested',{turn:j.turn})
+     after(()=>this.reconcile(j))
+     return {checking:true}
+   }
+   if(d.op==='pause'&&isPlanner(t)&&j.state==='running'&&handle){
+     j.accept=false;j.state='stopping';j.pausing=true
+     this.retire(j);storeAttempt(db,j)
+     log('planner.pausing',{epoch:j.epoch})
+     after(()=>handle.engine.interrupt())
+     return {state:'stopping'}
+   }
+   if(d.op==='pause'||d.op==='continue'){
+     check(j.state===(d.op==='pause'?'queued':'paused'),'仅允许对尚未发送的任务暂停或继续。已发出的任务请中断。')
+     check(j.accept&&this.granted(j)&&t.input===stateKey(db,p,t,req),'SCOPE_DENIED · 许可过期、已撤回或工程已变化，请取消后重新授权')
+     j.state=d.op==='pause'?'paused':'queued'
+     t.state=j.state==='paused'?'paused':'active'
+     storeAttempt(db,j);storeItem(db,t)
+     db.sql('UPDATE bp_outbox SET status=? WHERE attempt=?',j.state,j.id)
+     log('queue.'+d.op)
+     return {state:j.state}
+   }
+   check(d.op==='interrupt'||d.op==='withdraw','SCOPE_DENIED · 不支持工具自授权、跨工程读取或直接写板')
+   check(['queued','paused','running','sending','unknown'].includes(j.state),'STALE_ATTEMPT · 该轮次不能再次中断')
+   j.accept=false
+   const unsent=['queued','paused'].includes(j.state)
+   j.state=unsent?'cancelled':j.state==='unknown'?'unknown':'stopping'
+   if(unsent)j.ended=now()
+   t.state='blocked'
+   t.reason=unsent?'未发送，已取消':j.state==='unknown'?'已停止本地采纳，主机终态未知':'已停止本地采纳，等待主机确认中断'
+   this.retire(j);storeAttempt(db,j);storeItem(db,t)
+   log('acceptance.withdrawn',{op:d.op,state:j.state,turn:j.turn})
+   if(handle)after(async()=>{try{await handle.engine.interrupt()}catch(e){
+       if(!this.closed)log('interrupt.unconfirmed',{why:publicError(e)})
+   }})
+   return {state:j.state}
+ }
+ retire(j){
+   this.db.sql('UPDATE bp_grants SET withdrawn=coalesce(withdrawn,?) WHERE attempt=?',now(),j.id)
+   this.db.sql("UPDATE bp_outbox SET status='closed' WHERE attempt=?",j.id)
+ }
+ granted(j){
+   return !!this.db.one('SELECT id FROM bp_grants WHERE attempt=? AND project=? AND withdrawn IS NULL AND until>? AND hash=?',j.id,j.project,now(),j.contextHash||j.input)
+ }
+ source(p,d){
+   const db=this.db
+   const j=findAttempt(this.db,p.id,d.attempt)
+   const t=findItem(this.db,p.id,j.requirement)
+   const req=findReq(this.db,p.id,t.request)
+   check(j.state==='returned'&&t.epoch===j.epoch&&t.input===stateKey(db,p,t,req)&&j.input===t.input,'STALE_BASE · 必须重新核对当前工程')
+   if(t.role==='question')return answerPointer(db,p,req,t,d.pointer)
+   const r=check(t.result?.evidence?.find(r=>r.net===d.net&&r.line===d.line),'VERIFY_FAILED · 无有效源码指针')
+   check(r.firmwareHash===p.files.fw?.hash&&r.doc===p.g.doc&&r.board===p.board,'STALE_BASE · 当前板或源码已变化')
+   this.db.get(r.firmwareHash)
+   const lines=p.fw.text.split(/\r?\n/)
+   check(lines[r.line-1]?.trim().startsWith(r.at),'VERIFY_FAILED · 定位行不匹配')
+   const first=Math.max(0,r.line-5)
+   return {project:p.id,doc:r.doc,file:r.source,hash:r.firmwareHash,line:r.line,net:r.net,lines:lines.slice(first,r.line+4).map((text,i)=>({line:first+i+1,text}))}
+ }
+
+ pump(){
+   if(this.closed||this.pumping)return
+   this.pumping=true
+   queueMicrotask(()=>{
+     this.pumping=false
+     if(this.closed)return
+     while(this.executors.size<this.concurrency){
+       const db=this.db
+       const job=db.transaction(()=>{
+         const j=body(db.one("SELECT a.body FROM bp_outbox o JOIN bp_attempts a ON a.id=o.attempt WHERE o.status='queued' AND a.state='queued' ORDER BY o.rowid LIMIT 1"))
+         if(!j)return null
+         const t=findItem(db,j.project,j.requirement),req=findReq(db,j.project,t.request)
+         const authorized=canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&stateKey(db,db.read(j.project),t,req)===j.input
+         if(!authorized){
+           j.state='cancelled';j.accept=false;j.ended=now()
+           j.reason='STALE_BASE · 范围、许可或工程已变化，未发送'
+           this.retire(j);storeAttempt(db,j)
+           if(t.epoch===j.epoch)storeItem(db,{...t,state:'blocked',reason:j.reason})
+           event(db,j.project,j.request,j.id,'dispatch.refused',{reason:j.reason})
+           return false
+         }
+         j.state='sending';j.started=now()
+         storeAttempt(db,j)
+         db.sql("UPDATE bp_outbox SET status='sent' WHERE attempt=?",j.id)
+         event(db,j.project,j.request,j.id,'dispatch.start',{provider:j.provider,epoch:j.epoch})
+         return j
+       })
+       if(job===null)break
+       if(job)this.run(job)
+     }
+   })
+ }
+ run(j){
+   const db=this.db
+   const control={
+     read:q=>{
+        const t=findItem(db,j.project,j.requirement)
+        check(!this.closed&&t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 运行已结束或材料已变化')
+        check(canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request),identityNote)
+        return scopedRead(db,j,q)
+     },
+     audit:(kind,data,key)=>{
+       if(this.closed)return
+       const current=findAttempt(db,j.project,j.id)
+       if(kind==='turn.sending'){
+         check(current.accept&&this.granted(current)&&current.state==='sending','SCOPE_DENIED · 本轮授权已失效')
+         const t=findItem(db,j.project,j.requirement)
+         check(t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 外发前资料已变化')
+       }
+       if(!terminal.has(current.state)&&current.state!=='unknown'){
+         if(kind==='delta'){
+            // Deltas can arrive out of order or split a credential. Store progress, never assemble the answer from them.
+            data={item:data.item,length:data.length??data.text?.length??0,provisional:true}
+         }
+         event(db,j.project,j.request,j.id,kind,data,key)
+       }
+     },
+     bind:patch=>{
+       if(this.closed)throw Error('已退出工作台')
+       db.transaction(()=>{
+         const cur=findAttempt(db,j.project,j.id)
+         check(['sending','stopping','running'].includes(cur.state),'接收通道已关闭')
+         if(patch.remote)check(!cur.remote||cur.remote===patch.remote,'线程不匹配')
+         if(patch.turn)check(!cur.turn||cur.turn===patch.turn,'轮次不匹配')
+         check(Object.keys(patch).every(k=>['remote','turn','hostVersion','model','reasoningEffort','message'].includes(k)),'SCOPE_DENIED · 拒绝未知的回执字段')
+         Object.assign(cur,patch)
+         if(patch.turn&&cur.state!=='stopping')cur.state='running'
+         storeAttempt(db,cur)
+         event(db,j.project,j.request,j.id,'host.bound',patch)
+       })
+     },
+     end:(state,raw,reason)=>this.finish(j,state,raw,reason)
+   }
+   const engine=isPlanner(j)?plannerEngine(db,j,control):j.provider==='local'?{
+     close(){},interrupt(){},
+     start:async()=>{
+       const p=db.read(j.project),r=findReq(db,j.project,j.request),t=findItem(db,j.project,j.requirement)
+       control.audit('local.rules',{role:t.role,version:'BP6.1'})
+       control.end('returned',localResult(db,p,r,t),'')
+     }
+   }:j.provider==='workbuddy'?new BuddyRun(this.buddy,j,control):this.factory(j,control)
+   const timer=setTimeout(()=>{
+      if(!this.closed&&this.executors.has(j.id)){
+        this.finish(j,'unknown','','TIMEOUT · 远端状态不确定，禁止自动重发。')
+        engine.close()
+      }
+   },j.timeout)
+   timer.unref()
+   this.executors.set(j.id,{engine,timer})
+   Promise.resolve().then(()=>engine.start()).catch(e=>{
+     if(this.closed||!this.executors.has(j.id))return
+     const uncertain=engine.sent||/CALL_UNKNOWN/.test(e.message)
+     this.finish(j,uncertain?'unknown':'failed','',publicError(e))
+     engine.close()
+   })
+ }
+ async reconcile(j){
+   this.reconciling??=new Set()
+   check(!this.reconciling.has(j.id),'CALL_UNKNOWN · 原轮次正在对账')
+   this.reconciling.add(j.id)
+   const engine=j.provider==='workbuddy'?new BuddyRun(this.buddy,j,{}):this.factory(j,{})
+   try{
+     const r=await engine.reconcile()
+     if(this.closed)return
+     const current=findAttempt(this.db,j.project,j.id)
+     if(current.state!=='unknown')return
+     if(r.remote&&j.provider==='workbuddy'&&!current.remote){current.remote=r.remote;storeAttempt(this.db,current)}
+     if(r.turn&&current.turn&&current.turn!==r.turn)throw Error('SCOPE_DENIED · 对账轮次不一致')
+     if(r.turn&&(!current.turn||current.turn===r.turn)){
+       current.turn=r.turn;storeAttempt(this.db,current)
+     }
+     event(this.db,j.project,j.request,j.id,'reconcile.history',{turn:r.turn,state:r.state,artifacts:r.artifacts})
+     if(r.message){current.message=r.message;storeAttempt(this.db,current)}
+     this.finish(j,r.state,r.raw||'',r.reason||'',true)
+   }catch(e){
+     if(!this.closed)event(this.db,j.project,j.request,j.id,'reconcile.blocked',{reason:publicError(e)})
+     throw Error(publicError(e))
+   }finally{engine.close();this.reconciling.delete(j.id)}
+ }
+ finish(job,state,raw,reason='',reconciled=false){
+   if(this.closed)return
+   const db=this.db,jid=job.id
+   const active=this.executors.get(jid)
+   if(active){clearTimeout(active.timer);this.executors.delete(jid)}
+   db.transaction(()=>{
+     const j=findAttempt(db,job.project,jid)
+     if(terminal.has(j.state)||j.state==='unknown'&&!reconciled){
+       event(db,j.project,j.request,jid,'late.ignored',{state,hash:jsonHash(raw||'')},'late:'+jsonHash(raw||''))
+       return
+     }
+     const p=db.read(j.project),t=findItem(db,j.project,j.requirement),r=findReq(db,j.project,j.request)
+     const current=!successor(db,j.project,j.request)&&t.epoch===j.epoch&&t.input===j.input&&stateKey(db,p,t,r)===j.input
+     j.ended=now()
+     j.state=terminal.has(state)?state:'unknown'
+     j.reason=publicError(String(reason||''))
+     j.receiveHash=jsonHash(raw||'')
+     if(j.state==='returned'){
+        if(!j.accept||!current||!this.granted(j)){
+          j.state='superseded';j.reason='仅归档。已撤回、过期或相关资料已改变。'
+        }else try{
+          if(isPlanner(j)){
+             const value=validatePlanner(j,r,raw)
+             check(jsonHash(plannerInput(db,r,t,p))===j.plannerDigest,'STALE_BASE · 复核期间上游模型已变更')
+             t.result=value;t.state='verified';t.reason=value.notice
+             event(db,j.project,j.request,j.id,'planner.receipt',{model:value.observed.model,digest:value.observed.digest,tool:value.transport.tool,missing:value.coverage.filter(v=>!v.present).map(v=>v.role)})
+          }else if(j.provider==='local'){
+             t.state=raw.state;t.reason=raw.note;t.result=raw.result
+          }else{
+             check(typeof raw==='string'&&raw.length<=48000&&raw.length>2,'VERIFY_FAILED · 空白或超限')
+             const question=j.role==='question'
+             const checked=j.provider==='workbuddy'?reviewDatasheet(j,raw):question?answerCheck(db,p,r,raw):verifyPins(p,r.scope,raw,r.plan)
+             t.state=checked.verified?'verified':'checking';t.reason=question?'原始事实已绑定。模型推测仍待工程师核实。':checked.limits;t.result=checked
+             if(j.provider==='codex')check(j.message?.item&&j.message.thread===j.remote&&j.message.turn===j.turn,'VERIFY_FAILED · 缺少可确认的原生消息标识')
+             j.raw=raw
+             if(j.message)j.message={...j.message,hash:j.receiveHash,verified:checked.verified}
+             event(db,j.project,j.request,jid,'evidence.checked',{proof:checked.proof,verified:checked.verified})
+          }
+        }catch(e){
+           t.result=null;j.state='rejected'
+           j.reason=e instanceof SyntaxError?'VERIFY_FAILED · 主机未返回规定的结构':publicError(e)
+        }
+     }
+     if(j.state!=='returned'){
+       j.accept=false
+       if(current||j.epoch===t.epoch){
+         t.state=j.pausing&&j.state==='interrupted'?'paused':'blocked';t.reason=j.reason||({interrupted:'主机已确认中断',failed:'主机执行失败',unknown:'主机状态未知，请对账'})[j.state]||'该次未采纳'
+       }
+     }
+     if(t.epoch===j.epoch)storeItem(db,t)
+     this.retire(j);storeAttempt(db,j)
+     db.sql('UPDATE bp_threads SET updated=?,unread=CASE WHEN ?=id THEN unread ELSE 1 END WHERE id=?',now(),db.option('thread:'+p.id,''),r.thread)
+     event(db,j.project,j.request,jid,'attempt.'+j.state,{state:j.state,turn:j.turn,receiveHash:j.receiveHash,reason:j.reason},'terminal:'+j.state)
+   })
+   this.pump()
+ }
+}

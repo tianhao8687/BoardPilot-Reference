@@ -22,8 +22,8 @@
         "ref": "C8",
         "unit": "sets",
         "value": 100,
-        "source": "3845f399674f463d19b70b5e61e7df314f58ea7efdceeea2278f110efa73593f",
-        "result": "2d7607e3da8c31eea201557ceccec50999f8e33025c9344583c4254adb79674b"
+        "source": "909084e488a8c8a57c8b3737290c795bd0489596b4d29a2baffa8153af0d63fe",
+        "result": "a029419bd3944ee6ffd8de1e2e72704cda06799fd7cd0a722b52fab40d94303c"
       },
       {
         "role": "silk",
@@ -43,5 +43,5 @@
       }
     ]
   },
-  "checksum": "01f8a62db7dc901aa1a789aae7ee9f0809e8b528d456801a2a6e8e68fe4e83f1"
+  "checksum": "0b87006afbb5e34bcdf464fa0858ad66d1181e417526665b02fd6f78c7ca9ca1"
 }

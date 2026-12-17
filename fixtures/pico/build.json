@@ -1,6 +1,6 @@
 {
   "id": "P16",
-  "at": "2026-12-17T07:55:07.509793+00:00",
+  "at": "2026-12-16T21:45:47.074075+00:00",
   "target": "pico",
   "platform": "rp2040",
   "bus": "I2C0",
@@ -10,7 +10,110 @@
   "allowed": [
     "board_config.h"
   ],
-  "events": [],
+  "events": [
+    {
+      "cmd": [
+        "<ARM>\\python\\cmake\\data\\bin\\cmake.exe",
+        "--version"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\python\\bin\\ninja.exe",
+        "--version"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\xpack-arm-none-eabi-gcc-15.2.1-1.1\\bin\\arm-none-eabi-gcc.exe",
+        "--version"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\python\\cmake\\data\\bin\\cmake.exe",
+        "-G",
+        "Ninja",
+        "-S",
+        ".",
+        "-B",
+        "build",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_EXE_LINKER_FLAGS=-no-canonical-prefixes",
+        "-DPICO_TOOLCHAIN_PATH=<ARM>/xpack-arm-none-eabi-gcc-15.2.1-1.1",
+        "-DPICO_NO_PICOTOOL=1",
+        "-DPICO_PLATFORM=rp2040",
+        "-DPICO_BOARD=pico",
+        "-DCMAKE_MAKE_PROGRAM=<ARM>/python/bin/ninja.exe",
+        "-DPICO_SDK_FETCH_FROM_GIT=OFF",
+        "-DPICO_NO_FLASH=0"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\python\\cmake\\data\\bin\\cmake.exe",
+        "--build",
+        "build",
+        "--target",
+        "bp_probe",
+        "-j",
+        "4"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\xpack-arm-none-eabi-gcc-15.2.1-1.1\\bin\\arm-none-eabi-readelf.exe",
+        "-h",
+        "<ARM>\\build-kzbz5g9s\\build\\bp_probe.elf"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\xpack-arm-none-eabi-gcc-15.2.1-1.1\\bin\\arm-none-eabi-objcopy.exe",
+        "-O",
+        "binary",
+        "<ARM>\\build-kzbz5g9s\\build\\bp_probe.elf",
+        "<ARM>\\build-kzbz5g9s\\build\\probe-original.bin"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\python\\cmake\\data\\bin\\cmake.exe",
+        "--build",
+        "build",
+        "--target",
+        "bp_probe",
+        "-j",
+        "4"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\xpack-arm-none-eabi-gcc-15.2.1-1.1\\bin\\arm-none-eabi-readelf.exe",
+        "-h",
+        "<ARM>\\build-kzbz5g9s\\build\\bp_probe.elf"
+      ],
+      "status": 0
+    },
+    {
+      "cmd": [
+        "<ARM>\\xpack-arm-none-eabi-gcc-15.2.1-1.1\\bin\\arm-none-eabi-objcopy.exe",
+        "-O",
+        "binary",
+        "<ARM>\\build-kzbz5g9s\\build\\bp_probe.elf",
+        "<ARM>\\build-kzbz5g9s\\build\\probe-patched.bin"
+      ],
+      "status": 0
+    }
+  ],
   "pass": true,
   "flashed": false,
   "physical": "unchecked",
@@ -21,8 +124,8 @@
     "arm-none-eabi-gcc.exe (xPack GNU Arm Embedded GCC x86_64) 15.2.1 20251203"
   ],
   "original": {
-    "elf": "b39fb05a8363ce1fb224cf82640643fc6ae17547e15717d7ce03b6db2db94c0d",
-    "size": 46016,
+    "elf": "1c9583a6cd42ce8a212f9fd36c66bcfd551246cbfb13706f174db8d1794fca72",
+    "size": 430472,
     "entry": "0x100001e9",
     "bin": "b22970d8261c2816723617bf2cf4775d2f2147fbe7a2febe685701062d2c93a0",
     "bytes": 18968,
@@ -32,8 +135,8 @@
     "compiled": true
   },
   "patched": {
-    "elf": "1d13770c1fb2c2ecff790e851c344653af6847cc743a50e473ffe1a52e8fa051",
-    "size": 46016,
+    "elf": "2ba893414875773e4d0d0fc3e294a74060cab3e9732721158c4dbf37b43c8add",
+    "size": 430472,
     "entry": "0x100001e9",
     "bin": "db4421d831c1179e8890203f64dcb64e72a8ef34a0e5fed92cbc25a67a9631ba",
     "bytes": 18968,
@@ -64,9 +167,13 @@
     "SCL": 9,
     "valid": true
   },
-  "linkerFlags": [
-    "-no-canonical-prefixes",
-    "-Wl,--strip-debug"
-  ],
-  "distribution": "reference, debug info stripped at link time"
+  "distribution": {
+    "upstreamElf": "982daa9b6da6620e7210e287039ca39b526494121bc4d0838094b849835cda8c",
+    "debugPathsRedacted": 342,
+    "sameSize": true,
+    "unchangedLoadSegments": true,
+    "verifiedBinary": "db4421d831c1179e8890203f64dcb64e72a8ef34a0e5fed92cbc25a67a9631ba",
+    "bytes": 18968,
+    "method": "normalized equal-length path prefixes in .debug_line, .debug_str and .debug_line_str only. objcopy -O binary compared byte by byte"
+  }
 }

@@ -1,14 +1,16 @@
+import {symbolLookup,combined,unitAddress,missingUnitPins} from './symbol.mjs'
 // .enet provides actual electrical data. A drawing name or a coincident reference never proves a net.
 import { check, clean, parseNet } from '../core/sources.mjs'
 import { readEDADocuments } from '../core/board.mjs'
 export function singleDocument(text, type) {
-  const docs = [...readEDADocuments(text).values()]
+  const bundle=readEDADocuments(text)
+  const docs = [...bundle.values()]
   const matching = docs.filter((t) => t.docType === type)
   check(matching.length === 1, '需要唯一的 ' + type + ' 文档')
   const doc = matching[0]
   const meta = [...doc.atoms.values()].filter((a) => a.type === 'META' && a.value)
   check(meta.length === 1, '缺少或重复 META')
-  return { doc, meta: meta[0].value }
+  return { doc, meta: meta[0].value,bundle }
 }
 const field = (list, k, attr) => {
   const rows = list.filter((t) => t.value.key === k)
@@ -16,7 +18,8 @@ const field = (list, k, attr) => {
   const v = rows.length ? rows[0].value.value : attr?.[k]
   return v ? clean(v, k, 128) : null
 }
-export function sheetPoints(doc, page, relative) {
+export function sheetPoints(doc, page, relative,bundle) {
+  const lookup=symbolLookup(bundle)
   const parts = [],
     attrs = new Map()
   for (const row of doc.atoms.values()) {
@@ -37,8 +40,7 @@ export function sheetPoints(doc, page, relative) {
     refs.push({
       ref,
       uid: read('Unique ID'),
-      symbol: read('Symbol'),
-      pack: read('Footprint'),
+      ...lookup(read('Device'),read('Symbol'),read('Footprint'),a.value.partId),
       sheet: doc.uuid,
       page,
       file: relative,
@@ -50,18 +52,24 @@ export function sheetPoints(doc, page, relative) {
 }
 export function matchReferences(g, refs) {
   const byId = new Map(),
+    duplicateRefs = new Map(),
     duplicates = new Set(),
     seen = new Set()
   for (const v of refs) {
     if (!v.uid) continue
-    if (byId.has(v.uid)) duplicates.add(v.uid)
+    if(byId.has(v.uid)){
+      duplicates.add(v.uid)
+      if(!duplicateRefs.has(v.uid))duplicateRefs.set(v.uid,[byId.get(v.uid)])
+      duplicateRefs.get(v.uid).push(v)
+    }
     byId.set(v.uid, v)
   }
   const rows = g.parts.map((part) => {
     const obj = byId.get(part.uid)
+    const multi=duplicateRefs.has(part.uid)?combined(duplicateRefs.get(part.uid),part):null
     let issue = null
     if (!part.uid || !obj) issue = '缺同一唯一 ID'
-    else if (duplicates.has(part.uid) || seen.has(part.uid)) issue = '唯一 ID 重复'
+    else if ((duplicates.has(part.uid)&&!multi) || seen.has(part.uid)) issue = '唯一 ID 重复'
     else if (part.ref !== obj.ref) issue = '位号变化，需重新绑定'
     else if (part.pack && obj.pack && part.pack !== obj.pack) issue = '封装与图页不同'
     seen.add(part.uid)
@@ -71,7 +79,7 @@ export function matchReferences(g, refs) {
       pcbLine: part.line,
       uid: part.uid,
       issue,
-      ...(!issue
+      ...(multi&&!issue?multi:!issue
         ? {
             sheet: obj.sheet,
             page: obj.page,
@@ -90,7 +98,7 @@ export function matchReferences(g, refs) {
   for (const row of rows) pcbs.set(row.uid, 1 + (pcbs.get(row.uid) || 0))
   for (const row of rows)
     if (!row.issue && pcbs.get(row.uid) > 1) {
-      for (const k of ['sheet', 'page', 'file', 'object', 'line', 'symbol', 'pack']) delete row[k]
+      for (const k of ['sheet', 'page', 'file', 'object', 'line', 'symbol', 'pack','units','device']) delete row[k]
       row.issue = '唯一 ID 重复'
     }
   return { rows, extras }
@@ -135,12 +143,9 @@ export function readSchNet(text, index) {
     const pair = JSON.stringify([row.uid, row.pin])
     check(!seen.has(pair), '同一器件引脚重复，需人工消歧')
     seen.add(pair)
-    row.page = hit.page
-    row.sourcePage = hit.sheet
-    row.sourceLine = hit.line
-    row.sourceDocument = hit.file
+    Object.assign(row,unitAddress(hit,net.components[row.uid],row))
   }
-  return rows
+  return rows.concat(missingUnitPins(index.mapping,net.components,index.board))
 }
 export function sourceReport(p) {
   if (!p.index) return null

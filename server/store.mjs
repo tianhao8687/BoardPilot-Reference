@@ -1,3 +1,4 @@
+import {attested}from'./firmware/attestation.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -46,7 +47,12 @@ export class Store {
   read(key) {
     const r = this.one('SELECT json FROM projects WHERE id=?', key)
     check(r, '找不到工程，请重新绑定')
-    return JSON.parse(r.json)
+    const project=JSON.parse(r.json)
+    if(project.fw?.name==='board.h'&&project.observation?.receipt&&project.files?.sch?.hash===project.observation.enet&&
+       project.sch?.length&&!project.sch.some(t=>t.port)){
+      try{return attested(this,project)}catch{/* Missing archived detail must not prevent reading the project. */}
+    }
+    return project
   }
   events(key) {
     return this.all('SELECT * FROM events WHERE project=? ORDER BY seq DESC LIMIT 200', key)
@@ -74,7 +80,12 @@ export class Store {
   }
   get(hash) {
     check(/^[0-9a-f]{64}$/.test(hash), '无效的资料标识')
-    const bytes = readFileSync(join(this.root, 'objects', hash))
+    let bytes
+    try { bytes = readFileSync(join(this.root, 'objects', hash)) }
+    catch (e) {
+      const why=e.code==='ENOENT'?'缺少原件':e.code==='EACCES'||e.code==='EPERM'?'没有读取权限':'不能读取本机资料'
+      throw Error('MISSING_INPUT · '+why+' '+hash.slice(0,10)+'。请从完整备份恢复或重新导入同版资料。')
+    }
     check(sha(bytes) === hash, '文件指纹不符，需重新导入')
     return bytes
   }
@@ -113,7 +124,7 @@ export class Store {
   jobPath(job, where) {
     return join(this.root, where, job.ticket + '.json')
   }
-  publish(key, seq, token, fn, checkpoint = () => {}) {
+  publish(key, seq, token, fn, checkpoint = (_stage) => {}) {
     check(typeof token === 'string' && /^[0-9a-f]{64}$/.test(token), '无效审批')
     const previous = this.one('SELECT * FROM jobs WHERE approval=? AND project=?', token, key)
     if (previous) {

@@ -16,7 +16,7 @@ for (const id of ids) {
   const file = 'tests/' + checks[id] + '.mjs'
   const result = spawnSync(process.execPath, [file], {
     timeout: 90000, windowsHide: true, encoding: 'utf8',
-    env: { ...process.env, BOARDPILOT_PAIR_QUOTES: '0', BOARDPILOT_CATALOG_PORT: '' },
+    env: { ...process.env, BOARDPILOT_EDA: 'off', BOARDPILOT_CODEX: 'off', BOARDPILOT_WB_GATEWAY: '', BOARDPILOT_PAIR_QUOTES: '0', BOARDPILOT_CATALOG_PORT: '' },
   })
   const pass = result.status === 0 && !result.error
   report.checks.push({ id, file, pass, code: result.status, stdout: result.stdout, stderr: result.stderr, error: result.error?.message })

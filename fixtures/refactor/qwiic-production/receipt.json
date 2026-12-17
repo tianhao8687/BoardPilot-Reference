@@ -1,0 +1,27 @@
+{
+  "files": {
+    "bom.csv": {
+      "bytes": 2686,
+      "hash": "9809a955dfad2ff0b33b027a01d4954ad8f23956c9e92c5e1a438d3ef587acf8"
+    },
+    "position.csv": {
+      "bytes": 12688,
+      "hash": "23e40b0f64c7cbcac5825e11898f5335de83783841aa77053626d143330e66bc"
+    },
+    "gerber.zip": {
+      "bytes": 84329,
+      "hash": "cb1fc7dbf6140b13419c4acf0bf790fc69307193952bc2bc97483de662ca91ca"
+    },
+    "read.json": {
+      "bytes": 51241,
+      "hash": "91ad898070b9d6bfe62d451a397b76acb4132b18b03a9f5aa0014643e4b25a08"
+    }
+  },
+  "hash": "0ef25c4936f37d0210106803768d77892a739b9836f672ba39b30aa27763684e",
+  "board": "474c8031582bdd16",
+  "doc": "2877445a801f80eb",
+  "at": "2026-12-17T14:39:08.415Z",
+  "version": "4.1.126.e878aa07",
+  "registered": "dd004bcd2097acd11b100d7c99b42285e7164e70cb97f0fc71de5b713e669275",
+  "rights": "easyboard · Apache-2.0 · 嘉立创专业版离线副本导出 · 仅工程资料与核验结果"
+}

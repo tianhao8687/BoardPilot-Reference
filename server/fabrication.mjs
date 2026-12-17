@@ -2,7 +2,7 @@ import { inflateRawSync, crc32 } from 'node:zlib'
 import { check, clean, csv, int } from '../core/sources.mjs'
 
 // Read a bounded subset of Gerber ZIPs in memory, without extracting any paths.
-function inspectZip(bytes) {
+function inspectZip(bytes, selected) {
   const end = bytes.lastIndexOf(Buffer.from('504b0506', 'hex'))
   check(end >= 0 && end + 22 <= bytes.length, '缺少 ZIP 目录')
   const count = bytes.readUInt16LE(end + 10)
@@ -49,6 +49,10 @@ function inspectZip(bytes) {
     const src = bytes.subarray(start, start + compressed)
     const data = method === 0 ? src : inflateRawSync(src, { maxOutputLength: size })
     check(data.length === size && crc32(data) === crc, '制造附件校验失败')
+    if (selected) {
+      check(/^[a-z0-9_. -]+$/i.test(name) && !selected.has(name.toUpperCase()), '制造图层名冲突或需要人工确认')
+      selected.set(name.toUpperCase(), {name, data})
+    }
     const str = data.toString('latin1')
     layers.push({
       name,
@@ -95,6 +99,12 @@ function inspectZip(bytes) {
     holes,
     missing: ['GTL', 'GBL', 'GKO', 'DRL'].filter((ext) => !layers.some((l) => l.ext === ext)),
   }
+}
+// Only the checked manufacturing layers are eligible to leave this process.
+export function fabricationLayers(bytes) {
+  const selected = new Map()
+  inspectZip(bytes, selected)
+  return Array.from(selected.values())
 }
 export function inspectArchive(bytes) {
   try {

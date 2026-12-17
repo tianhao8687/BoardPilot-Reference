@@ -1,12 +1,16 @@
 {
-  "schema": "boardpilot.reference.v1",
+  "schema": "boardpilot.casebook.v1",
+  "purpose": "设计与验收样例，数据虚构，不含真实嘉立创工程或可运行测试",
   "units": {
     "length": "um",
     "price": "CNY_fen",
     "rotation": "deg"
   },
   "baseline": {
+    "project": "logger-demo",
+    "rev": "B",
     "board": "main",
+    "frame": "front-left",
     "outline_um": [
       56000,
       30000
@@ -29,6 +33,42 @@
         26800
       ]
     ],
+    "J3": {
+      "id": "pcb-top/J3@fixture",
+      "anchor_x_um": 32000,
+      "x_offset_um": 0,
+      "rotation_deg": 0,
+      "side": "top",
+      "locked": false,
+      "routed": false
+    },
+    "opening": {
+      "C2_um": 28000,
+      "C3_um": 29000,
+      "tolerance_um": 20
+    },
+    "silk": {
+      "label": "USB",
+      "dx_from_J3_um": 6000
+    },
+    "C8": {
+      "qty_per_board": 1,
+      "package": "0805",
+      "nominal": "10 uF",
+      "fitted": true,
+      "quotes": {
+        "A": {
+          "stock": 6,
+          "unit_fen": 12
+        },
+        "B": {
+          "stock": 800,
+          "unit_fen": 16,
+          "dc_bias_data": null
+        }
+      },
+      "quote_mode": "fixed_fixture_no_loss_no_mix_no_freight"
+    },
     "nets": {
       "SDA": [
         "U1.GPIO8",
@@ -41,32 +81,101 @@
         "U4.SCL"
       ]
     },
-    "J3": {
-      "anchor_x_um": 32000
+    "fw": {
+      "target": "Rev.C draft",
+      "SDA_PIN": 9,
+      "SCL_PIN": 8
     },
-    "silk": {
-      "label": "USB",
-      "dx_from_J3_um": 6000
-    }
+    "samples": [
+      {
+        "id": "B01",
+        "build": "fw-b.3",
+        "C8": "A"
+      },
+      {
+        "id": "B02",
+        "build": "fw-b.3",
+        "C8": "A"
+      }
+    ]
   },
   "cases": [
     {
-      "id": "K2",
+      "id": "K1",
+      "intent": "保持四个孔和朝向不变，接口中心和 C2 开孔对齐。",
+      "input": {
+        "opening": "C2",
+        "approved": "J3.x"
+      },
       "expect": {
-        "silk_candidate_x_um": 35000
-      }
+        "anchor_x_um": 28000,
+        "delta_x_um": -4000,
+        "tolerance_um": 20,
+        "changed_components": [
+          "J3"
+        ],
+        "source_modified": false,
+        "physical_fit": "unchecked"
+      },
+      "negative": "先把元件锁定，拒绝越权移动。原点偏置 +1000 um 时，目标原点应为 27000 um。"
+    },
+    {
+      "id": "K2",
+      "intent": "保留我刚才定的接口位置，其他工作继续。",
+      "input": {
+        "assistant_base": "K1.preview",
+        "human_anchor_x_um": 29000,
+        "new_opening": "C3",
+        "C3_user_confirmed": true,
+        "fixed_by_human": true,
+        "pending": [
+          "J3.x",
+          "USB.silk",
+          "C8.price"
+        ]
+      },
+      "expect": {
+        "reject_old_write": true,
+        "J3_x_um": 29000,
+        "silk_candidate_x_um": 35000,
+        "preserve": [
+          "C8.price"
+        ],
+        "require_new_silk_approval": true
+      },
+      "negative": "C3 未确认且 C2 为硬约束时，只问一次冲突，不自动改约束。"
     },
     {
       "id": "K3",
+      "intent": "这条数据线为什么和固件定义对不上？保留硬件。",
+      "input": {
+        "signal": "SDA",
+        "keep": "pcb"
+      },
       "expect": {
+        "probe": "TP2",
         "pins_mismatched": [
           "SDA",
           "SCL"
-        ]
-      }
+        ],
+        "fw_proposal": {
+          "SDA_PIN": 8,
+          "SCL_PIN": 9
+        },
+        "pcb_writes": 0,
+        "measured": "unchecked"
+      },
+      "negative": "同名网络出现在另一块板，映射不唯一时停止自动修改。"
     },
     {
       "id": "K4",
+      "intent": "先算 100 套，再改为 500 套，按全批换料比较。",
+      "input": {
+        "lot_sizes": [
+          100,
+          500
+        ]
+      },
       "expect": {
         "shortage_A": [
           94,
@@ -75,14 +184,79 @@
         "delta_fen": [
           400,
           2000
+        ],
+        "enough_B": [
+          true,
+          true
+        ],
+        "electrical_equivalence": "unknown",
+        "refresh": [
+          "procurement"
+        ],
+        "reuse": [
+          "outline_check"
         ]
-      }
+      },
+      "negative": "去掉报价时显示未知。变体不装 C8 时需求为 0。"
+    },
+    {
+      "id": "K5",
+      "intent": "只给 B01 换了 C8，确认哪一台需要复测。",
+      "input": {
+        "valid_logs_before": [
+          "B01",
+          "B02"
+        ],
+        "replace": {
+          "sample": "B01",
+          "part": "C8",
+          "new": "B"
+        },
+        "checks_depend_on": [
+          "C8",
+          "board_id",
+          "build"
+        ]
+      },
+      "expect": {
+        "requires_retest": [
+          "B01"
+        ],
+        "unchanged_samples": [
+          "B02"
+        ],
+        "design_writes": 0,
+        "rev_C_validated": false,
+        "root_cause": "unknown"
+      },
+      "negative": "移除日志的板号后须人工关联。不得默认指向最近打开的样机。"
     },
     {
       "id": "K6",
+      "intent": "从空项目建立一版记录仪方案，目标续航三天。",
+      "input": {
+        "hours": 72,
+        "battery_capacity": null,
+        "average_current": null,
+        "provided_modules": [
+          "controller",
+          "sensor"
+        ]
+      },
       "expect": {
-        "duration_verified": false
-      }
+        "duration_verified": false,
+        "require": [
+          "power_profile",
+          "usable_capacity"
+        ],
+        "outputs": [
+          "requirements",
+          "interfaces",
+          "checks",
+          "editable_design_draft"
+        ]
+      },
+      "negative": "电平、电源域或模块授权不明时，阻止自动复用并列出缺项。"
     }
   ]
 }

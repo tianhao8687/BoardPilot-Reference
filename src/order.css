@@ -1,0 +1,14 @@
+.orderBody{font-size:13px;line-height:1.6;color:#30445d;overflow-wrap:anywhere;container-type:inline-size}
+.orderInputs{margin:9px 0;color:#295693}.orderInputs summary,.orderGroup summary{cursor:pointer}
+.orderInputs .actions{padding:10px 0}
+.orderTop{padding:14px 16px;background:#f2f6fa;border-radius:7px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px}
+.orderBody small{display:block;color:#627186;font-size:12px}
+.orderTop b{font-size:16px;font-variant-numeric:tabular-nums;color:#192d45}
+.orderGroup{border-top:1px solid #e6ebf2;padding:8px 0}
+.orderGroup summary{display:grid;grid-template-columns:12px minmax(0,1.2fr) minmax(0,1fr) minmax(100px,.6fr);gap:10px;align-items:center}
+.orderGroup summary::before{content:'▸';color:#58728e}
+.orderGroup[open] summary::before{content:'▾'}
+.orderGroup summary span:last-child{text-align:right;font-weight:600}
+.orderGroup .orderWarn{color:#954321;font-weight:normal}
+.orderGroup p{margin:9px 0;font-size:12px}
+@container (max-width:560px){.orderGroup summary{grid-template-columns:10px 1fr auto;gap:5px}.orderGroup summary span:nth-child(2){grid-column:2/-1}.orderGroup summary span:last-child{grid-row:1;grid-column:3}}

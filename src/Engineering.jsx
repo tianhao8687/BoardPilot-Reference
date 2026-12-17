@@ -1,3 +1,10 @@
+import{Retest}from'./Retest'
+import {CapacitorReview} from './CapacitorReview'
+import {OrderReview} from './OrderReview'
+import {omitted}from'../core/pricing.mjs'
+import{Endurance}from'./Endurance'
+import {pinText}from'../core/sources.mjs'
+import {ArmBuild}from'./ArmBuild'
 import { LogOpinion } from './Agenda'
 import React, { useState, useEffect } from 'react'
 import { Supply } from './Supply'
@@ -115,6 +122,7 @@ export function Plan() {
                   <Notice tone="warn">保存后将按新原文重建下方要求。尚未保存的逐条改动会被替换。</Notice>
                 )}
               </Sect>
+              <Endurance value={analysis.endurance}/>
               <Sect title="需求与验证映射">
                 {rows.map((r, i) => (
                   <div className="req" key={i}>
@@ -306,8 +314,11 @@ function NetChanges({ diff, select }) {
                 </td>
               ) : (
                 <>
-                  <td>{v.removed.length ? v.removed.join('、') : '—'}</td>
-                  <td>{v.added.length ? v.added.join('、') : '—'}</td>
+                  <td>{v.removed.length ? v.removed.join('、') : '—'}
+                    {v.multiplicity?.map(t=><small key={t.endpoint} className="sourceLine" title={t.sch.join('、')}>{t.endpoint} × {t.sch.length}</small>)}</td>
+                  <td>{v.added.length ? v.added.join('、') : '—'}
+                    {v.multiplicity?.map(t=><small key={t.endpoint} className="sourceLine" title={t.pcb.join('、')}>{t.endpoint} × {t.pcb.length}</small>)}
+                    {v.multiplicity?.length>0&&<small>同号数量不同，请查封装</small>}</td>
                 </>
               )}
             </tr>
@@ -350,7 +361,7 @@ export function Signals() {
   if (active && !tabRows.includes(active)) tabRows[34] = active
   const mismatch = analysis.trace.filter((x) => x.mismatch),
     keep = p.keep === 'pcb'
-  const issue = p.sch.filter((r) => r.state !== 'connected')
+  const issue = p.sch.filter((r) => r.board === p.board && r.state !== 'connected')
   return (
     <>
       <Toolbar title="原理图与固件" detail="核对原理图、PCB 网表与代码定义。">
@@ -370,6 +381,7 @@ export function Signals() {
           <Button onClick={() => go('tools')}>查看工程来源</Button>
         </div>
       )}
+      <ArmBuild/>
       <ModulePanel />
       <div className="flowgrid">
         <div>
@@ -436,6 +448,7 @@ export function Signals() {
                       </td>
                       <td title={r.line}>
                         {p.index?.boardName || r.board} / {r.page}
+                        {r.unit&&<small className="sourceLine">单元 {r.unit} · {r.symbolPin||r.logicalPin} → 焊盘 {r.pin}{r.pinLine?' · 库 L'+r.pinLine:''}</small>}
                         {r.sourceDocument && (
                           <small className="sourceLine">
                             {r.sourceDocument} · L{r.sourceLine}
@@ -454,6 +467,7 @@ export function Signals() {
             )}
           </Sect>
           <Sect title="两侧差异" action={<Evidence kind="sch" />}>
+            {issue.some(t=>t.issue)&&<Notice tone="warn">有 {issue.filter(t=>t.issue).length} 个端点无法映射。下方仅比较可确认的端点，不能据此认定新增或移除。</Notice>}
             {analysis.diff === null ? (
               <Notice>缺可读网表或非空端点，无法判断。</Notice>
             ) : analysis.diff.length ? (
@@ -465,25 +479,7 @@ export function Signals() {
             ) : (
               <p>已导入的有网端点一致。完整电气规则还需独立核验。</p>
             )}
-            <details>
-              <summary>其他引脚 · {issue.length}</summary>
-              <Table heads={['引脚', '情况']}>
-                {issue.slice(0, 100).map((r, i) => (
-                  <tr key={i}>
-                    <td>
-                      {r.ref}.{r.pin}
-                    </td>
-                    <td>
-                      {r.state === 'nc'
-                        ? '明确未连接'
-                        : r.state === 'missing'
-                          ? '缺器件库信息'
-                          : '悬空嫌疑，需核对 NC 标记'}
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            </details>
+            <PinIssues key={p.id+p.files.sch?.hash} rows={issue}/>
             <Evidence kind="pcb" />
           </Sect>
         </div>
@@ -545,7 +541,7 @@ export function Signals() {
                   </>
                 ) : (
                   <p>
-                    复核 {t.name} 的 GPIO{t.pin} → GPIO{t.value}，检查电平、复用、原理图同步和重布。
+                    复核 {t.name} 的 {pinText(t.pin)} → {pinText(t.value)}，检查电平、复用、原理图同步和重布。
                   </p>
                 )}
               </div>
@@ -581,6 +577,17 @@ export function Signals() {
 }
 export function Parts() {
   const { p, run, analysis, go, inspectUsage } = useApp()
+  const deadline=analysis.procurement.recheck
+  const [expired,X]=useState(false)
+  useEffect(()=>{
+    let timer
+    const tick=()=>{
+       const left=deadline==null?null:deadline-Date.now()
+       X(left!=null&&left<=0)
+       if(left>0)timer=setTimeout(tick,Math.min(left+25,60000))
+    }
+    tick();return()=>clearTimeout(timer)
+  },[deadline])
   const [lot, L] = useState(p.lot),
     [ref, R] = useState(p.ref),
     [dnp, D] = useState(p.dnp)
@@ -600,10 +607,11 @@ export function Parts() {
       <Supply minimal />
       {p.parts.length ? (
         <>
+          <OrderReview key={p.id+p.seq} expired={expired}/>
           <Sect title="批量核算" action={<Evidence kind="parts" />}>
             <div className="actions wrap bottom">
               <Field label="位号">
-                <select value={ref} onChange={(e) => R(e.target.value)}>
+                <select value={ref} onChange={(e) => {R(e.target.value);D(omitted(p,e.target.value))}}>
                   {[...new Set(p.parts.map((r) => r.ref))].map((r) => (
                     <option key={r}>{r}</option>
                   ))}
@@ -617,8 +625,8 @@ export function Parts() {
                 onChange={(e) => L(e.target.value)}
               />
               <label className="check">
-                <input type="checkbox" checked={dnp} onChange={(e) => D(e.target.checked)} />
-                此变体不装
+                <input type="checkbox" checked={dnp||!!p.parts.find(r=>r.ref===ref)?.dnp} disabled={!!p.parts.find(r=>r.ref===ref)?.dnp} onChange={(e) => D(e.target.checked)} />
+                此位号不装
               </label>
               <Button tone="primary" icon={RefreshCw} onClick={change}>
                 重新核算
@@ -626,10 +634,11 @@ export function Parts() {
             </div>
             <div className="heading">
               <h3>
-                {p.ref} · {p.lot} 套
+                {p.ref} · {p.lot} 套 · 单独试算
               </h3>
-              <span className="muted">人民币 · 整包向上取整，不混料，不含税运</span>
+              <span className="muted">本位号独立占用库存，合并订单请看上方</span>
             </div>
+            {!analysis.prices.length&&<Notice tone="warn">先核对装配关系和批量，再进行位号试算。</Notice>}
             <Table
               heads={[
                 '料号 / 来源',
@@ -644,7 +653,7 @@ export function Parts() {
                 '操作',
               ]}
             >
-              {analysis.prices.map((r, i) => (
+              {!expired&&analysis.prices.map((r, i) => (
                 <tr key={r.line}>
                   <td>
                     <button className="link" onClick={() => inspectUsage(r.part)}>
@@ -669,10 +678,10 @@ export function Parts() {
                     {r.assemblyGap > 0 && <small>缺 {r.assemblyGap}</small>}
                   </td>
                   <td>
-                    {money(r.fen)}
+                    {r.unitCNY?"¥ "+r.unitCNY:money(r.fen)}
                     <small>{r.tier} 件起</small>
                   </td>
-                  <td>{money(r.cost)}</td>
+                  <td>{money(r.cost)}{r.exactCNY&&r.exactCNY!==(r.cost/100).toFixed(2)&&<small>未取整 {r.exactCNY}</small>}</td>
                   <td>{i ? (r.delta > 0 ? '+' : '') + money(r.delta) : '目录参考'}</td>
                   <td>
                     <Tag tone={r.gap !== 0 || r.expired ? 'warn' : 'ok'}>{r.availability}</Tag>
@@ -706,12 +715,13 @@ export function Parts() {
               按导入快照估算。可贴库存单独比较含损耗的需求。缺货时金额仅供参考。点击料号追查本机项目、评审包和样机。保存候选不会替换设计或实装。
             </Notice>
           </Sect>
+          <CapacitorReview key={p.id+p.seq}/>
           <div className="flowgrid">
             <Sect title="替代依据">
               {analysis.prices.slice(1).map((r) => (
                 <div key={r.line}>
-                  <KeyVal k={r.part}>{r.equivalence}</KeyVal>
-                  <p>{r.bias || '同标称和封装不足以证明电气等价。补充工作条件与手册证据后再复核。'}</p>
+                  <KeyVal k={r.part}>{analysis.electrical.items.find(t=>t.part===r.part)?.doc?analysis.electrical.items.find(t=>t.part===r.part).state:r.equivalence}</KeyVal>
+                  <p>{analysis.electrical.items.find(t=>t.part===r.part)?.doc?'按上方电气证据核对，未改变设计。':r.bias || '同标称和封装不足以证明电气等价。补充工作条件与手册证据后再复核。'}</p>
                 </div>
               ))}
               <Button onClick={() => go('board', { selected: p.ref })}>在 PCB 上定位 {p.ref}</Button>
@@ -748,7 +758,7 @@ export function Bench() {
   const { p, run, analysis, go, open, nav, download } = useApp()
   const [sel, S] = useState(p.samples.find((s) => s.id === nav.sample)?.id || p.samples[0]?.id || ''),
     [sid, I] = useState(''),
-    [ref, R] = useState(p.ref),
+    [ref, R] = useState(p.ref||''),
     [part, A] = useState(''),
     [build, B] = useState(''),
     [note, N] = useState(''),
@@ -924,6 +934,7 @@ export function Bench() {
               </div>
             ))}
           </Sect>
+          <Retest selected={sel}/>
           <Sect title="下一步验证">
             <Notice tone="warn">
               根因未知。只改变一项条件，保留另一台作对照。换料与刷固件同时发生时，分别固定固件比较装配，再固定装配比较固件。
@@ -951,4 +962,26 @@ export function Bench() {
       </div>
     </>
   )
+}
+
+function PinIssues({rows}){
+ const [query,Q]=useState(''),[limit,L]=useState(50)
+ const filtered=rows.filter(v=>[v.ref+'.'+v.pin,v.name,v.page,v.sourceDocument,v.unit,v.issue].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+   .sort((a,b)=>Number(!!b.issue)-Number(!!a.issue))
+ const labels={nc:'明确未连接',missing:'缺器件库信息',suspect:'悬空嫌疑，需核对 NC 标记',unknown:'未知，需查原始资料'}
+ return <details open={rows.some(v=>v.issue)}>
+   <summary>其他引脚 · {rows.length}</summary>
+   {rows.length>0&&<>
+     <input aria-label="筛选其他引脚" placeholder="位号、引脚或图页" value={query} onChange={e=>{Q(e.target.value);L(50)}}/>
+     <Table heads={['引脚','图页 / 单元','情况']}>
+      {filtered.slice(0,limit).map((r,i)=><tr key={i}>
+       <td><span>{r.ref}.{r.pin}</span><small className="sourceLine">{r.name}</small></td>
+       <td>{r.sourceDocument?.split('/').at(-1)||r.page||'未定位'} {r.unit}{r.sourceLine?' · L'+r.sourceLine:''}</td>
+       <td>{r.issue||labels[r.state]||'待核'}</td>
+      </tr>)}
+     </Table>
+     {limit<filtered.length&&<Button onClick={()=>L(limit+50)}>显示更多，剩余 {filtered.length-limit} 条</Button>}
+     {!filtered.length&&<p>没有匹配的引脚</p>}
+   </>}
+ </details>
 }

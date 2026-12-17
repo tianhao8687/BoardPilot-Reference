@@ -6,3 +6,6 @@
 # Preserve exact bytes for bytewise checks, UTF-16 exports and fixed inputs.
 fixtures/** -text
 examples/** -text
+
+# Preserve the signed-off viewer and its bundled license verbatim.
+src/vendor/** -text -diff

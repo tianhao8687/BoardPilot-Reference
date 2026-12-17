@@ -29,7 +29,10 @@ try {
   assert.equal(before, source())
   assert.ok(!raw.includes(a.key) && !raw.includes(a.p().tasks[0].goal) && !raw.includes('approval'))
   assert.equal(bytes.toString(), get().toString())
-  assert.deepEqual(bytes, readFileSync('fixtures/K1-review.bpflow'))
+  const old = inspectFlow(a.p(),readFileSync('fixtures/refactor/legacy-K1-review.bpflow','utf8'))
+  assert.deepEqual(old.steps.filter(t=>t.changed).map(t=>t.role),['procurement'])
+  log.previous = {changes:['procurement'],digest:old.checksum,boardWrites:old.boardWrites}
+  assert.deepEqual(readFileSync('fixtures/K1-review.bpflow'),bytes)
   log.file = sha(bytes)
   log.size = bytes.length
   const damaged = (fn) => {

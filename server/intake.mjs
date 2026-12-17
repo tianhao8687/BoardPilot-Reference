@@ -62,10 +62,10 @@ function readPackage(base64) {
   ])
     for (const file of list)
       try {
-        const { doc, meta } = singleDocument(raw(file.bytes), type)
+        const { doc, meta,bundle } = singleDocument(raw(file.bytes), type)
         if (type === 'SCH_PAGE') {
           const title = file.name.slice(0, -6)
-          const refs = sheetPoints(doc, title, file.path.slice(pack.root.length))
+          const refs = sheetPoints(doc, title, file.path.slice(pack.root.length),bundle)
           check(refs.length <= 5000, '图页元件过多')
           out.push({ file, uuid: doc.uuid, meta, title, refs })
         } else out.push({ file, uuid: doc.uuid, meta })
@@ -194,7 +194,7 @@ export function inspectArchiveProject(db, key, seq, d) {
   session.set(ticket, { key, seq, hash: preview.hash, until: Date.now() + 15 * 60 * 1000 })
   return { ...preview, ticket }
 }
-export function commitArchiveProject(db, key, seq, d) {
+export function commitArchiveProject(db, key, seq, d, attachLocal=null) {
   check(
     d.confirm === true &&
       Object.keys(d).every((k) =>
@@ -290,6 +290,7 @@ export function commitArchiveProject(db, key, seq, d) {
     p.g.readOnly && p.g.doc === v.doc && p.board === v.board && finger(p.pcb) === finger(choice.net),
     '保存前复核未通过',
   )
+  if(attachLocal)attachLocal(p)
   db.transaction(() => {
     check(db.read(key).seq === seq, '来源工程已变化，请重新预览')
     db.save(

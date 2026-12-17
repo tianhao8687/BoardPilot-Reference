@@ -1,3 +1,9 @@
+import{saveCondition,electrical}from'./mlcc.mjs'
+import{orderReport}from'./order.mjs'
+import{fromDraft}from'./design.mjs'
+import{endurance}from'../core/endurance.mjs'
+import {newQwiic}from'./qwiic.mjs'
+import {preserveParent}from'./agents/question.mjs'
 import { fixture } from './project.mjs'
 import { commitArchiveProject } from './intake.mjs'
 import { sourceReport } from './source-map.mjs'
@@ -11,6 +17,7 @@ import { probeView, bindProbe, packFirmware } from './probe.mjs'
 import {
   measurementState,
   measureReport,
+  capturePackage,
   addMeasurement,
   retireMeasurement,
   exampleMeasurement,
@@ -44,7 +51,7 @@ import {
 } from './changes.mjs'
 import { review, freeze, verifyZip, stale, exportDraft, compareFiles, rulesDelta } from './release.mjs'
 import {
-  quote,
+  quoteForSets,
   patchText,
   trace,
   netDiff,
@@ -69,13 +76,17 @@ import { viewHarness, harnessAction, harnessFile } from './harness.mjs'
 const intro = '按 C2 开孔定位接口，丝印跟随，核算整批缺料'
 const summary = (p, scope) => p.tasks.filter((t) => t.role === scope).at(0)
 const setLot = (p, data) => {
+  const old=new Set(p.omitted||[])
+  if(p.dnp&&p.ref)old.add(p.ref)
   p.ref = clean(data.ref || p.ref)
   check(
     p.parts.some((r) => r.ref === p.ref),
     '报价中不存在该位号',
   )
   p.lot = int(data.lot, '批量', 1, 1e6)
-  p.dnp = !!data.dnp
+  p.dnp = data.dnp===undefined?old.has(p.ref):!!data.dnp
+  if(p.dnp)old.add(p.ref);else old.delete(p.ref)
+  p.omitted=[...old].sort()
   p.candidate = data.candidate || null
   check(
     !p.candidate || p.parts.some((r) => r.ref === p.ref && p.candidate === r.part),
@@ -185,9 +196,12 @@ export class Controller {
         proposedFit: p.pending?.action.kind === 'layout' ? reportFit(p, p.pending.action.to) : null,
         budgetNeedsReview: needsBudgetReview(p),
         energy: checkPlan(p.plan),
+        endurance: endurance(p,p.plan.budget,needsBudgetReview(p)),
         trace: trace(p),
         diff: netDiff(p.sch, p.pcb, p.board),
-        prices: quote(p.parts, p.ref, p.lot, p.dnp),
+        prices: quoteForSets(p),
+        procurement: orderReport(p),
+        electrical:electrical(p),
         review: review(p),
         obsolete: p.releases.map((r) => stale(p, r)),
         ruleChanges: rulesDelta(p.priorRules, p.rules),
@@ -226,6 +240,8 @@ export class Controller {
       return key
     }
     if (cmd === 'commitArchive') return commitArchiveProject(db, key, seq, d)
+    if(cmd==='create'&&d.kit==='DRAFT')return fromDraft(db,key,seq,d)
+    if(cmd==='create'&&d.kit==='QWIIC')return newQwiic(db,key,seq,d)
     if (cmd === 'create') return this.create(d).id
     if (cmd === 'mountDemo') return createMount(db, key, seq, d)
     if (cmd === 'module') return useInterface(db, key, seq, d)
@@ -255,6 +271,7 @@ export class Controller {
         id: id(),
         seq: 0,
         parent: key,
+        parentSnapshot: preserveParent(db,src),
         created: now(),
         name: clean(d.name || p.name),
         rev: clean(d.rev, '版本'),
@@ -281,6 +298,10 @@ export class Controller {
         for (const o of p.plan.budget.options) for (const m of o.loads) m.authorized = false
       }
       p.family = src.family || src.id
+      // Retain only a read-only drawing reference for same-board branches, never an approval, release or writable engineering source.
+      const origin=src.index||src.viewerBase
+      p.viewerBase=origin&&src.variant===p.variant&&src.board===origin.board&&src.g?.doc===origin.doc&&src.files.geometry?.hash===origin.geometry&&
+        (src.files.source?.hash===origin.source||src.viewerBase===origin)?{...structuredClone(origin),inherited:true,verifiedElectrical:false}:null
       delete p.index
       p.sourceSeq = src.seq
       p.parentInputs = structuredClone(src.files)
@@ -352,6 +373,7 @@ export class Controller {
             ['key', 'silk'].includes(d.kind) ? d.kind : 'layout',
             clean(d.source || '手动候选'),
           )
+          if (d.follow===true && r.action.kind==='layout') r.needsSilk=true
           return '预览 ' + r.action.ref + ' → ' + r.action.to + ' mm'
         }
         case 'recall':
@@ -532,6 +554,13 @@ export class Controller {
           invalidate(p, 'modules', '加入复用模块，需复测')
           return '已将模块加入 ' + side.name + '，单价与实测仍待补。来源 ' + d.hash.slice(0, 12)
         }
+        case 'assembly': {
+          check(d.confirm===true,'请确认本版装配关系')
+          p.assembly=d.unknown?null:{boards:int(d.boards,'每套板数',1,10000),panel:d.panel?int(d.panel,'每拼板数',1,10000):null,source:'工程师确认 · '+p.variant}
+          invalidate(p,'lot','装配关系已变更')
+          return p.assembly?'更新每套装配 '+p.assembly.boards+' 块板':'装配关系改为待确认'
+        }
+        case 'capacitor': return saveCondition(p,d)
         case 'quote':
           return setLot(p, d)
         case 'firmware': {
@@ -748,6 +777,7 @@ export class Controller {
     if (type === 'probeBuild' && p.probe?.hash && p.probe.hash === hash && probeView(p).state === 'bound')
       return ['bound-probe.zip', this.db.get(hash)]
     if (type === 'scopeExample') return exampleMeasurement(hash)
+    if (type === 'retestPack') return capturePackage(this.db,p)
     if (type === 'measureReport')
       return ['measurements.json', Buffer.from(JSON.stringify(measureReport(p), null, 2))]
     if (type === 'detour' && ['before', 'after', 'report'].includes(hash)) {
@@ -815,6 +845,8 @@ export class Controller {
       const m = check(p.plan.budget.options[option].loads[index], '模块已变化')
       return ['module.json', Buffer.from(JSON.stringify(shareModule(m), null, 2))]
     }
+    if(type==='capacitor')return ['electrical.json',Buffer.from(JSON.stringify(electrical(p),null,2))]
+    if(type==='procurement')return ['procurement.json',Buffer.from(JSON.stringify(orderReport(p),null,2))]
     if (type === 'draft') return ['design.json', Buffer.from(JSON.stringify(exportDraft(p), null, 2))]
     if (type === 'patch')
       return [p.keep === 'pcb' ? 'firmware.patch' : 'reroute.txt', Buffer.from(patchText(p))]

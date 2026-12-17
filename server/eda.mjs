@@ -1,3 +1,4 @@
+import{executableInfo}from'./eda-client.mjs'
 // This adapter only runs on fresh generated training copies. All source strings are fixed.
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -7,15 +8,24 @@ import {setTimeout as pause} from 'node:timers/promises'
 import {createHash} from 'node:crypto'
 export const sha=data=>createHash('sha256').update(data).digest('hex')
 export function cliPath(){
- const paths=[process.env.BOARDPILOT_EDA,resolve('lab/eda/app/lceda-pro.exe'),...['LOCALAPPDATA','ProgramFiles'].map(k=>join(process.env[k]||'','LCEDA-Pro','lceda-pro.exe'))]
+ if(process.env.BOARDPILOT_EDA==='off')return undefined
+ if(process.env.BOARDPILOT_EDA){
+    const exe=resolve(process.env.BOARDPILOT_EDA)
+    return existsSync(exe)?exe:undefined
+ }
+ if(process.platform!=='win32')return undefined
+ const paths=[resolve('lab/eda/app/lceda-pro.exe'),...['LOCALAPPDATA','ProgramFiles'].filter(k=>process.env[k]).flatMap(k=>[
+   join(process.env[k],'LCEDA-Pro','lceda-pro.exe'),join(process.env[k],'Programs','LCEDA-Pro','lceda-pro.exe')])]
  return paths.find(x=>x&&existsSync(x))
 }
 export function limitedEnv(){
- return Object.fromEntries(Object.entries(process.env).filter(([n])=>/^(systemroot|windir|path|pathext|temp|tmp|userprofile|appdata|localappdata|programdata|programfiles|homedrive|homepath|comspec|os|lang|processor_architecture|number_of_processors|username)$/i.test(n)))
+ return Object.fromEntries(Object.entries(process.env).filter(([n])=>/^(systemroot|windir|path|pathext|temp|tmp|userprofile|appdata|localappdata|programdata|programfiles|homedrive|homepath|comspec|os|lang|home|xdg_runtime_dir|processor_architecture|number_of_processors|username)$/i.test(n)))
 }
 export const need=(v,s)=>{if(!v)throw new Error(s);return v}
 export async function cli(args){
  const exe=need(cliPath(),'未找到客户端。请设置 BOARDPILOT_EDA 为专业版可执行文件绝对路径。')
+ const program=await executableInfo(exe,limitedEnv())
+ need(program.ok||program.diagnostic&&args.length===1&&args[0]==='doctor',program.message)
  let raw
  try {raw=(await promisify(execFile)(exe,args,{windowsHide:true,env:limitedEnv(),encoding:'utf8',timeout:50000,maxBuffer:24*1024*1024})).stdout}
  catch(e){if(!e.stdout||e.killed)throw Error('CLI 启动或响应失败，结果未知，请先对账。'); raw=e.stdout}
@@ -68,7 +78,7 @@ async function inspectPcb(){
  const selected=await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId()
  return {p,parts,silk,holes,nets,rats,rules,xy,selection:{ids,selected}}
 }
-async function readManufacturing(){
+export async function readManufacturing(){
  const {uuid,tab}=__CLI__.args
  const p=await eda.dmt_Pcb.getCurrentPcbInfo()
  if(!p||p.uuid!==tab||p.parentProjectUuid!==uuid||(await eda.dmt_SelectControl.getCurrentDocumentInfo())?.uuid!==tab)throw Error('制造资料目标不匹配')

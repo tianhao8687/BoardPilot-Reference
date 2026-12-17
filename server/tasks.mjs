@@ -1,3 +1,4 @@
+import{assemblyOf,omitted}from'../core/pricing.mjs'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { planner } from './model.mjs'
 import { runPlanner } from './planner-client.mjs'
@@ -5,7 +6,7 @@ export { checkModel } from './intent.mjs'
 import { id, finger, now } from './store.mjs'
 import { roles, benchSummary, scope, checkPlan } from './project.mjs'
 
-import { int, number, check, clean, trace, quote, patchText } from '../core/sources.mjs'
+import { int, number, check, clean, trace, quoteForSets, patchText } from '../core/sources.mjs'
 import { inspectMove, round } from '../core/board.mjs'
 
 export const taskDependencies = {
@@ -53,7 +54,8 @@ export function executionInput(p, j) {
         parts: p.parts,
         ref: params.ref || p.ref,
         lot: params.lot ?? p.lot,
-        dnp: params.ref && params.ref !== p.ref ? false : p.dnp,
+        assembly:assemblyOf(p),
+        dnp: omitted(p,params.ref||p.ref),
       }
     case 'signal':
       return { ...common, sch: p.sch, pcb: p.pcb, board: p.board, fw: p.fw, keep: p.keep }
@@ -73,8 +75,8 @@ export function executionInput(p, j) {
 export function compute(p) {
   const verify = p.worker === '独立复核'
   if (p.role === 'procurement') {
-    const prices = quote(p.parts, p.ref, p.lot, p.dnp)
-    check(prices.length, '请导入报价表')
+    const prices = quoteForSets(p)
+    check(prices.length, '请导入报价表并确认每套板数及批量')
     if (verify)
       for (const r of prices)
         if (r.gap != null) check(r.gap === (r.order > r.stock ? r.order - r.stock : 0), '库存复核不符')

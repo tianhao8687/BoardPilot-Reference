@@ -16,11 +16,11 @@ export async function sandbox(root = temp(), catalog = null) {
       body: JSON.stringify({ cmd, id, seq, body }),
     })
     const value = await r.json()
-    return { status: r.status, ...value }
+    return { status: r.status, ...value, httpStatus: r.status }
   }
   const act = async (...args) => {
     const r = await request(...args)
-    assert.equal(r.status, 200, r.error || args[0])
+    assert.equal(r.httpStatus, 200, r.error || args[0])
     return r
   }
   return {

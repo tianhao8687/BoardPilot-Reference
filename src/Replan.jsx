@@ -148,7 +148,10 @@ function ScopeRows({ v }) {
     </>
   )
 }
-export function Replan() {
+function Frame({inline,children,...props}){
+  return inline?<section className="dReplan">{children}</section>:<Modal {...props}>{children}</Modal>
+}
+export function Replan({inline=false}) {
   const { replan: v, replanHistory, p, planners, busy, run, go } = useApp()
   const installed = planners.filter((m) => m.installed)
   const [model, M] = useState(installed[0]?.id || ''),
@@ -179,7 +182,7 @@ export function Replan() {
   }
   const form = editing || !v.draft || v.stale
   return (
-    <Modal title="接管后重新分工" wide>
+    <Frame inline={inline} title="接管后重新分工" wide>
       <div className="scopePanel">
         <div className="scopeBasis">
           <div>
@@ -304,6 +307,6 @@ export function Replan() {
           </>
         )}
       </div>
-    </Modal>
+    </Frame>
   )
 }

@@ -1,0 +1,47 @@
+{
+  "flow": {
+    "schema": "boardpilot.flow.1",
+    "title": "四项工程复核",
+    "scope": {
+      "board": "main",
+      "rev": "B",
+      "variant": "标准装配"
+    },
+    "mode": "read-only",
+    "steps": [
+      {
+        "role": "signal",
+        "ref": null,
+        "unit": null,
+        "value": null,
+        "source": "696a38e03469c004a3b150056dbeb4f6c61e124943d3bc8696ded489adad6ac9",
+        "result": "a8ee6384f322da6f208b6284aefacccc62cee0369c9476b85e988a0ffbc323aa"
+      },
+      {
+        "role": "procurement",
+        "ref": "C8",
+        "unit": "sets",
+        "value": 100,
+        "source": "3845f399674f463d19b70b5e61e7df314f58ea7efdceeea2278f110efa73593f",
+        "result": "2d7607e3da8c31eea201557ceccec50999f8e33025c9344583c4254adb79674b"
+      },
+      {
+        "role": "silk",
+        "ref": "J3",
+        "unit": "mm",
+        "value": 28,
+        "source": "63b23638ac41da33a57d95e9074402e5decb0ab399d0a060a3e07779f2e797ff",
+        "result": "8634918c92cc0f7be2c6951a231bcdb80db6d03e8b52ae309f57f7f98ca7824c"
+      },
+      {
+        "role": "layout",
+        "ref": "J3",
+        "unit": "mm",
+        "value": 28,
+        "source": "c819d994c06eb466f1082a8d77364fe9936d69d56d35e63519f0243703226283",
+        "result": "0128c393b82239c76770aec80d30928577eefc47e316ea77cd1aa49eab9b9066"
+      }
+    ]
+  },
+  "checksum": "01f8a62db7dc901aa1a789aae7ee9f0809e8b528d456801a2a6e8e68fe4e83f1"
+}

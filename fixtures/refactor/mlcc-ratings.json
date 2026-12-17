@@ -1,0 +1,35 @@
+{
+  "schema": "boardpilot.mlcc.1",
+  "records": [
+    {
+      "part": "CL21A106KAYNNNE",
+      "pack": "0805",
+      "uf": 10,
+      "rated": 25,
+      "minimum": -55,
+      "maximum": 85,
+      "dielectric": "X5R",
+      "tolerance": 10,
+      "url": "https://product.samsungsem.com/mlcc/CL21A106KAYNNN.do",
+      "revision": "2026-12-17",
+      "locator": "原页 L318、353、389–401。另见厂商 LTspice 目录第 73 页",
+      "sourceHash": "323133b8a835cfd9e50c6545b87275ab847ea43857e9a3992344691638cb075e",
+      "delta": []
+    },
+    {
+      "part": "CL21A106KQFNNNE",
+      "pack": "0805",
+      "uf": 10,
+      "rated": 6.3,
+      "minimum": -55,
+      "maximum": 85,
+      "dielectric": "X5R",
+      "tolerance": 10,
+      "url": "https://product.samsungsem.com/mlcc/CL21A106KQFNNN.do",
+      "revision": "2026-12-17",
+      "locator": "原页 L320、355、391–403。另见厂商 LTspice 目录第 74 页",
+      "sourceHash": "24e3fa7d910677574485873861f64d1ca8a23e6d6bfb14cf3b8c4bae6aaa2e19",
+      "delta": []
+    }
+  ]
+}

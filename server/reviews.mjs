@@ -1,6 +1,6 @@
 import { identity, contacts, setupIdentity, trust, getPeer, seal, unseal } from './courier.mjs'
 import { wireScope, patchWire, normalizePatch } from './harness.mjs'
-import { check, clean, number, int, quote } from '../core/sources.mjs'
+import { check, clean, number, int, quoteForSets } from '../core/sources.mjs'
 import { id, now, finger } from './store.mjs'
 import { preview } from './changes.mjs'
 import { invalidate } from './tasks.mjs'
@@ -37,7 +37,7 @@ function scope(db, p, kind, target) {
     }
   }
   if (kind === 'procurement') {
-    const rows = quote(p.parts, p.ref, p.lot, p.dnp)
+    const rows = quoteForSets(p)
     check(rows.length, '当前没有采购候选')
     return {
       ...board,

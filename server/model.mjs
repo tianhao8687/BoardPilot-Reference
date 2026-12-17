@@ -21,6 +21,7 @@ export function planner(key = 'qwen') {
   return { ...registry[key] }
 }
 export function hasModel(key = 'qwen') {
+  if (process.env.BOARDPILOT_MODELS === 'off') return false
   return existsSync(resolve('lab', planner(key).filename)) && existsSync(lib)
 }
 export const availablePlanners = () =>

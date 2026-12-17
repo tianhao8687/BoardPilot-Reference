@@ -1,0 +1,224 @@
+{
+  "schema": "boardpilot.route-ruler.1",
+  "engine": "Shapely 2.1.2",
+  "pcb": "6ea8101d48ec1645fcc031c02d7029941faa87ea4b4ce73cd04884c3823f8854",
+  "toleranceUM": 1,
+  "expectedLines": 299,
+  "expectedVias": 101,
+  "selected": 6,
+  "unrelatedLines": 293,
+  "groups": [
+    {
+      "net": "SCL1",
+      "layer": 1,
+      "solid": "rib-top",
+      "ids": [
+        "49b597d943123b3c",
+        "04567c728c9c8ae3",
+        "f55678bbe6c4ca77"
+      ],
+      "shiftUM": 305,
+      "region": [
+        21.6,
+        22.32,
+        28.16,
+        23.72
+      ],
+      "cornersMil": [
+        [
+          1070.634626,
+          921.447374
+        ],
+        [
+          891.894874,
+          921.447374
+        ]
+      ],
+      "keepout": [
+        24,
+        23.06,
+        25.4,
+        23.14
+      ],
+      "before": {
+        "distanceMM": 0.0,
+        "lengthMM": 6.776332,
+        "copperGapMM": 0.2484247,
+        "neighbour": "SDA1",
+        "neighbourID": "f37da04050f1eee4",
+        "pointsMil": [
+          [
+            1106.2645,
+            885.8175
+          ],
+          [
+            1082.6425,
+            909.4395
+          ],
+          [
+            879.887,
+            909.4395
+          ],
+          [
+            858.2335,
+            887.786
+          ]
+        ]
+      },
+      "after": {
+        "distanceMM": 0.1631633,
+        "lengthMM": 7.0290023,
+        "copperGapMM": 0.5534247,
+        "neighbour": "SDA1",
+        "neighbourID": "f37da04050f1eee4",
+        "pointsMil": [
+          [
+            1106.2645,
+            885.8175
+          ],
+          [
+            1070.634626,
+            921.447374
+          ],
+          [
+            891.894874,
+            921.447374
+          ],
+          [
+            858.2335,
+            887.786
+          ]
+        ]
+      }
+    },
+    {
+      "net": "NRST",
+      "layer": 2,
+      "solid": "rib-bottom",
+      "ids": [
+        "2cb206ee8ab2786b",
+        "bcb4c7c4c3129fa2",
+        "efce84ff63e01c34"
+      ],
+      "shiftUM": -279,
+      "region": [
+        16.9,
+        5.45,
+        18.62,
+        8.1
+      ],
+      "cornersMil": [
+        [
+          677.958248,
+          227.196748
+        ],
+        [
+          677.958248,
+          264.598248
+        ]
+      ],
+      "keepout": [
+        17.465,
+        6.08,
+        17.535,
+        6.28
+      ],
+      "before": {
+        "distanceMM": 0.0,
+        "lengthMM": 2.7884721,
+        "copperGapMM": 0.2179855,
+        "neighbour": "GND",
+        "neighbourID": "fadda6723fe688cc",
+        "pointsMil": [
+          [
+            673.1945,
+            222.433
+          ],
+          [
+            688.9425,
+            238.181
+          ],
+          [
+            688.9425,
+            275.5825
+          ],
+          [
+            724.3755,
+            311.0155
+          ]
+        ]
+      },
+      "after": {
+        "distanceMM": 0.1432605,
+        "lengthMM": 2.7884721,
+        "copperGapMM": 0.2179855,
+        "neighbour": "GND",
+        "neighbourID": "fadda6723fe688cc",
+        "pointsMil": [
+          [
+            673.1945,
+            222.433
+          ],
+          [
+            677.958248,
+            227.196748
+          ],
+          [
+            677.958248,
+            264.598248
+          ],
+          [
+            724.3755,
+            311.0155
+          ]
+        ]
+      }
+    }
+  ],
+  "rejectedSCL2": {
+    "distanceMM": 14.0469902,
+    "lengthMM": 12.5227672,
+    "copperGapMM": -0.026289,
+    "neighbour": "GND",
+    "neighbourID": "c886174af031c23c",
+    "pointsMil": [
+      [
+        1186.973,
+        503.9285
+      ],
+      [
+        1182.225,
+        508.6765
+      ],
+      [
+        1182.225,
+        951.589
+      ],
+      [
+        1151.54,
+        982.274
+      ]
+    ]
+  },
+  "mechanical": {
+    "boardGapMM": 0.3,
+    "gaugeGapMM": 0.8,
+    "physicalFit": "unchecked"
+  },
+  "negatives": [
+    "locked object",
+    "locked layer",
+    "protected via",
+    "unverified thickness",
+    "foreign board",
+    "unsafe enclosure",
+    "via in swept region",
+    "inadequate copper",
+    "mixed net",
+    "old file",
+    "partial undo",
+    "nonselected coordinate",
+    "new DRC/rats"
+  ],
+  "enclosure": "3642288500ed2f086295e2c61624cf399e5d8d97b6866261fe909ae7a7b5cfce"
+}

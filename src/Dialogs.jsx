@@ -58,6 +58,7 @@ function DialogProject() {
   const { p, dialog, run, team } = useApp(),
     fork = dialog.fork
   const [replaceReviews, replace] = useState(true)
+  const [resumeDraft,setResume]=useState(''),[draftMessage,setDraftMessage]=useState('')
   const [kit, K] = useState(''),
     [name, N] = useState(fork ? p.name : ''),
     [rev, R] = useState(fork && p.rev === 'B' ? 'C' : 'A'),
@@ -66,9 +67,10 @@ function DialogProject() {
     [text, T] = useState('')
   function preset(v) {
     K(v)
-    N(v === 'K1' ? '便携记录仪' : v === 'H1' ? '温湿度采集器' : '')
+    setResume('');setDraftMessage('')
+    N(v==='DRAFT'?'方案续接':v==='QWIIC'?'温湿度节点 · Qwiic':v === 'K1' ? '便携记录仪' : v === 'H1' ? '温湿度采集器' : '')
     R(v === 'K1' ? 'B' : v === 'H1' ? 'R7' : 'A')
-    B(v === 'H1' ? 'daughter' : 'main')
+    B(v==='QWIIC'?'Board1_4':v === 'H1' ? 'daughter' : 'main')
   }
   return (
     <Modal title={fork ? '从当前版本分支' : '新建项目'}>
@@ -84,11 +86,27 @@ function DialogProject() {
         <Field label="从哪里开始">
           <select value={kit} onChange={(e) => preset(e.target.value)}>
             <option value="">空白方案</option>
+            <option value="DRAFT">继续编辑 · 导入 design.json</option>
+            <option value="QWIIC">真实工程 · Qwiic 温湿度节点与固件</option>
             <option value="K1">记录仪 · K1–K5 练习板</option>
             <option value="H1">温湿度采集器 · H1 换板验证</option>
           </select>
         </Field>
       )}
+      {kit==='DRAFT'&&<>
+        <Field label="选择已导出的方案"><input aria-label="选择方案 JSON" type="file" accept=".json" onChange={async e=>{
+          const f=e.target.files[0];setResume('');setDraftMessage('')
+          if(!f)return
+          try{
+            if(f.size>1800000)throw Error('文件超过 1.8 MB')
+            const text=await f.text(),a=JSON.parse(text)
+            if(a?.format!=='boardpilot.design.1'||!Array.isArray(a.requirements))throw Error('不是可编辑的方案草案')
+            setResume(text);setDraftMessage(a.requirements.length+' 项要求，'+(a.budget?'含 A / B 预算':'无预算')+'。另建工程后请核对条件和来源。')
+          }catch(error){setDraftMessage(error.message)}
+        }}/></Field>
+        <Notice>{draftMessage||'恢复需求、接口与预算输入。原始附件、审批和检测结论不会迁入。'}</Notice>
+      </>}
+      {kit==='QWIIC'&&<Notice>从 easyboard 公开工程新建独立副本。附 3 页图纸、专业版历史网表、故意反接的诊断配置。请在「变更」选择 I²C1 复核。不会派发外部任务。</Notice>}
       <Field
         label="项目名称"
         value={name}
@@ -124,12 +142,13 @@ function DialogProject() {
       <Button
         tone="primary full"
         icon={FolderPlus}
-        disabled={!name.trim()}
+        disabled={!name.trim()||(kit==='DRAFT'&&!resumeDraft)}
         onClick={() =>
           run(
             fork ? 'fork' : 'create',
             {
               kit,
+              ...(kit==='DRAFT'?{draft:resumeDraft,confirm:true}:{}),
               name,
               rev,
               variant,
@@ -200,7 +219,9 @@ function DialogImport() {
     manufacture: '嘉立创 Gerber ZIP。核对毫米制矩形板框及非金属化孔，其他图形保留为未核验。',
     pcb: '嘉立创 .enet（JLCEDA JSON）或 CSV · net,ref,pin,board,page',
     sch: '嘉立创 .enet 或 CSV · net,ref,pin,board,page,scope,state',
-    parts: 'CSV · ref,part,package,nominal,qty,stock,unit_fen,valid_until,dc_bias。可留空价格。',
+    datasheet:'先在物料页确认位号。支持三星 MLCC 英文产品页面源文件，或按 fixtures/refactor/mlcc-ratings.json 给出原文、页码和工况摘录。只读数据，不执行网页。',
+    orderCheck:'人工对照单 CSV。按 fixtures/refactor/precision-comparison.csv 的列，填入脱敏订单、数量、库存、金额和原报价 SHA-256。不接受其他版本。',
+    parts: 'CSV，每行一个位号。ref,part,qty,stock,unit_cny,valid_until,source。元价最多六位小数，阶梯 price_breaks 用数量:分价。pool 为供货池，assembly_stock 为供贴量，assembly_pool 为供贴池。缺报价留空。',
     fw: 'C 头文件。请指定构建目标。遇条件编译或复杂宏请先提供展开结果。',
     log: 'CSV · sample,build,part,point,channel,result,condition,unit,time。无板号的记录需手工匹配。',
     input: '纯文本。按行和句子形成可编辑的要求与检查。',

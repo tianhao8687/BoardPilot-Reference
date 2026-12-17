@@ -1,3 +1,4 @@
+import{balance}from'./endurance.mjs'
 // One rail per alternative. All loads, supply limits and usable capacity refer to this same rail.
 import { check, clean, csv } from './sources.mjs'
 export const moduleTypes = ['控制器', '传感器', '存储', '显示', '通信', '其他']
@@ -144,11 +145,12 @@ function calculate(o) {
       fen: m.price == null ? null : Math.round(m.price * 100) * m.qty,
     }
   })
-  const current = knownSum(rows, 'average'),
+  const exact = balance(o,o.hours)
+  const current = exact.current,
     peak = knownSum(rows, 'peak'),
     fen = knownSum(rows, 'fen')
-  const runtime = current > 0 && o.capacity != null ? round(o.capacity / current) : null
-  if (current === 0) missing.push('平均电流为零，无法估算续航')
+  const runtime = exact.runtime==null?null:round(exact.runtime)
+  if (exact.current === 0) missing.push('平均电流为零，无法估算续航')
   need(
     peak != null && o.limit != null && peak > o.limit,
     violations,
@@ -160,7 +162,7 @@ function calculate(o) {
     '单板超预算 ' + ((fen - Math.round(o.ceiling * 100)) / 100).toFixed(2) + ' 元',
   )
   need(
-    runtime != null && o.hours != null && o.capacity < current * o.hours,
+    exact.meets===false,
     violations,
     '估算续航不足 ' + o.hours + ' 小时',
   )

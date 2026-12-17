@@ -1,3 +1,5 @@
+import {attention,rowKey} from './agents/attention.mjs'
+import{measureReport}from'./measurements.mjs'
 // Derived, read-only engineering queue. A follow-up never grants approval or modifies a project.
 import { check, clean, netDiff } from '../core/sources.mjs'
 import { reportFit } from '../core/fit.mjs'
@@ -25,6 +27,21 @@ const identity = (p) => ({
 const route = (page, extra = {}) => ({ page, ...extra })
 
 function unresolvedSamples(p, add) {
+  if(p.measurements?.length)for(const s of measureReport(p).retests){
+    if(!s.pending.length)continue
+    const {before}=s.pending[0]
+    const demo=s.pending.every(t=>t.before.exercise)
+    add('sample',['recording',s.sample,s.epoch,s.part,s.build,s.pending.map(t=>[t.before.id,t.before.hash])],{
+      tier:demo?2:1,rank:2,label:demo?'练习待补测':'波形待复测',
+      title:clip(s.sample,42)+' · '+clip(before.point,22)+' 的测量条件已变化',
+      detail:s.pending.length+' 组原件未找到相同条件的本轮复测',
+      source:clip(before.device)+' / '+clip(before.channel)+' · '+before.hash.slice(0,10),
+      facts:[['板号',clip(s.sample)],['当前实装',clip(s.part)+' · '+clip(s.build)],['旧条件',clip(before.condition||'未记录')],['变更',s.changed.join('、')||'工程更新']],
+      impact:s.pending.slice(0,5).map(t=>clip(t.before.signal+' / '+t.before.point+' · '+t.reason)),
+      next:s.guidance,keep:demo?'练习仅用于核对流程，不作为实物验收。':'复测记录需人工判读，已采集不代表验证通过。',
+      action:'核对 '+clip(s.sample,24)+' 的复测范围',target:route('bench',{sample:s.sample})
+    })
+  }
   if (!p.logs.length) return
   for (const { sample: s, alerts, outstanding } of benchStatuses(p)) {
     const sid = s.id
@@ -329,8 +346,33 @@ export function agenda(db, projects, team) {
   const day = localDay()
   const rows = []
   const byProject = new Map()
+  const pending=attention(db,projects)
   for (const q of projects) {
     const project = { ...q, records: cached(db, q).map((item) => ({ ...item, tickets: [] })) }
+    for(const {basis,revision,...record} of pending.get(q.id)||[]){
+      project.records.push({...identity(q),...record,id:rowKey(q.id,record.kind,basis),tickets:[],decisionState:revision})
+    }
+    // File reviews use their own append-only chain. Do not cache them by
+    // project sequence, because reviewing a ZIP does not edit the project.
+    for (const batch of db.option('pilot-reviews:' + q.id, [])) {
+      if (batch.status !== 'pending' || batch.project !== q.id) continue
+      const a = batch.plan
+      const stale = a.seq !== q.seq
+      project.records.push({
+        ...identity(q),
+        id: stamp(q.id, 'pilot', [batch.id, batch.head]),
+        kind: 'pilot', tier: 1, rank: 2, label: stale ? '批次已更版' : '试产文件',
+        title: a.batch + ' · ' + clip(a.name, 36) + (stale ? ' 待退回' : ' 待复核'),
+        detail: a.qty + ' 块计划 · 每板 ' + a.fitted + ' 件 · ' + a.target,
+        source: '装配 ' + a.assemblyHash.slice(0,10) + ' / 固件 ' + a.firmwareHash.slice(0,10),
+        facts: [['试产批号',a.batch],['版本',a.revision],['不装',a.dnp.join('、')||'无'],['审批依据',clip(batch.history[0].reason)]],
+        impact: [clip(a.pinMap),'实装 '+a.fitted+' 件，另核对钢网、方向与人工工艺。'],
+        next: stale ? '退回后从新版装配与固件重新核对。' : '核对批次依据、装配范围和同版固件，独立批准或退回。',
+        keep: '仅批准文件。没有投产、下单或实测记录。',
+        action: '核对批次 ' + a.batch,
+        target: route('release',{pilot:batch.id,assembly:a.job}),tickets:[],
+      })
+    }
     const native = db.option('native:' + q.id)
     if (native?.state === 'isolated') {
       project.records.push({
@@ -474,8 +516,11 @@ export function followAgenda(db, source, seq, cmd, d) {
       selected: where.selected || old.selected || p.g?.ref || '',
       signal: where.signal || old.signal || '',
     }
+    if (where.conflict) nav.conflict = where.conflict
+    if (where.work) nav.work = where.work
     if (where.sample) nav.sample = where.sample
     if (where.log) nav.log = where.log
+    if (where.pilot) {nav.pilot=where.pilot;nav.assembly=where.assembly}
     db.set('current', t.project)
     db.set('nav:' + t.project, nav)
     return t.project

@@ -1,3 +1,5 @@
+// Only test processes opt into this explicit, non-fallback integration profile.
+process.env.BOARDPILOT_CODEX_TEST='6.3a-medium'
 import { Controller } from '../server/controller.mjs'
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'

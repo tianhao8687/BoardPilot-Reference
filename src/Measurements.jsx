@@ -1,3 +1,4 @@
+import{contactPins}from'../core/retest.mjs'
 import React, { useState } from 'react'
 import { FileUp, RotateCcw, Activity, Focus } from 'lucide-react'
 import {
@@ -140,11 +141,13 @@ function Load({ uart, done }) {
     [device, D] = useState(''),
     [channel, C] = useState('C1'),
     [pair, T] = useState(''),
+    [confirmed, Confirm]=useState(false),
     [condition, H] = useState(''),
     [calibration, B] = useState(''),
     [capture, A] = useState(''),
     [exercise, E] = useState(true)
   const points = analysis.trace.flatMap((t) => t.tests.map((pt) => ({ signal: t.name, point: pt })))
+  if(!serial)for(const t of contactPins(p))if(!points.some(v=>v.point===t.point&&v.signal===t.signal))points.push({point:t.point,signal:t.signal,contact:t.key,port:t.port})
   const choice = serial
     ? points.find((t) => t.signal === 'SDA' && t.point === 'TP2')
     : points.find((t) => t.point + ' ' + t.signal === pair) || points[0]
@@ -162,7 +165,8 @@ function Load({ uart, done }) {
           calibration,
           capturedAt: capture,
           exercise,
-          ...choice,
+          point:choice.point,signal:choice.signal,
+          ...(choice.contact?{contact:choice.contact,confirmContact:confirmed}:{}),
           sample: sid,
           part: sample.part,
           build: sample.build,
@@ -185,6 +189,7 @@ function Load({ uart, done }) {
         <button
           aria-pressed={!serial}
           onClick={() => {
+            Confirm(false)
             K('scope')
             F(null)
           }}
@@ -194,6 +199,7 @@ function Load({ uart, done }) {
         <button
           aria-pressed={serial}
           onClick={() => {
+            Confirm(false)
             K('uart')
             F(null)
           }}
@@ -209,7 +215,7 @@ function Load({ uart, done }) {
         <>
           <div className="fields">
             <Field label="样机与构建">
-              <select value={sid} onChange={(e) => S(e.target.value)}>
+              <select value={sid} onChange={(e) => {S(e.target.value);Confirm(false)}}>
                 {p.samples.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.id} · {s.part} · {s.build}
@@ -221,12 +227,12 @@ function Load({ uart, done }) {
               <select
                 value={choice ? choice.point + ' ' + choice.signal : ''}
                 disabled={serial}
-                onChange={(e) => T(e.target.value)}
+                onChange={(e) => {T(e.target.value);Confirm(false)}}
               >
                 {!choice && <option value="">无唯一测试点</option>}
                 {points.map((v, i) => (
                   <option key={i} value={v.point + ' ' + v.signal}>
-                    {v.signal} / {v.point}
+                    {v.signal} / {v.point}{v.contact?' · '+v.port+' · 器件引脚':''}
                   </option>
                 ))}
               </select>
@@ -259,7 +265,7 @@ function Load({ uart, done }) {
               label="通道"
               disabled={serial}
               value={serial ? 'UART0' : channel}
-              onChange={(e) => C(e.target.value)}
+              onChange={(e) => {C(e.target.value);Confirm(false)}}
             />
             <Field
               label="测量条件"
@@ -280,9 +286,10 @@ function Load({ uart, done }) {
               placeholder="2026-12-17T09:00:00+08:00"
             />
             <Field label="测量原件">
-              <input key={kind} type="file" onChange={(e) => F(e.target.files[0])} />
+              <input key={kind} type="file" onChange={(e) => {F(e.target.files[0]);Confirm(false)}} />
             </Field>
           </div>
+          {choice?.contact&&<label className="reviewConsent"><input type="checkbox" checked={confirmed} onChange={e=>Confirm(e.target.checked)}/>已确认原件通道与 {sample.id} 的 {choice.signal} / {choice.point} 实际测量位置相符。原生网表只说明连接关系。</label>}
           <label className="reviewConsent">
             <input type="checkbox" checked={exercise} onChange={(e) => E(e.target.checked)} />
             练习或来源待核。仅确认来自实物时取消勾选，内置样例始终标注为合成数据。
@@ -290,7 +297,7 @@ function Load({ uart, done }) {
           <Button
             tone="primary"
             icon={FileUp}
-            disabled={!choice || !device.trim() || (!serial && !channel.trim()) || !file || !ready}
+            disabled={!choice || (choice?.contact&&!confirmed) || !device.trim() || (!serial && !channel.trim()) || !file || !ready}
             onClick={submit}
           >
             保存并查看测量
@@ -415,7 +422,7 @@ function Review({ m, h, other, setOther }) {
         {m.capturedAt || '采集时间未知'}
       </p>
       <div className="actions wrap">
-        <Button icon={Focus} onClick={() => go('board', { selected: m.point })}>
+        <Button icon={Focus} onClick={() => go('board', { selected: m.contact?.ref||m.point })}>
           定位 {m.point}
         </Button>
         <Button onClick={() => go('signals', { signal: m.signal })}>核对 {m.signal}</Button>

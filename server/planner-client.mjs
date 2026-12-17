@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { limitedEnv } from './eda.mjs'
-import { modelTool, version, explain } from './planner-contract.mjs'
+import { build, modelTool, version, explain } from './planner-contract.mjs'
 import { check } from '../core/sources.mjs'
 const host = fileURLToPath(new URL('plan-host.mjs', import.meta.url))
 export function connect(grant) {
@@ -10,7 +10,7 @@ export function connect(grant) {
   const cp = spawn(process.execPath, [host, ...(grant ? ['--allow=' + grant] : [])], {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'ignore'],
-    env: limitedEnv(),
+    env: {...limitedEnv(), ...(process.env.BOARDPILOT_MODELS === 'off' ? {BOARDPILOT_MODELS:'off'} : {})},
   })
   const log = [],
     pending = new Map()
@@ -95,7 +95,7 @@ export function connect(grant) {
   async function discover() {
     const hello = await request('initialize', {
       protocolVersion: version,
-      clientInfo: { name: 'boardpilot-desktop', version: '0.4.0' },
+      clientInfo: { name: 'boardpilot-desktop', version: build },
       capabilities: {},
     })
     check(hello.protocolVersion === version && hello.capabilities.tools, '本地工具协议版本不匹配')

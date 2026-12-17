@@ -42,3 +42,16 @@ handoff.json
 *.zip
 !fixtures/**/*.zip
 !examples/**/*.zip
+
+# Local workspaces and acceptance artefacts
+data-*/
+验收结果/
+*.bpwork
+!fixtures/refactor/Qwiic-readonly.bpwork
+!fixtures/refactor/legacy-K1-review.bpflow
+.boardpilot*/
+*.sqlite-*
+*.ndjson
+*.local.json
+auth.json
+credentials.json

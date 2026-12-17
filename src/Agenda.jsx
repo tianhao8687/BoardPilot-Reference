@@ -1,3 +1,4 @@
+import { Disputes } from './Disputes'
 import React, { useState, useRef } from 'react'
 import {
   AlertOctagon,
@@ -232,6 +233,10 @@ export function Agenda() {
     const next = await run('agendaOpen', { ...token(t), reply })
     if (!next || next.p.id !== t.project) return
     const d = reply ? { dialog: 'team', tab: 'send', ticket: t.tickets[0] } : t.target
+    if(d.conflict){
+      H(t.id)
+      requestAnimationFrame(()=>document.getElementById('pin-review-'+d.conflict)?.scrollIntoView({block:'center'}))
+    }
     if (d.dialog) open(d.dialog, { tab: d.tab, lot: d.lot, ticket: d.ticket })
     if (d.parked)
       requestAnimationFrame(() =>
@@ -260,6 +265,7 @@ export function Agenda() {
           操作记录
         </Button>
       </Toolbar>
+      <Disputes key={p.id}/>
       {team.pending > 0 && (
         <div className="agendaInbox">
           <Inbox size={18} />
@@ -323,7 +329,7 @@ export function Agenda() {
           </div>
           {sort && (
             <p className="agendaWhy">
-              隔离的副本在前，然后依次看装配、基准、位置冲突。其他待办按跟进日期、任务种类、回复数量和受影响任务数排列。延后项到期会回到待决定。日期只在刷新或读取时更新。
+              先查保存状态不明的副本和外部任务，再看装配、基准、位置与引脚冲突。其他待办按跟进日期、任务种类、回复数量和受影响任务数排列。延后项到期会回到待决定。日期只在刷新或读取时更新。
             </p>
           )}
           {items.map((t, i) => (

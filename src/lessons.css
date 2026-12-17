@@ -1,0 +1,15 @@
+.lsBook fieldset{border:0;min-width:0;padding:0;margin-inline:0}
+.lsBook .armInner{gap:22px}
+.lsBook label:not(.lsAgree),.lsPower{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.lsBook :is(input:not([type=checkbox]),textarea,select){font:inherit;line-height:1.5;color:#223956;width:100%;max-width:100%;display:block;background:white;border:1px solid #d5deea;border-radius:6px;min-width:0;padding:6px 8px}
+.lsBook textarea{resize:vertical}
+.lsPair{display:grid;gap:9px;grid-template-columns:minmax(96px,1fr) minmax(0,2.25fr)}
+.lsSummary p{margin-top:4px;font-size:13px}
+.lsProof{background:#f6f8fb;border-radius:6px;padding:9px;margin-block:6px}
+.lsProof pre{padding:5px 0;white-space:pre-wrap}
+.lsBook details{padding-block:3px}
+.lsBook summary{font-weight:500}
+.lsBook ol{padding-left:20px;margin:5px 0}
+.lsBook li{margin-block:6px}
+.lsBook li::marker{color:#69809d}
+.lsBook .armWarn,.lsBook .armPass{margin-block:4px}

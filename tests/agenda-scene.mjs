@@ -1,3 +1,5 @@
+import {setupThreads}from'../server/threads.mjs'
+import {install}from'../server/agents/ledger.mjs'
 import { setup } from './support.mjs'
 import { finger } from '../server/store.mjs'
 import { sha } from '../server/eda.mjs'
@@ -5,6 +7,8 @@ export const keys = (t) => Object.fromEntries(t.c.db.list().map((r) => [r.id, fi
 export const stage = () => {
   const t = setup({ name: '便携记录仪', kit: 'K1', prepare: true })
   try {
+    setupThreads(t.c.db)
+    install(t.c.db)
     const main = t.key
     t.act('decide', { choice: 'defer', reason: '等面板图号' })
     const other = t.add({ name: '环境感知节点', rev: 'B', kit: 'H1', prepare: true })

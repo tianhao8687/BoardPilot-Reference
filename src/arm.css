@@ -1,0 +1,31 @@
+.armHint{padding:12px 15px;margin-bottom:10px;color:#445870}
+.armBuild{min-width:0;background:white;border:1px solid #dfe5ec;border-radius:10px;padding:16px;margin-bottom:14px;font-size:13px;text-align:left;color:#17283d;overflow-wrap:anywhere;line-height:1.65}
+.armBuild header{display:flex;align-items:center;gap:7px;font-size:15px}
+.armBuild header button{margin-left:auto;padding:5px;border:0;color:#486079}
+.armBuild :is(p,small){color:#52657e;font-size:12px;margin:0}
+.armInner{display:grid;margin-top:10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.armBuild.armCompact{border:0;border-top:1px solid #dfe5ec;padding:16px 0 8px;border-radius:0;margin:15px 0 0}
+.armCompact .armInner{grid-template-columns:minmax(0,1fr);gap:14px}
+.armControl,.armResult{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-content:start;min-width:0}
+.armBorder,.armResult{border-left:1px solid #e6eaf0;padding-left:20px}
+.armCompact .armResult{padding:12px 0 0;border-left:0;border-top:1px solid #e6eaf0}
+.armRow{display:flex;flex-wrap:wrap;gap:7px}
+.armBuild :is(button,select){font:inherit;min-width:0;max-width:100%;color:inherit;border:1px solid #dae1ea;background:white;border-radius:6px;padding:6px 10px;line-height:1.45;cursor:pointer}
+.armBuild button{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:fit-content}
+.armBuild button:disabled{opacity:.48;cursor:default}
+.armBuild button:not(:disabled):hover,.armBuild button[aria-pressed=true]{background:#edf4ff;color:#1246af;border-color:#9cb9ef}
+.armBuild button.armMain{background:#1e314a;color:white;border-color:#1e314a}
+.armBuild label{display:flex;align-items:flex-start;gap:7px;color:#324661;line-height:1.55}
+.armBuild input[type=checkbox]{margin:3px 0 0;flex:none;width:14px;height:14px}
+.armBuild .armGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:8px}
+.armBuild .armGrid button{display:grid;gap:4px;width:auto;text-align:left;justify-content:start;background:#f8fafc}
+.armBuild .armGrid b{font-family:Consolas,monospace;font-size:15px}
+.armPatch del,.armPatch ins{display:block;font:12px/1.8 Consolas,monospace;padding:1px 6px;text-decoration:none;white-space:pre-wrap}
+.armPatch del{color:#943b32;background:#fff2ef}
+.armPatch ins,.armPass{color:#0e694c;background:#eaf7f1}
+.armWarn,.armPass{padding:8px 10px;border-radius:6px}
+.armWarn{color:#825018;background:#fff6e5}
+.armBuild summary{color:#42556d;cursor:pointer}
+.armBuild pre{white-space:pre-wrap;max-height:180px;overflow:auto;background:#f5f7fb;color:#314662;font:12px/1.55 Consolas,monospace;padding:9px;margin:4px 0}
+.armBuild :is(.armPass,.armWarn) svg{vertical-align:middle;margin-right:6px}
+@media(max-width:850px){.armInner{grid-template-columns:minmax(0,1fr);gap:14px}.armResult{border:0;padding:0}}

@@ -1,0 +1,310 @@
+import {quoteTime}from'../core/pricing.mjs'
+import { requirements,coverage } from '../core/request.mjs'
+import { check, clean, trace, quote } from '../core/sources.mjs'
+import { id, now, finger } from './store.mjs'
+import { drawingKey, projectDocuments } from './drawing.mjs'
+
+const group = (p) => p.g && !p.g.readOnly ? 'layout' : p.g ? 'signal' : 'plan'
+const defaults = (p, kind) => ({
+  tab: !p.g ? 'files' : 'pcb',
+  target: kind === 'procurement' && p.g?.parts.some(c=>c.ref===p.ref) ? p.ref : p.g?.ref || '',
+  sheet: '', split: 0.51, right: true, pinned: false, scroll: 0,
+  draft:'', refs:[], model:'', tool:'', layers:false, notes:false,
+})
+const validText=(s,n)=>typeof s==='string' && s.length<=n && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)
+const brief=(p)=>({projectId:p.id,board:p.board,revision:p.rev,variant:p.variant,seq:p.seq})
+const stamp=(p)=>finger([p.id,p.board,p.rev,p.variant,p.g,p.files,p.lot,p.assembly,p.dnp,p.ref,p.fw?.target,p.samples,p.plan,...(p.omitted?.length?[p.omitted]:[]),...(p.parts||[]).filter(r=>quoteTime(r).expired||quoteTime(r).future).map(t=>t.line)])
+const roleOf = (kind)=>kind==='layout'?['layout','silk']:[kind]
+const groups = (p) => {
+  const initial=group(p), t=[]
+  if (initial==='layout') t.push(['layout',p.g.ref+' 接口与开孔'])
+  if (p.g) t.push(['signal',p.sch?.length?'核对传感器引脚':'图页与器件定位'])
+  if (p.parts.length) t.push(['procurement',p.ref+' 缺料与替代'])
+  return t.length?t:[['plan','需求与方案']]
+}
+const item=(db,t)=>({...t,ui:JSON.parse(t.ui)})
+const active=(db,key,tid)=>item(db,check(db.one('SELECT * FROM bp_threads WHERE project=? AND id=?',key,tid),'未找到本项目中的对话'))
+export function setupThreads(db) {
+  db.db.exec(`
+    CREATE TABLE IF NOT EXISTS bp_threads(
+      id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(id), kind TEXT NOT NULL, title TEXT NOT NULL,
+      created TEXT, updated TEXT, ui TEXT NOT NULL, version INTEGER DEFAULT 0,
+      pinned INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, unread INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS bp_threads_by_project ON bp_threads(project);
+    CREATE TABLE IF NOT EXISTS bp_turns(
+      id TEXT PRIMARY KEY, thread TEXT NOT NULL REFERENCES bp_threads(id),
+      at TEXT NOT NULL, body TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS bp_turns_by_thread ON bp_turns(thread);
+    CREATE TABLE IF NOT EXISTS bp_run_links(
+      project TEXT NOT NULL, thread TEXT NOT NULL REFERENCES bp_threads(id),
+      turn TEXT NOT NULL REFERENCES bp_turns(id), run TEXT NOT NULL, round INTEGER NOT NULL,
+      input TEXT, state TEXT NOT NULL, resultHash TEXT, PRIMARY KEY(turn,run,round)
+    );
+    CREATE INDEX IF NOT EXISTS bp_watching ON bp_run_links(project,state);
+  `)
+}
+function insert(db,p,kind,title) {
+  const tid=id(), at=now()
+  db.sql('INSERT INTO bp_threads(id,project,kind,title,created,updated,ui) VALUES(?,?,?,?,?,?,?)',tid,p.id,kind,title,at,at,JSON.stringify(defaults(p,kind)))
+  return tid
+}
+function initial(db,p) {
+  if(db.one('SELECT id FROM bp_threads WHERE project=? LIMIT 1',p.id)) return
+  db.transaction(()=>{
+    const ids=groups(p).map(([kind,title])=>insert(db,p,kind,title))
+    db.set('thread:'+p.id,ids[0])
+  })
+}
+function append(db,p,t,body) {
+  const uid=id(), at=now()
+  const turn={id:uid,at,...brief(p),basis:stamp(p),source:drawingKey(db,p),...body}
+  check(Buffer.byteLength(JSON.stringify(turn))<900000,'任务内容过大，请分开记录')
+  db.sql('INSERT INTO bp_turns(id,thread,at,body) VALUES (?,?,?,?)',uid,t,at,JSON.stringify(turn))
+  const linked=body.runId ? [{id:body.runId,round:body.round,input:body.input}] : body.jobs||[]
+  for(const j of linked) {
+    const task=p.tasks.find(t=>t.id===j.id) || db.read(p.id).tasks.find(t=>t.id===j.id)
+    db.sql('INSERT INTO bp_run_links(project,thread,turn,run,round,input,state,resultHash) VALUES (?,?,?,?,?,?,?,?)',
+      p.id,t,uid,j.id,j.round,j.input||null,task?.state||'missing',task?.resultHash||null)
+  }
+  db.sql('UPDATE bp_threads SET updated=?, unread=? WHERE id=?',at,Number(db.option('thread:'+p.id)!==t),t)
+  return uid
+}
+// A late result belongs to the exact request that started it. The engine owns the
+// result. Recording its receipt never changes the working board or navigation.
+function receive(db,p,shown){
+  const pending=db.all("SELECT * FROM bp_run_links WHERE project=? AND state IN ('running','ready','missing')",p.id)
+  for(const link of pending) {
+    const job=p.tasks.find(v=>v.id===link.run)
+    const same=job&&link.round===job.run&&link.input===job.input
+    const current=same?job:job?.trials.find(j=>j.run===link.round)
+    const state=current?.state||'superseded'
+    if(state===link.state)continue
+    db.sql('UPDATE bp_run_links SET state=?, resultHash=? WHERE turn=? AND run=? AND round=?',
+       state,current?.resultHash||(current?.result?finger(current.result):null),link.turn,link.run,link.round)
+    if(link.thread!==shown) db.sql('UPDATE bp_threads SET updated=?,unread=1 WHERE id=?',now(),link.thread)
+  }
+}
+function choose(db,p,d) {
+  initial(db,p)
+  if (d.targetPage) {
+    const kind=({board:'layout',signals:'signal',parts:'procurement',bench:'bench',plan:'plan'})[d.targetPage]
+    const binding=db.option('context:'+p.id)
+    if(kind==='layout'&&p.pending&&binding?.proposal===p.pending.id&&db.one('SELECT id FROM bp_threads WHERE project=? AND id=? AND archived=0',p.id,binding.thread))return binding.thread
+    const found=kind && db.one('SELECT id FROM bp_threads WHERE project=? AND kind=? AND archived=0 ORDER BY updated DESC LIMIT 1',p.id,kind)
+    if (found) return found.id
+  }
+  return d.thread || db.option('thread:'+p.id)
+}
+export function readThreads(db,p,d={}) {
+  let tid=choose(db,p,d)
+  let current=active(db,p.id,tid)
+  if (current.archived && !d.includeArchived) {
+    tid=db.one('SELECT id FROM bp_threads WHERE project=? AND archived=0 ORDER BY updated DESC LIMIT 1',p.id)?.id || insert(db,p,'general','新对话')
+    current=active(db,p.id,tid)
+  }
+  receive(db,p,tid)
+  if (d.select) {
+    db.set('thread:'+p.id,tid)
+    db.sql('UPDATE bp_threads SET unread=0 WHERE id=?',tid)
+  }
+  const all=db.all('SELECT id,project,kind,title,created,updated,pinned,archived,unread FROM bp_threads ORDER BY pinned DESC,rowid')
+  const states=db.all('SELECT thread,state FROM bp_run_links WHERE project=? ORDER BY rowid DESC',p.id)
+  for(const t of all.filter(v=>v.project===p.id)){
+    const statuses=states.filter(s=>s.thread===t.id)
+    t.running=statuses.some(s=>s.state==='running')
+    t.failed=statuses[0]?.state==='failed'
+  }
+  const turns=db.all('SELECT body FROM bp_turns WHERE thread=? ORDER BY rowid',tid).map(r=>JSON.parse(r.body))
+  for(const turn of turns)if(turn.kind==='model'&&turn.plan){
+    const task=p.tasks.find(j=>j.id===turn.runId)
+    const record=task?.run===turn.round?task:task?.trials.find(j=>j.run===turn.round)
+    if(record?.result)turn.coverage=coverage(turn.plan,record.result.steps)
+  }
+  const pending=db.option('context:'+p.id)
+  const home=all.find(t=>t.project===p.id&&!t.archived&&t.kind==='layout')
+  const owner=(p.pending&&pending?.proposal===p.pending.id&&all.find(t=>t.id===pending.thread&&!t.archived)?.id)||home?.id||tid
+  return {thread:current, all, turns, owner,stamp:stamp(p),source:drawingKey(db,p)}
+}
+function canonicalRef(db,p,r,strict=false) {
+  check(r && typeof r==='object' && r.projectId===p.id && r.revision===p.rev && r.variant===p.variant,'引用属于另一工程版本')
+  check(!r.board||r.board===p.board,'引用的板卡身份不一致，请重新选择')
+  const base={projectId:p.id,revision:p.rev,variant:p.variant,board:p.board}
+  if(r.type==='file') {
+    const f=Object.values(p.files).find(f=>f.hash===r.fileHash)
+    check(f,'资料已换版，请重新引用')
+    return {...base,type:'file',label:f.name,fileHash:f.hash,docId:f.name,objectId:f.hash,origin:'file'}
+  }
+  if(r.type==='sample') {
+    const sample=check(p.samples.find(s=>s.id===r.ref && finger(s)===r.fileHash),'样机信息已变化')
+    return {...base,type:'sample',ref:r.ref,label:sample.id,fileHash:r.fileHash,docId:'bench',objectId:sample.id,origin:'bench'}
+  }
+  if (r.type==='net') {
+    const rows=p.pcb.filter(n=>n.name===r.ref)
+    check(rows.length && finger(rows)===r.fileHash,'网络已变化')
+    return {...base,type:'net',ref:r.ref,label:r.ref,fileHash:r.fileHash,docId:p.g?.doc||'nets',objectId:finger(rows),origin:'net'}
+  }
+  const drawing=projectDocuments(db,p)
+  const m=drawing?.meta
+  check(m && r.source===m.key,'图纸版本已变化，请移除旧引用并重新定位')
+  const sch=r.docId?.startsWith('schematic:')
+  check(r.docId==='pcb:'+m.docId || (sch && Object.hasOwn(drawing.profile.sheets||{},r.docId.slice(10))), '引用图页不匹配')
+  const file=sch? m.sheets.find(s=>s.name===r.file):null
+  if (sch) check(file&&file.doc===r.docId.slice(10),'请核对原理图文件与图页是否一致')
+  const head={...base,boardId:m.boardId,source:m.key,archiveHash:m.hash,docId:r.docId,file:file?.name||m.pcbName,fileHash:file?.hash||m.pcbHash,origin:sch?'sch':'pcb'}
+  if(r.type==='annotation'){
+    const note=db.option('annotations:'+m.key,null)?.data.annotations.find(a=>a.id===r.objectId && a.documentId===r.docId)
+    check(note,'这条批注已删除或不属于当前图纸')
+    return {...head,type:r.type,label:'批注 · '+note.text.slice(0,60),objectId:note.id,geometry:note.geometry,unit:'viewer',author:note.creator}
+  }
+  if (r.type==='sheet')return {...head,type:r.type,label:head.file,objectId:r.docId}
+  const matched=m.parts.filter(c=>c.ref===r.ref)
+  check(r.type==='object' && matched.length===1,'该位号缺失或不唯一，请先核对图纸')
+  const anchors=sch?m.mapping.filter(a=>a.ref===r.ref && 'schematic:'+a.doc===r.docId && !a.issue):[]
+  const sheetObject=anchors.length>1?anchors.find(a=>a.object===r.objectId):anchors[0]
+  if(anchors.length>1)check(sheetObject,'多单元器件需明确选择原理图单元，不能按位号猜测')
+  if(sch && m.mapping.length)check(sheetObject,'位号与原理图图页不一致')
+  return {...head,type:'object',label:r.ref+(sheetObject?.unit?' / '+sheetObject.unit:'')+' · '+head.file,ref:r.ref,objectId:sheetObject?.object || matched[0].id,pcbObjectId:matched[0].id,match:sheetObject?'linked':sch?'designator':'pcb'}
+}
+export function assertThreadRefs(db,p,refs){
+  for(const r of refs){
+    const current=canonicalRef(db,p,r)
+    check(current.board===r.board && current.fileHash===r.fileHash && current.objectId===r.objectId && current.docId===r.docId,'STALE_BASE · 引用对象或资料已变化，请重新绑定')
+  }
+}
+function nextView(db,p,t,u) {
+  check(u && typeof u==='object','缺少对话状态')
+  const prev=t.ui, value={...prev}
+  const bools=['right','pinned','layers','notes']
+  const strings={draft:4000,target:100,sheet:250,tool:100,model:12}
+  for (const k of bools) if (typeof u[k]==='boolean') value[k]=u[k]
+  for (const [k,n] of Object.entries(strings)) if(Object.hasOwn(u,k)) {
+    check(validText(u[k],n),'草稿或图纸名称超出长度')
+    value[k]=u[k]
+  }
+  if (['pcb','sch','changes','files'].includes(u.tab)) value.tab=u.tab
+  if (Number.isFinite(u.split)) value.split=Math.max(.22,Math.min(.8,u.split))
+  if (Number.isFinite(u.scroll)) value.scroll=Math.max(0,Math.min(2e7,u.scroll))
+  if (Array.isArray(u.refs)) {
+    check(u.refs.length<=16,'单次最多引用 16 处')
+    value.refs=u.refs.map(r=>prev.refs.find(a=>finger(r)===finger(a)) || canonicalRef(db,p,r))
+  }
+  return value
+}
+function saveUI(db,t,version,ui) {
+  check(Number.isSafeInteger(version) && db.sql('UPDATE bp_threads SET ui=?, version=version+1 WHERE id=? AND version=?',
+    JSON.stringify(ui),t.id,version).changes,'另一窗口已更新此对话。请先另存草稿，再读取最新内容')
+  return {version:version+1,ui}
+}
+const typed = (s) => check(validText(s,4000) && s.trim(),'请输入要记录的内容')
+function answer(p,text,refs,selected) {
+  const tokens=new Set([...text.toUpperCase().matchAll(/\b[A-Z]{1,6}\d+\b/g)].map(x=>x[0]))
+  for (const r of refs) if (r.ref) tokens.add(r.ref)
+  const components=(p.g?.parts || []).filter(c=>tokens.has(c.ref.toUpperCase()))
+  const reply={roles:[],components:components.slice(0,22).map(({id,ref,x,y,side,locked})=>({id,ref,x,y,side,locked}))}
+  const brief=requirements(p,text,refs,selected)
+  const supply=brief.supply
+  reply.plan={...brief,supply:undefined}
+  if(supply){
+    reply.roles.push('procurement')
+    reply.purchase=supply
+    if(supply.total===1)reply.supply=supply.rows[0]
+    if(supply.error)reply.error=supply.error
+  }
+  if (/引脚|固件|测试点|线序|连接|传感器|原理图|[A-Z]+_PIN|SDA|SCL/i.test(text) || components.some(c=>['test','sensor','control'].includes(c.kind))) {
+    reply.trace=trace(p).sort((a,b)=>Number(!!b.bound)-Number(!!a.bound)).slice(0,24).map(({name,pin,value,reason,macro,line,mismatch,tests,pcb,bound})=>({name,pin,value,reason,macro,line,mismatch,tests,bound,refs:[...new Set(pcb?.map(r=>r.ref))].slice(0,15)}))
+    reply.roles.push('signal')
+  }
+  if (/样机|复测|实测|板号/.test(text)||p.samples.some(s=>tokens.has(s.id))){
+    reply.samples=p.samples.slice(0,24).map(({id,part,build})=>({id,part,build}))
+    reply.roles.push('bench')
+  }
+  if (p.g && (/接口|位置|移动|对齐|开孔|布线|丝印|DRC|版图|毫米|mm|布局/i.test(text)||tokens.has(p.g.ref))) {
+    reply.layout={ref:p.g.ref,x:p.g.parts.find(c=>c.ref===p.g.ref)?.x,silk:p.g.silk?.x,
+      silkText:p.g.silk?.text,holes:p.g.holes?.length,readOnly:p.g.readOnly,proposal:p.pending?.id,locked:!!p.g.fixed}
+    reply.roles.push('layout')
+  }
+  if (/方案|需求|续航/.test(text)) {
+    reply.reqs=p.reqs.slice(0,12).map(r=>({kind:r.kind,text:r.text}))
+    reply.roles.push('plan')
+  }
+  if (!reply.roles.length&&!reply.components.length) reply.error='未找到能直接核对的对象。请补充位号、网络、批量或样机编号，或手动分配任务。'
+  reply.evidence=Object.entries(p.files).filter(([k])=>['geometry','parts','pcb','sch','log','fw','input'].includes(k)).map(([kind,f])=>({kind,hash:f.hash,name:f.name}))
+  return reply
+}
+
+export function editThread(db,p,d) {
+  initial(db,p)
+  if(d.op==='new') {
+    const name=clean(d.title||'新对话','对话名称',64)
+    const tid=insert(db,p,'general',name)
+    return readThreads(db,p,{thread:tid,select:true})
+  }
+  const t=active(db,p.id,d.thread)
+  if(d.op==='restore'){
+    db.sql('UPDATE bp_threads SET archived=0 WHERE id=? AND project=?',t.id,p.id)
+    return readThreads(db,p,{thread:t.id,select:true})
+  }
+  if (d.op==='pin'||d.op==='archive'||d.op==='rename') {
+    if(d.op==='rename')db.sql('UPDATE bp_threads SET title=? WHERE id=?',clean(d.title,'对话名称',64),t.id)
+    else if (d.op==='pin') db.sql('UPDATE bp_threads SET pinned=1-pinned WHERE id=?',t.id)
+    else db.sql('UPDATE bp_threads SET archived=1-archived WHERE id=?',t.id)
+    return readThreads(db,p,{select:true})
+  }
+  if(d.op==='cite') {
+    let ref=d.ref
+    if (ref.type==='net') ref={...ref,fileHash:finger(p.pcb.filter(n=>n.name===ref.ref))}
+    if (ref.type==='sample') ref={...ref,fileHash:finger(check(p.samples.find(s=>s.id===ref.ref),'没有该样机'))}
+    return canonicalRef(db,p,{...brief(p),...ref})
+  }
+  if (d.op==='save') return saveUI(db,t,d.version,nextView(db,p,t,d.ui))
+  if (d.op==='seen'){
+    db.sql('UPDATE bp_threads SET unread=0 WHERE id=?',t.id)
+    return {ok:true}
+  }
+  check(d.op==='note' || d.op==='check','未知对话操作')
+  const text=typed(t.ui.draft)
+  if(d.op==='check')assertThreadRefs(db,p,t.ui.refs)
+  const reply=d.op==='check'?answer(p,text,t.ui.refs,t.ui.target):null
+  return db.transaction(()=>{
+    const uid=append(db,p,t.id,{kind:d.op,text,refs:t.ui.refs,reply})
+    if(t.title==='新对话')db.sql('UPDATE bp_threads SET title=? WHERE id=?',text.replace(/\s+/g,' ').slice(0,28),t.id)
+    const next=saveUI(db,t,d.version,{...t.ui,draft:'',refs:[]})
+    return {...next,turn:uid}
+  })
+}
+export function threadPlan(app,p,d) {
+  const db=app.db,t=active(db,p.id,d.thread)
+  check(t.version===d.version && d.consent===true && ['qwen','phi'].includes(d.model),'请核对当前草稿并明确授权本轮本地拆分')
+  const text=typed(t.ui.draft).replace(/\s+/g,' ')
+  assertThreadRefs(db,p,t.ui.refs)
+  const brief=requirements(p,text,t.ui.refs,t.ui.target)
+  const goal=clean(text,'拆分说明',500)
+  const key=app.action(p.id,p.seq,'dispatch',{steps:['model'],goal,model:d.model,budget:1})
+  const changed=db.read(key)
+  const task=check(changed.tasks.find(j=>j.role==='model'&&!p.tasks.some(a=>a.id===j.id)),'规划任务未创建')
+  const record=db.transaction(()=>{
+    const turn=append(db,p,t.id,{kind:'model',text,refs:t.ui.refs,plan:{...brief,supply:undefined},model:d.model,runId:task.id,round:task.run,input:task.input})
+    if (t.title==='新对话')db.sql('UPDATE bp_threads SET title=? WHERE id=?',goal.slice(0,28),t.id)
+    return {turn,...saveUI(db,t,d.version,{...t.ui,draft:'',refs:[]})}
+  })
+  return {...record,task:task.id}
+}
+export function threadContext(db,p,tid) {
+  return tid && typeof tid==='string' && active(db,p.id,tid)
+}
+const recorded=new Set(['decide','apply','takeover','undo','dispatch','replan','task','import','native','preview','recall','freeze','quote','rework','measure','constraint','unlock','probe','replayFlow','resumeReview','stopNative','ackNative'])
+export function recordAction(db,before,thread,cmd,body) {
+  if (!thread || !recorded.has(cmd))return
+  const after=db.read(before.id)
+  if (after.seq===before.seq && !['native','stopNative','ackNative'].includes(cmd))return
+  const event=db.one('SELECT seq,time,kind,note FROM events WHERE project=? ORDER BY seq DESC LIMIT 1',after.id)
+  const jobs=after.tasks.filter(j=>!before.tasks.some(t=>t.id===j.id&&t.run===j.run)).map(j=>({id:j.id,round:j.run,input:j.input}))
+  const uid=cmd==='native'?db.option('native:'+after.id)?.id:null
+  const a=after.pending?.action
+  append(db,after,thread.id,{kind:'action',cmd,event,jobs,uid,before:before.seq,proposal:after.pending?.id,
+    action:a, text:cmd==='dispatch'?body.goal:cmd==='replan'?body.text:null,decision:cmd==='decide'?body.choice:null})
+  if(after.pending && (!before.pending || before.pending.id!==after.pending.id || ['preview','decide','dispatch'].includes(cmd)))
+    db.set('context:'+after.id,{thread:thread.id,proposal:after.pending.id})
+}

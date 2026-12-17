@@ -1,7 +1,9 @@
+import {readFileSync} from 'node:fs'
 import { availablePlanners, planner, schema } from './model.mjs'
 import { validPlan, checkModel } from './intent.mjs'
 import { check, clean } from '../core/sources.mjs'
 import { finger } from './store.mjs'
+export const build = JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version
 export const version = '2025-11-25'
 export const modelTool = (key) => 'boardpilot_plan_' + planner(key).id
 const planSchema = { ...schema, additionalProperties: false, required: Object.keys(schema.properties) }

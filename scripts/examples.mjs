@@ -1,17 +1,15 @@
 // Four clean-room examples with different deliverables. No installed EDA or model required.
 import { temp, write } from '../tests/support.mjs'
 import { sandbox } from '../tests/http.mjs'
-import { Controller } from '../server/controller.mjs'
 import { applyPatch } from 'diff'
 import { sha } from '../server/eda.mjs'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
+process.env.BOARDPILOT_EDA='off'
+process.env.BOARDPILOT_OFFLINE='1'
 const root = temp(),
   out = join(root, 'results')
-const src = new Controller(root, false)
-const project = src.create({ name: '离线交接检查', rev: 'B', kit: 'K1' })
-src.close()
 const app = await sandbox(root)
 const receipt = {
   at: new Date().toISOString(),
@@ -25,17 +23,22 @@ const save = (name, bytes) => {
   receipt.products[name] = sha(readFileSync(join(out, name)))
 }
 try {
-  let s = await app.act('state')
+  const {p:initial} = await app.act('state')
+  let s = await app.act('create',initial.id,initial.seq,{ name: '离线交接检查', rev: 'B', kit: 'K1' })
   receipt.environment = s.available
   const local = async (cmd, body) => (s = await app.act(cmd, s.p.id, s.p.seq, body))
   const get = async (type) => {
     const nonce = (await (await fetch(app.origin)).text()).match(/name="session" content="([^"]+)"/)[1]
-    const resp = await fetch(app.origin + '/api', {
+    const request = seq => fetch(app.origin + '/api', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', origin: app.origin, 'X-Pilot': nonce },
-      body: JSON.stringify({ cmd: 'download', id: s.p.id, body: { type } }),
+      body: JSON.stringify({ cmd: 'download', id: s.p.id, seq, body: { type } }),
     })
-    assert.ok(resp.ok)
+    const stale = await request(s.p.seq - 1)
+    assert.equal(stale.status,409)
+    ;(receipt.staleRejected ??= []).push(type)
+    const resp = await request(s.p.seq)
+    if (!resp.ok) throw Error('下载失败 '+type+' '+(await resp.text()).slice(0,180))
     return Buffer.from(await resp.arrayBuffer())
   }
   const patch = await get('patch')

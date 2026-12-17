@@ -1,0 +1,15 @@
+.bpMaterials{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 14px;border:1px solid #d3e2f9;border-radius:9px;background:#f5f9ff}
+.bpMaterials>div{flex:1 1 165px;display:grid;gap:4px}
+.bpMaterials b,.bpInputDialog h4{font-size:14px;font-weight:600;margin:0}
+.bpMaterials small,.bpInputDialog small{color:var(--d-help);line-height:1.65}
+.bpInputQuote{padding:5px 12px;border-left:3px solid #b2c9e6;color:#354961;line-height:1.7;white-space:pre-wrap}
+.bpInputSections:not([hidden]),.bpInputSections section,.bpInputSections section>label,.bpInputFigures{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.bpInputSections section{padding:10px 0}
+.bpInputSections section+section{border-top:1px solid var(--d-line);padding-top:16px}
+.bpInputSections :is(details summary,button){cursor:pointer}
+.bpInputSections summary{color:#2659ad;padding:5px 0}
+.bpInputSections input[type=file]{box-sizing:border-box;max-width:100%}
+.bpInputSections input::file-selector-button{cursor:pointer;margin-right:10px;padding:5px 8px;background:#eef3fa;border:0;border-radius:5px;color:#204c96}
+.bpInputFigures{padding:10px 12px;background:#f1f6fc;border-radius:7px}
+.bpInputDialog .waAlert{color:#9f4906}
+.bpInputDialog .dActions{display:flex;flex-wrap:wrap}

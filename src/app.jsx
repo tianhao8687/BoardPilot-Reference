@@ -41,6 +41,8 @@ import {
   ChevronsUpDown,
 } from 'lucide-react'
 import './style.css'
+import { Workbench } from './Workbench'
+import './workbench.css'
 const links = [
   ['projects', '项目与版本', FolderKanban, Projects],
   ['tasks', 'Agent 协作', Workflow, TaskPage],
@@ -55,11 +57,12 @@ const links = [
   ['tools', '资料与接入', Settings2, Tools],
 ]
 const nonce = document.querySelector('meta[name="session"]').content
-async function api(cmd, id, seq, body) {
+async function api(cmd, id, seq, body, threadId) {
   const r = await fetch('/api', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Pilot': nonce },
-    body: JSON.stringify({ cmd, id, seq, body }),
+    body: JSON.stringify({ cmd, id, seq, body, threadId }),
+    keepalive: cmd === 'thread' && body?.op === 'save' && JSON.stringify(body).length < 19000,
   })
   if (!r.ok) throw Error((await r.json()).error || '本地服务异常')
   if (cmd === 'download') return r.blob()
@@ -72,7 +75,9 @@ function App() {
     [dialog, O] = useState(null),
     [busy, B] = useState(''),
     [focus, setFocus] = useState(false),
-    [menu, S] = useState(false)
+    [menu, S] = useState(false),
+    [tools, showTools] = useState(new URLSearchParams(location.search).get('mode')==='tools')
+  const desk=useRef({}),agendaVersion=useRef(0)
   const serial = useRef(0),
     timer = useRef(),
     back = useRef([]),
@@ -92,12 +97,23 @@ function App() {
     O(null)
     T(null)
   }
+  async function refreshAgenda(){
+    if(!p)return
+    const ticket=++agendaVersion.current
+    try{
+      const agenda=await api('agendaSnapshot',p.id,p.seq,{})
+      if(ticket===agendaVersion.current)D(v=>v?.p.id===p.id&&v?.p.seq===p.seq?{...v,agenda}:v)
+    }catch(e){
+      if(ticket===agendaVersion.current&&!e.message.startsWith('STALE_BASE'))toast('待办刷新失败，请重新打开决策中心。',true)
+    }
+  }
   async function load(id) {
     const ticket = ++serial.current
     try {
       const state = await api(id ? 'state' : 'launch', id)
       if (ticket === serial.current) {
         D(state)
+        if(!id && state.entry==='review') showTools(true)
         F('')
       }
     } catch (e) {
@@ -130,7 +146,19 @@ function App() {
     B(cmd)
     serial.current++
     try {
-      const next = await api(cmd, key, p.seq, body)
+      const tag=desk.current.current
+      const next = await api(cmd,key,p.seq,body,tag?.project===key?tag.id:undefined)
+      // Sample IDs, log rows, signal names and missing datum choices belong to the exact tool route.
+      // Only a confirmed board frame has an equivalent focused conversation.
+      if(cmd==='agendaOpen'&&!body.reply&&next.nav?.work){
+        desk.current.jump={project:next.p.id,work:next.nav.work}
+        showTools(false)
+      }
+      if(cmd==='agendaOpen' && !body.reply && next.nav?.page==='board' && next.p?.g?.frame && next.p.pending?.action && !next.nav?.localQueue) {
+        desk.current.jump={project:next.p.id,page:next.nav.page,ref:next.nav.selected}
+        showTools(false)
+      }
+      if (cmd==='commitArchive' || cmd==='create' || cmd==='addBoard' || cmd==='fork') showTools(false)
       if (['agendaNote', 'entry', 'reviewAction'].includes(cmd) && next.p?.id === p.id) next.nav = nav
       D(next.compact ? (data) => ({ ...data, nav: next.nav }) : next)
       S(false)
@@ -155,7 +183,7 @@ function App() {
       return next
     } catch (e) {
       toast(e.message, true)
-      if (e.message.includes('基线') || e.message.includes('已变化')) await load(p.id)
+      if (data.desktop || e.message.includes('基线') || e.message.includes('已变化')) await load(p.id)
       return false
     } finally {
       B('')
@@ -174,7 +202,9 @@ function App() {
       extra.selected = p.g.ref
     if (page !== 'board') setFocus(false)
     if (remember) back.current.push(nav)
-    return run('navigate', { ...extra, compact: true })
+    const ok=await run('navigate', { ...extra, compact: true })
+    if(ok)showTools(true)
+    return ok
   }
   async function swap(key, page, selected) {
     const next = await run('switch', {}, null, key)
@@ -185,6 +215,7 @@ function App() {
         selected: selected || next.p.g?.ref || '',
       })
       D(state)
+      showTools(true)
     }
   }
   async function download(type, hash, name) {
@@ -201,16 +232,20 @@ function App() {
   }
   useEffect(() => {
     const key = (e) => {
+      if (e.defaultPrevented || e.isComposing) return
       if (e.key === 'Escape') {
         if (!dialog) {
-          setFocus(false)
-          S(false)
+          if(menu) S(false)
+          else if(focus) setFocus(false)
+          else if(tools)showTools(false)
+          else desk.current.escape?.()
         }
         return
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && p && !dialog) {
         e.preventDefault()
-        open('search')
+        if(tools)open('search')
+        else desk.current.search?.()
       }
       if (e.key === 'F8' && p && !dialog) {
         e.preventDefault()
@@ -219,7 +254,7 @@ function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [dialog, p, nav])
+  }, [dialog, p, nav, tools,menu,focus])
   if (!data)
     return (
       <div className="loading">
@@ -255,6 +290,7 @@ function App() {
     <ctx.Provider
       value={{
         ...data,
+        desk, api, tools, showTools,refreshAgenda,
         links,
         go,
         inspectUsage,
@@ -273,7 +309,10 @@ function App() {
         notice,
       }}
     >
-      <div className={'shell ' + (focus ? 'focused ' : '') + (menu ? 'showMenu' : '')}>
+      <div className="studioRoot" hidden={tools}>
+        <Workbench key={p.id} fatal={fatal}/>
+      </div>
+      {tools && <div className={'shell ' + (focus ? 'focused ' : '') + (menu ? 'showMenu' : '')}>
         {menu && <button aria-label="收起导航" className="scrim" onClick={() => S(false)} />}
         <aside className="side">
           <div className="brand">
@@ -281,7 +320,8 @@ function App() {
             BoardPilot
             <Button icon={X} tone="ghost mobile" label="关闭导航" onClick={() => S(false)} />
           </div>
-          <button className="projectBtn" onClick={() => open('projects')}>
+          <button className="toolsReturn" onClick={()=>showTools(false)}><ArrowLeft size={16}/>回到对话</button>
+          <button className="projectBtn"  onClick={() => open('projects')}>
             <span className="projIcon">
               <Box size={18} />
             </span>
@@ -311,6 +351,7 @@ function App() {
         </aside>
         <div className="workspace">
           <div className="topbar">
+            <Button icon={ArrowLeft} label="回到工程对话" tone="ghost" onClick={()=>showTools(false)}>对话</Button>
             <Button icon={Menu} tone="ghost mobile" label="打开导航" onClick={() => S(true)} />
             {focus ? (
               <Button icon={ArrowLeft} onClick={() => setFocus(false)}>
@@ -375,7 +416,7 @@ function App() {
             </button>
           </div>
         </div>
-      </div>
+      </div>}
       {dialog ? <Dialogs key={dialog.key} /> : bar}
     </ctx.Provider>
   )

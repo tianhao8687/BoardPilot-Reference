@@ -1,7 +1,7 @@
 // Minimal MCP stdio server. One locally granted planner per child process, one invocation.
 import { createInterface } from 'node:readline'
 import { fork } from 'node:child_process'
-import { version, parameters, tools } from './planner-contract.mjs'
+import { build, version, parameters, tools } from './planner-contract.mjs'
 import { limitedEnv } from './eda.mjs'
 import { check } from '../core/sources.mjs'
 const option = process.argv[2] || ''
@@ -33,7 +33,7 @@ function call(id, { name, arguments: args }) {
   check(!spent, '此规划器的单次权限已经使用')
   spent = true
   const child = fork(new URL('model.mjs', import.meta.url), [], {
-    env: limitedEnv(),
+    env: {...limitedEnv(), ...(process.env.BOARDPILOT_MODELS === 'off' ? {BOARDPILOT_MODELS:'off'} : {})},
     execArgv: [],
     windowsHide: true,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -82,7 +82,7 @@ rl.on('line', (line) => {
     return result(id, {
       protocolVersion: version,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'boardpilot-local-planner', version: '0.4.0' },
+      serverInfo: { name: 'boardpilot-local-planner', version: build },
     })
   }
   if (phase !== 'ready') return error(id, -32600, 'Initialize before use')

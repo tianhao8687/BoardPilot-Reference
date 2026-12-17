@@ -1,0 +1,83 @@
+.waForm,.waGrant,.waEvidence,.waHistory,.waItem{display:grid;gap:9px;min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.waForm,.waGrant,.waEvidence,.waHistory,.waInfo{font-size:13px}
+.waForm,.waGrant,.waCode{background:#f6f8fb;border-radius:9px;padding:14px}
+.waDialog .waForm{padding:6px 2px 2px;background:#fff;gap:16px}
+.deskDialog.waDialog{max-height:90dvh;width:min(610px,94vw);overflow:hidden}
+.waDialog>div{max-height:89dvh;overflow:auto;box-sizing:border-box;scroll-padding-bottom:65px}
+.waDialog .waForm>.dActions:last-child{position:sticky;bottom:-15px;z-index:1;background:#fff;padding:13px 0 15px;box-shadow:0 -1px 0 var(--d-line)}
+.waForm>label{display:grid;gap:5px}
+.studio .waForm :is(input:not([type=checkbox]),select,textarea){min-width:0;width:100%;background:white;padding:7px 10px;border-radius:6px;border:1px solid #ced6e1;color:#182437}
+.waForm textarea{resize:vertical}
+.waForm fieldset{border:1px solid var(--d-line);border-radius:6px;padding:6px 10px 9px}
+.waForm fieldset>div{display:grid;gap:5px;grid-template-columns:repeat(auto-fit,minmax(166px,1fr))}
+.waForm fieldset label{display:flex;align-items:center;gap:6px;font:12px/1.75 Consolas,monospace}
+.waForm :is(input,select),.waGrant input{accent-color:#2059db}
+.waItem{padding:15px 0;border-bottom:1px solid var(--d-line);gap:10px}
+.waHeading{border-bottom:1px solid var(--d-line);padding-bottom:7px}
+.waInfo{color:var(--d-help);overflow-wrap:anywhere;line-height:1.75}
+.waInfo summary{cursor:pointer;font-size:12px}
+.waInfo[open] summary{margin-bottom:6px}
+.waInfo summary:hover{color:var(--d-blue)}
+.waAssignment>.waInfo{margin-top:9px}
+.waGrant pre,.waInfo pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 Consolas,monospace}
+.waEvidence{background:#f7f9fb;padding:10px 12px;border-radius:6px;gap:5px}
+.waHistory{gap:2px;padding:8px 0;border-top:1px solid var(--d-line);font-size:12px}
+.waCode{padding:10px 0;overflow:hidden;font-size:13px}
+.waCode .dRow{padding:0 12px}
+.waCode pre{margin:4px 0;overflow:auto;font:12px/1.8 Consolas,monospace}
+.waCode span[data-line]{display:block;min-height:21px;padding:0 12px}
+.waCode i{color:#637186;font-style:normal;display:inline-block;min-width:42px}
+.waFocus{background:#dce9ff;color:#1046a8;font-weight:600}
+.waGreen{color:#117558}.waAlert{color:#954e0b}.waLive{color:var(--d-blue);font-size:13px}
+.dBar .waDelegate{color:#174fb8}
+.dComposer{container-type:inline-size}
+@container (max-width:410px){.waConfirm{display:none}}
+@container (max-width:325px){.dBar button[title="权限设置"]{display:none}.dBar{gap:1px}}
+
+.ncRoot,.ncPlan,.ncAction{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;min-width:0;overflow-wrap:anywhere}
+.ncRoot{font-size:13px;border-top:1px solid var(--d-line);padding-top:15px}
+.ncPlan,.ncAction{padding:13px 0;border-block:1px solid var(--d-line)}
+.ncFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(129px,1fr));gap:8px}
+.ncFields label{display:grid;gap:4px;font-size:12px}
+.ncAgree,.waForm>label.ncAgree{display:flex;align-items:flex-start;gap:6px;color:#34465c;font-size:13px}
+.ncAgree input{margin-top:4px;flex:none}
+.ncRoot select{min-width:0;max-width:100%;border-radius:5px;padding:6px;border:1px solid var(--d-line);background:#fff;color:var(--d-text)}
+.ncPose{display:flex;gap:4px 13px;flex-wrap:wrap;align-items:baseline;background:#f7f9fc;padding:8px 12px;border-radius:6px;font-size:13px;font-variant-numeric:tabular-nums}
+.ncPath{display:flex;align-items:center;gap:10px;background:#f0f6ff;padding:12px;border-radius:6px;user-select:all}
+.ncPose small{margin-left:auto}
+
+.studio .waQueue{width:min(620px,94vw)}
+.waFilters{display:flex;gap:5px;flex-wrap:wrap}
+.waFilters button{padding:5px 11px;border-radius:6px;color:#44546c;background:#f3f5f9;font-weight:500}
+.waFilters button[aria-pressed=true]{background:#e6efff;color:#194ebf}
+.waQueueRow{display:grid;gap:8px;border-top:1px solid var(--d-line);padding:12px 0 0;min-width:0}
+.waQueueRow>b{font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.waQueueRow button{justify-self:start}
+.waTaskLines{display:grid;gap:5px}
+.waQueueRow .dRow{flex-wrap:wrap}
+.waQueueRow small{color:#53647c;overflow-wrap:anywhere}
+.waCode pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+.waAssignment{scroll-margin-top:20px}
+
+.waFact{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.waFact>button{white-space:nowrap}
+
+.waForm .wbPick{display:grid;gap:8px;min-width:0;padding:9px 13px 12px}
+.waForm .wbPick label{display:grid;grid-template-columns:minmax(0,1fr);font:inherit;gap:4px}
+.waForm .wbPick legend{font-weight:600}
+.waInfo .waGrant a{color:var(--d-blue)}
+.waInfo .waGrant input[type=password]{display:block;max-width:100%;box-sizing:border-box;letter-spacing:.12em}
+.bpIncoming.waInfo{padding:9px 12px;border:1px solid #d7e1ed;border-radius:8px}
+.bpIncoming .ptPair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px}
+.bpIncoming .ptPair label{display:grid;gap:5px}
+.bpIncoming .waGrant{padding:14px}
+
+.waBrief{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:14px;margin:3px 0 9px;border:1px solid #d6e2f3;border-radius:8px;background:#f7faff;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.waBriefTable{font-variant-numeric:tabular-nums}
+.waBriefTable>div{display:flex;align-items:baseline;gap:3px 12px;flex-wrap:wrap;border-top:1px solid #dce5f1;padding:6px 0}
+.waBriefTable b{min-width:4.4em}
+.waBriefTable small{margin-left:auto}
+.waBrief .waBill{font-variant-numeric:tabular-nums}
+.waBrief .waAlert{font-weight:500}
+.waBrief small{color:#50617a}
+.waBrief .dActions{flex-wrap:wrap;gap:7px 12px}

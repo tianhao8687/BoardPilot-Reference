@@ -368,7 +368,7 @@ export function SourcePanel() {
   const s = p.index
   if (!s) return null
   const rows = s.mapping.filter((t) =>
-    [t.ref, t.page, t.file, t.uid].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+    [t.ref, t.page, t.file, t.uid,...(t.units||[]).map(u=>u.unit+' '+u.page+' '+u.file)].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   )
   return (
     <Sect title={'工程来源 · ' + s.boardName + ' / ' + s.pcbName} action={<Tag tone="blue">只读索引</Tag>}>
@@ -427,7 +427,7 @@ export function SourcePanel() {
                 <td>
                   {s.pcbName} L{t.pcbLine}
                 </td>
-                <td>{t.issue || t.file + ' L' + t.line}</td>
+                <td>{t.issue||t.units?.map(u=><div key={u.object}>{u.unit} · {u.page} L{u.line} · {u.pins.length} 脚</div>)||t.file+' L'+t.line}</td>
                 <td>
                   <code>{t.uid || '待核对'}</code>
                 </td>

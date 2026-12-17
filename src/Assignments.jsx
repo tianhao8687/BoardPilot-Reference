@@ -1,0 +1,573 @@
+import {Materials} from './Materials'
+import {requestedBus} from '../core/signal-scope.mjs'
+import{ImportTemplate,ExportTemplate}from'./Portable'
+import{BuddyGrant,BuddyConnection,BuddyForm,BuddyStatus}from'./WorkBuddy'
+import React,{useEffect,useLayoutEffect,useState,useRef}from'react'
+import{ArrowRight,CalendarCheck2,Check,CircleCheck,Clock,Copy,FileCode2,History,Link2,LoaderCircle,Pause,Play,RefreshCw,ScanLine,ShieldCheck,Square,UserRound,Workflow,X}from'lucide-react'
+import{useDesk,HeaderRow,Icon,Ref}from'./Studio'
+import{useApp,stamp,short}from'./shared'
+import './assignments.css'
+
+const names={eda:'嘉立创专业版',qwen:'Qwen3 · 本机',phi:'Phi4 · 本机',auto:'按原文分工',local:'本机规则',codex:'Codex',workbuddy:'WorkBuddy',human:'工程师本人','workbuddy-cloud':'WorkBuddy 云端','workbuddy-local':'WorkBuddy 本机'}
+const status={planned:'待执行',paused:'已暂停',queued:'排队中',active:'运行中',verified:'核验通过',checking:'待复核',blocked:'待处理',stale:'已失效',returned:'已返回',superseded:'仅归档',cancelled:'已取消',stopping:'等待中断回执',unknown:'主机状态未知',sending:'正在连接',running:'执行中',interrupted:'已中断',failed:'执行失败',rejected:'核验未过'}
+const empty={list:[],events:[],lastSeq:0,providers:[]}
+export function useAssignments(store,active){
+ const {p,api,toast,load,refreshAgenda}=useApp()
+ const [value,V]=useState(empty),[busy,B]=useState(''),[warn,W]=useState('')
+ const thread=store.group?.thread.id, key=[p.id,thread,p.seq].join('/')
+ const ref=useRef({}),lock=useRef(false),jump=useRef(null)
+ const remote=(op,args={})=>api('work',p.id,p.seq,{v:1,thread,requestId:crypto.randomUUID(),op,...args})
+ async function refresh(ctx=ref.current){
+   if(!ctx.key||ctx.key!==key||!ctx.active)return
+   const serial=++ctx.serial
+   try{
+     const anchor=jump.current?.thread===thread?jump.current.request:null
+     const state=await remote('list',{lastSeq:ctx.cursor,limit:ctx.limit,anchor})
+     if(!ctx.active||ctx.serial!==serial)return
+     const session=state.providers.map(v=>[v.provider,v.status,v.alias].join('/')).join('|')
+     if(ctx.session&&ctx.session!==session)ctx.events=[]
+     ctx.session=session
+     const attention=state.list.flatMap(r=>r.items.filter(t=>t.role==='signal'||t.native||t.attempts[0]?.state==='unknown')
+        .map(t=>[r.id,r.successor,t.id,t.epoch,t.state,t.attempts[0]?.state,t.result?.proof].join('/'))).join('|')
+     if(ctx.attention!==undefined&&ctx.attention!==attention)refreshAgenda()
+     ctx.attention=attention
+     ctx.cursor=state.lastSeq
+     ctx.events=[...ctx.events,...state.events].slice(-2500)
+     V({...state,events:ctx.events,key})
+     if(anchor&&!jump.current?.seen){
+        jump.current.seen=true
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+           if(!ctx.active)return
+           const card=document.querySelector('[data-request="'+anchor+'"]')
+           if(card){card.scrollIntoView({block:'start'});card.querySelector('button')?.focus({preventScroll:true})}
+        }))
+     }
+     const running=state.list.some(r=>r.items.some(t=>t.state==='active'||['sending','running','queued','stopping'].includes(t.attempts[0]?.state)))
+     clearTimeout(ctx.timer)
+     clearTimeout(ctx.expires)
+     const codex=state.providers.find(s=>s.provider==='codex'&&s.status==='ready')
+     if(codex)ctx.expires=setTimeout(()=>refresh(ctx),Math.min(1801000,Math.max(2000,Date.parse(codex.at)+1800500-Date.now())))
+     if(running||state.events.length===400)ctx.timer=setTimeout(()=>refresh(ctx),state.events.length===400?50:650)
+   }catch(e){if(ctx.active)W(e.message)}
+ }
+ useEffect(()=>{
+    if(!thread||!active)return
+    const ctx=ref.current={key,serial:0,active:true,events:[],cursor:0,limit:40}
+    W('');refresh(ctx)
+    const visible=()=>{if(!document.hidden)refresh(ctx)}
+    const notice=e=>{if(e.key==='boardpilot.access.changed'){ctx.events=[];ctx.cursor=0;V(empty);refresh(ctx)}}
+    document.addEventListener('visibilitychange',visible)
+    window.addEventListener('storage',notice)
+    return()=>{ctx.active=false;clearTimeout(ctx.timer);clearTimeout(ctx.expires);document.removeEventListener('visibilitychange',visible);window.removeEventListener('storage',notice)}
+ },[key,active])
+ async function act(op,fields={}){
+    if(lock.current)return
+    lock.current=true;B(op);W('')
+    const ctx=ref.current
+    try{
+      const answer=op==='plan'?await store.send('plan',{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
+      if(!ctx.active)return
+      if(['probe','wbAuth','lockCodex'].includes(op)){
+         ctx.cursor=0;ctx.events=[]
+         try{localStorage.setItem('boardpilot.access.changed',crypto.randomUUID())}catch{}
+      }
+      if(op==='commitInputs'){
+        jump.current={thread,request:answer.request}
+        await load(p.id)
+        toast('资料已保存，已接续原委托。没有外发或改板。')
+      }else if(op!=='source')await refresh(ctx)
+      return answer
+    }catch(e){
+      if(op==='history'&&e.message.includes('AUTH_REQUIRED')){
+        ctx.events=[];ctx.cursor=0
+        try{localStorage.setItem('boardpilot.access.changed',crypto.randomUUID())}catch{}
+      }
+      if(ctx.active){toast(e.message,true);W(e.message);if(e.message.includes('STALE_BASE'))await load(p.id);else await refresh(ctx)}
+    }finally{lock.current=false;B('')}
+ }
+ const data=value.key===key?value:empty
+ function target(thread,request){
+   jump.current={thread,request}
+   if(ref.current.key===key)refresh()
+ }
+ function earlier(){ref.current.limit=Math.min(300,ref.current.limit+40);return refresh()}
+ return {...data,target,earlier,act,busy,warn,remote,refresh:()=>refresh(),latest:data.events.findLast(e=>e.kind!=='delta')?.seq||0}
+}
+function channel(v){
+ if(v?.status==='ready')return '检测通过 · '+(v.alias||'已登录')
+ return ({missing:'未安装',offline:'离线',auth:'需授权',forbidden:'未获权限',unchecked:'待检测'})[v?.status]||'未检测'
+}
+function ToolPermission(){
+ const {assignments:a}=useDesk()
+ const [state,V]=useState(null),[failure,F]=useState(''),[count,C]=useState(0)
+ const host=a.providers.find(p=>p.provider==='codex')
+ useEffect(()=>{
+   let valid=true,timer
+   async function read(){
+      try{
+         const r=await a.remote('permissions')
+         if(valid){V(r);if(r.probe?.state==='running')timer=setTimeout(read,850)}
+      }catch(e){if(valid)F(e.message)}
+   }
+   read()
+   return()=>{valid=false;clearTimeout(timer)}
+ },[count])
+ const r=state?.probe,q=r?.pending
+ async function act(op,d){
+    F('')
+    if(!await a.act(op,d))F('未完成，请核对账号、请求编号或期限。')
+    C(n=>n+1)
+ }
+ return <details className="waInfo" open={q?true:undefined}>
+   <summary>独立验证 Codex 工具授权{q?' · 等待确认':''}</summary>
+   <div className="waGrant">
+     <p>此测试会使用一次真实 Codex 轮次，费用未知。工作目录为空，不含项目。只允许新增一次指定的测试文本，其他操作全部拒绝。</p>
+     <details><summary>查看完整测试要求</summary><p>{state?.text}</p></details>
+     {r&&<div>{r.note||'等待原生请求…'}　{r.files?.join('、')}</div>}
+     {q&&<div className="waForm">
+       <b>新增 {q.file}</b>
+       <small>本机 permission-tests / {r.id}　内容仅一行 {q.content}</small>
+       <small>请求 {q.request}　轮次 {short(q.turn)}　60 秒未确认自动拒绝。</small>
+       <div className="dActions">{(q.permitted?['decline','accept']:['decline']).map(decision=>
+        <button key={decision} className={decision==='accept'?'dOutline':'dPrimary'} disabled={!!a.busy}
+         onClick={()=>act('permissionDecision',{id:r.id,ticket:q.ticket,digest:q.digest,decision,confirm:true})}>{decision==='accept'?'仅批准这一次':'拒绝本次请求'}</button>)}</div>
+     </div>}
+     {r?.events.filter(v=>v.kind==='native.decision').map(e=><small key={e.request}>原生请求 {e.request}　{e.decision==='accept'?'已批准一次':'已拒绝'}</small>)}
+     {r?.state!=='running'&&<button className="dOutline" disabled={host?.status!=='ready'||!!a.busy} onClick={()=>act('permissionProbe',{alias:host?.alias,confirm:true,consent:true})}>授权一次隔离验证</button>}
+     {failure&&<span className="dCaution" role="alert">{failure}</span>}
+   </div>
+ </details>
+}
+export function Providers(){
+ const {assignments:a}=useDesk()
+ const codex=a.providers.find(v=>v.provider==='codex'&&v.status==='ready')
+ return <>
+   {['codex','workbuddy-cloud','workbuddy-local'].map(id=>{
+     const v=a.providers.find(r=>r.provider===id)
+     return <div key={id} title={v?.note}><b>{names[id]}</b><span>{v?.version} {channel(v)}</span></div>
+   })}
+   {a.testProfile&&<small>Codex 接入测试指定 6.3a · 中档。宿主未确认时停止。</small>}
+   <button className="dSubtle" disabled={!!a.busy} onClick={()=>a.act('probe')}><RefreshCw size={14}/>{a.busy==='probe'?'正在检查授权…':'检测外部 Agent'}</button>
+   {a.providers.filter(v=>v.provider.startsWith('workbuddy-')&&v.channel).map(v=><BuddyConnection key={v.channel} v={v}/>)}
+   {codex&&<><button className="dSubtle" disabled={!!a.busy} onClick={()=>a.act('lockCodex',{alias:codex.alias,confirm:true})}>锁定本机 Codex 记录</button>
+   <small>切换账号前可先锁定。将隐藏原始回信和宿主编号。已发出的任务不会自动中断。</small></>}
+   <ToolPermission key={(codex?.at||'')+(codex?.alias||'')}/>
+   <small>{a.providers[0]?.at?'上次检测 '+stamp(a.providers[0].at)+'。执行前会重新确认当前身份。':'检测只读取授权状态，不发送工程。'}</small>
+   {a.warn&&<p role="alert" className="dCaution">{a.warn}</p>}
+ </>
+}
+export function PlanDialog(){
+ const {pop,ui,edit,assignments:a,focusInput,group}=useDesk()
+ const {p}=useApp()
+ const [wbChannel,WC]=useState('cloud'),[parts,WP]=useState('')
+ const buddy=/workbuddy/i.test(ui.draft)&&/手册|数据表|规格书|替代料|等效替换|datasheet/i.test(ui.draft)
+ const modal=useRef(),[inputs,I]=useState({choices:[],controllers:[]}),[actor,A]=useState('auto'),[planners,L]=useState([]),[nets,N]=useState([]),[controller,C]=useState(''),[fault,F]=useState('')
+ function close(){pop('');focusInput()}
+ useLayoutEffect(()=>{
+   const el=modal.current;el.showModal()
+   let valid=true
+   a.remote('inputs').then(data=>{
+      if(!valid)return
+      I({...data,loaded:true})
+      const match=data.branches?.find(v=>v.key===data.target)
+      const desired=requestedBus(ui.draft).controllers
+      if(match)C(match.controller)
+      else if(data.controllers.length===1)C(data.controllers[0])
+      else if(desired.length===1&&data.controllers.includes(desired[0]))C(desired[0])
+      const cited=ui.refs.filter(r=>r.type==='net').map(r=>r.ref)
+      N(cited.length?data.choices.filter(n=>cited.includes(n)):match?.nets?.length===2?match.nets:data.choices.length===2?data.choices:[])
+   }).catch(e=>{if(valid)F(e.message)})
+   return()=>{valid=false;el.close()}
+ },[])
+ async function plan(){
+   const ok=await a.act('plan',{provider:actor,planners,scope:{nets,controller,...(buddy?{channel:wbChannel,parts:parts.split(/[\s,，、;；]+/).filter(Boolean)}:{})}})
+   if(ok)close()
+   else F('创建未完成。请检查原文、引用和本次选区。')
+ }
+ const signal=/引脚|管脚|固件|SDA|SCL|I[²2]C|线序|GPIO/i.test(ui.draft)
+ return <dialog ref={modal} className="deskDialog waDialog" aria-label="新建委托" onCancel={e=>{e.preventDefault();close()}}>
+  <div><HeaderRow title="新建委托" close={close}/>
+    <div className="waForm">
+      <small>{p.name}　/　{p.rev}　/　{group.thread.title}</small>
+      <label>本轮原文<textarea aria-label="委托原文" rows={3} value={ui.draft} onChange={e=>edit({draft:e.target.value},100)} placeholder="例如，请 Codex 核对 I2C2 固件引脚，再查 C8 库存。"/></label>
+      <label>引脚核对与工程问答<select value={actor} aria-label="委托执行者" onChange={e=>A(e.target.value)}>{['auto','codex','workbuddy','local','human'].map(k=><option key={k} value={k}>{names[k]}</option>)}</select></label>
+      {buddy&&<BuddyForm p={p} channel={wbChannel} setChannel={WC} parts={parts} setParts={WP}/>}
+      {signal&&<>
+         {!!inputs.controllers.length&&<label>固件控制器<select aria-label="固件控制器" value={controller} onChange={e=>C(e.target.value)}><option value="">请指定</option>{inputs.controllers.map(c=><option key={c}>{c}</option>)}</select></label>}
+         {!!inputs.branches?.length&&!inputs.target&&<small>配置包含多个目标。可先记录委托，再点“补充资料”选择分支。</small>}
+         {!inputs.loaded?<small>正在读取工程选区…</small>:inputs.choices.length>0?<fieldset><legend>选取同一总线的 SDA 和 SCL</legend><div>{inputs.choices.map(n=><label key={n}><input type="checkbox" checked={nets.includes(n)} onChange={e=>N(e.target.checked?[...nets,n]:nets.filter(v=>v!==n))}/>{n}</label>)}</div></fieldset>:<small>缺 PCB 网络，先保存要求，再补齐资料。</small>}
+      </>}
+      <details className="waInfo">
+         <summary>本机模型协助拆分 {planners.length?' · 已选 '+planners.length+' 个':''}</summary>
+         <div className="waGrant">
+         {inputs.planners?.map(v=><label className="dRow" key={v.id}><input type="checkbox" disabled={!v.installed} checked={planners.includes(v.id)} onChange={e=>L(e.target.checked?[...planners,v.id]:planners.filter(x=>x!==v.id))}/>{v.name}　{v.installed?(planners.indexOf(v.id)===0?'先拆分':planners.includes(v.id)?'再复核':'可用'):'未安装'}</label>)}
+         <small>按勾选顺序执行。仅处理本机原话和上一步的拆分结果，各自需要确认。原文最多 500 字。</small>
+         </div>
+      </details>
+      <small>这一步只拆分任务。发送给外部 Agent 前，可逐项检查资料范围并授权。未点名的可计算任务由本机处理。</small>
+      {(fault||a.warn)&&<div className="dCaution" role="alert">{a.warn||fault}</div>}
+      <div className="dActions"><button className="dLink" onClick={close}>返回草稿</button><span className="dGrow"/>
+       <button className="dPrimary" disabled={!!a.busy||!inputs.loaded||!ui.draft.trim()||ui.draft.length>2500} onClick={plan}>生成分工清单 <ArrowRight size={15}/></button></div>
+    </div>
+  </div>
+ </dialog>
+}
+
+function Answer({t,j,stale}){
+ const {assignments:a,locate}=useDesk()
+ const [doc,D]=useState(null)
+ const result=t.result
+ async function jump(f){
+    const d=await a.act('source',{attempt:j.id,pointer:f.id})
+    if(!d)return
+    D(d)
+    locate(d.part,d.type,{sheet:d.type==='sch'?'schematic:'+d.doc:''})
+ }
+ return <div className="waGrant" aria-label="工程问答结果">
+    <b>可定位的工程事实</b>
+    {result.facts.map(f=><div key={f.id} className="waFact">
+      <span>{f.text}</span>
+      <button disabled={stale} className="dLink" onClick={()=>jump(f)}><Link2 size={13}/>{f.origin.type==='sch'?f.origin.page:'PCB'} L{f.origin.line}</button>
+    </div>)}
+    {!stale&&doc&&<div className="waCode" aria-label="原始图纸行">
+       <div className="dRow"><b>{doc.file} L{doc.line}</b><small>{short(doc.fileHash)}</small><span className="dGrow"/><Icon icon={X} label="收起图纸原行" onClick={()=>D(null)}/></div>
+       <pre>{doc.excerpt}</pre>
+    </div>}
+    {result.difference?.info&&<small>{result.difference.from} → {result.difference.to}　对照分支快照 {short(result.difference.hash)}</small>}
+    {!!result.hypotheses.length&&<><b>模型推测 · 未证实</b>{result.hypotheses.map((v,i)=><div key={i}>{v}</div>)}</>}
+    <b>仍然未知</b>
+    {result.limits.map(v=><div key={v}>{v}</div>)}
+    <b>下一步可补充</b>
+    {result.next.map((v,i)=><div key={i}>{v}</div>)}
+ </div>
+}
+function PinEvidence({t,j,stale}){
+ const {assignments:a,locate}=useDesk()
+ const [doc,D]=useState(null)
+ const {p}=useApp()
+ const r=t.result
+ async function code(row){
+    const d=await a.act('source',{attempt:j.id,net:row.net,line:row.line})
+    if(d)D(d)
+ }
+ return <>
+   {r.evidence.map(row=><div className="waEvidence" key={row.net}>
+     <div className="dRow"><b>{row.net}</b><span className="dGrow"/><span className={row.state==='match'?'waGreen':'waAlert'}>{row.firmwarePin} · {({match:'标注一致',conflict:'冲突',unknown:'未知'})[row.state]}</span></div>
+     <div className="dActions">{row.targets.map(v=><button className="dLink" disabled={stale||!v.id||p.g?.parts.find(c=>c.ref===v.ref)?.id!==v.id} title={'PCB 原件第 '+v.line+' 行 · '+v.id}
+       key={v.ref+'.'+v.pin} onClick={()=>locate(v.ref,'pcb')}><ScanLine size={14}/>{v.ref}.{v.pin}</button>)}
+       <button className="dLink" onClick={()=>code(row)} disabled={stale}><FileCode2 size={14}/>{row.source} L{row.line}</button></div>
+   </div>)}
+   {!stale&&doc&&doc.project===p.id&&doc.hash===p.files.fw?.hash&&<div className="waCode" aria-label="原始源码">
+      <div className="dRow"><b>{doc.file}</b><small>{short(doc.hash)}</small><span className="dGrow"/><Icon icon={X} label="收起原始源码" onClick={()=>D(null)}/></div>
+      <pre>{doc.lines.map(line=><span key={line.line} data-line={line.line} className={line.line===doc.line?'waFocus':''}><i>{line.line}</i>{line.text}</span>)}</pre>
+   </div>}
+   {!!r.unknowns?.length&&<details className="waInfo"><summary>主机提出的待核实事项 · {r.unknowns.length}</summary>{r.unknowns.map((v,i)=><div key={i}>{v}</div>)}</details>}
+ </>
+}
+function Handoff({t,run}){
+ const [actor,A]=useState(t.provider==='human'?'local':'human'),[note,N]=useState('')
+ return <div className="waForm">
+    <label>转交给<select aria-label="转交给" value={actor} onChange={e=>A(e.target.value)}>{['human','local','codex','workbuddy'].filter(k=>k!==t.provider).map(k=><option key={k} value={k}>{names[k]}</option>)}</select></label>
+    <label>转交原因<input value={note} onChange={e=>N(e.target.value)} maxLength={240}/></label>
+    <small>保留旧记录。原授权随转交撤销，不转移登录信息。再次发出需另行授权。</small>
+    <button className="dOutline" disabled={!note.trim()} onClick={()=>run('handoff',{provider:actor,reason:note,confirm:true})}>确认转交</button>
+ </div>
+}
+function Human({run}){
+ const {p}=useApp()
+ const [hash,H]=useState(''),[note,N]=useState('')
+ return <div className="waForm">
+   <label>依据资料<select value={hash} onChange={e=>H(e.target.value)}><option value="">请指定本版资料</option>{Object.entries(p.files).map(([k,v])=><option key={k} value={v.hash}>{v.name}</option>)}</select></label>
+   <label>工程师意见<textarea value={note} onChange={e=>N(e.target.value)} rows={3} maxLength={1000}/></label>
+   <button className="dOutline" disabled={!hash||!note.trim()} onClick={()=>run('human',{note,hash,confirm:true})}>保存人工复核记录</button>
+ </div>
+}
+function Authorize({t,run,prior}){
+ const {assignments:a}=useDesk()
+ const [pause,P]=useState(false),[remote,M]=useState('')
+ const host=a.providers.find(p=>p.provider==='codex')
+ const ready=host?.status==='ready'&&Date.now()-Date.parse(host.at)<1800000
+ const consent={digest:t.digest,consent:true,alias:host?.alias,pause}
+ return <div className="waGrant">
+   <div className="dRow"><ShieldCheck size={16}/><b>本次只发送以下工程片段</b></div>
+   {t.role==='question'?<>
+      <p>{t.context.question}</p>
+      {t.context.facts.map(f=><div key={f.id}>{f.id}　{f.text}</div>)}
+      {t.context.limits.map(s=><small key={s}>{s}</small>)}
+   </>:<>
+   {t.context.networks.map(n=><div key={n.net}>{n.net}　{n.pads.join(' · ')}{n.needsPinConfirmation?' · 引脚待确认':''}</div>)}
+   <div>{t.context.source}　{t.context.lines.length} 行</div>
+   <pre>{t.context.lines.map(s=>'L'+s.line+'  '+s.text).join('\n')}</pre>
+   </>}
+   <small>同时发送固定核对规则和随机任务号。禁用命令、文件与联网工具。资料将交给 Codex 服务处理。单轮最长 150 秒，费用未知。</small>
+   <div className="dRow"><span>{channel(host)} {host?.model}{host?.reasoningEffort==='medium'?' · 中档':host?.reasoningEffort?' · '+host.reasoningEffort:''}</span><span className="dGrow"/>
+   <button className="dLink" onClick={()=>a.act('probe')} disabled={!!a.busy}><RefreshCw size={14}/>{a.busy==='probe'?'检测中…':'检测 Codex'}</button></div>
+   {host&&<div className="dFine">{host.note}</div>}
+   {ready&&<>
+    {!t.epoch&&t.role==='signal'&&<details className="waInfo">
+      <summary>只读关联已有的 Codex 结果</summary>
+      <div className="waForm"><label>已授权线程编号<input aria-label="已授权线程编号" value={remote} maxLength={95} onChange={e=>M(e.target.value.trim())}/></label>
+      <small>仅核对本工作台创建的、同一账号且 PCB 和固件摘要完全一致的已结束线程。不会显示其他聊天或发送本轮内容。</small>
+      <button className="dOutline" disabled={!!a.busy||!remote} onClick={()=>run('attach',{remote,alias:host.alias,digest:t.digest,confirm:true})}>确认读取并核对</button></div>
+    </details>}
+    <label className="dRow"><input type="checkbox" checked={pause} onChange={e=>P(e.target.checked)}/>排队后暂停，5 分钟内可继续</label>
+    <div className="dActions">
+     {prior&&<button className="dPrimary" disabled={!!a.busy} onClick={()=>run('start',{...consent,resume:true})}>授权接续原线程</button>}
+     <button className={prior?'dOutline':'dPrimary'} disabled={!!a.busy} onClick={()=>run('start',consent)}>{pause?'授权并暂停':prior?'另开新线程':'授权本轮并发送'}</button>
+    </div></>}
+ </div>
+}
+const eventNames={'workbuddy.progress':'WorkBuddy 状态更新','workbuddy.acp.permission':'云端请求权限','workbuddy.confirmed':'处理外部确认','workbuddy.pc.sent':'消息已提交','workbuddy.acp.loaded':'云任务已加载','workbuddy.acp.end':'云任务结束','attempt.queued':'加入队列','dispatch.start':'开始派发','host.bound':'主机绑定','turn/started':'轮次开始','turn.sending':'发送最小资料','item/started':'主机开始处理','item/completed':'主机已处理','turn/completed':'主机结束','turn.steer.confirmed':'主机确认追加','turn.steer.requested':'发起追加','turn.steer.rejected':'追加被拒','acceptance.withdrawn':'撤回采纳权','evidence.checked':'复算原件','local.rules':'本机规则','restart.review':'重启待核','reconcile.history':'读取主机历史','interrupt.queued':'等待主机就绪后中断'}
+function downloadTransfer(doc,kind='交接'){
+ const file=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'})
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(file)
+ a.download='BoardPilot-'+kind+'-'+doc.id+'.json'
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+function Receipt({j}){
+ const {assignments:a}=useDesk()
+ const [value,V]=useState(null)
+ useEffect(()=>{
+   const clear=()=>{if(document.hidden)V(null)}
+   document.addEventListener('visibilitychange',clear)
+   return()=>document.removeEventListener('visibilitychange',clear)
+ },[])
+ if(j.restricted)return <button className="dLink" disabled={!!a.busy} onClick={()=>a.act('probe')}>检测原账号后查看历史</button>
+ return <>
+  <button className="dLink" onClick={async()=>V(value?null:await a.act('history',{attempt:j.id}))}>{value?'收起完整记录':'完整记录与最终消息'}</button>
+  {value&&<div className="waCode">
+    {value.events.map(e=><div key={e.seq}>#{e.seq}　{stamp(e.at)}　{eventNames[e.kind]||e.kind} {e.body.type||e.body.status||e.body.note||e.body.why}</div>)}
+    {value.message&&<><p>{value.message.correlation==='local'&&j.context?.channel==='cloud'?'本地关联':'宿主消息'} {value.message.item} · {short(value.message.hash)}</p><pre>{value.message.text}</pre></>}
+  </div>}
+ </>
+}
+function HistoryLog({t}){
+ const {assignments:a}=useDesk()
+ return <details className="waInfo"><summary>运行记录 · {t.attempts.length} 轮</summary>
+    {t.attempts.map(j=><div className="waHistory" key={j.id}>
+      <b>{names[j.provider]}　#{j.epoch}　{status[j.state]}　{j.model}{j.reasoningEffort==='medium'?' · 中档':j.reasoningEffort?' · '+j.reasoningEffort:''}</b>
+      <div>本地 {j.id}</div>
+      {j.remote&&<div>{j.provider==='workbuddy'?(j.context?.channel==='local'?'消息':'云任务'):'线程'} {j.remote}</div>}{j.turn&&<div>{j.provider==='workbuddy'?'本地关联':'轮次'} {j.turn}</div>}
+      <div>输入 {short(j.input)} · {stamp(j.created)} · {j.binding?'只读绑定，未新建轮次':['codex','workbuddy'].includes(j.provider)?'费用未知':'本机'}</div>
+      {j.reason&&<div>{j.reason}</div>}
+      {!j.restricted&&a.events.filter(e=>e.attempt===j.id&&e.kind!=='delta'&&e.kind!=='provider.restricted').slice(-3).map(e=><div key={e.seq}>{e.at.slice(11,19)} UTC　{eventNames[e.kind]||e.kind} {e.body.type||e.body.status||e.body.note||e.body.why}</div>)}
+      <Receipt j={j} key={j.id+!!j.restricted}/>
+    </div>)}
+ </details>
+}
+
+function Requirement({t,Purchase,archived}){
+ const {go}=useApp()
+ const {assignments:a}=useDesk()
+ const [open,O]=useState(''),[note,N]=useState('caution')
+ const j=t.attempts[0]
+ const fresh=t.state!=='stale'&&!archived
+ const live=j&&['queued','stopping','sending','running','unknown','paused'].includes(j.state)
+ const active=j&&['queued','sending','running','stopping'].includes(j.state)
+ const last=j&&a.events.filter(e=>e.attempt===j.id).at(-1)
+ const model=t.role==='model'
+ const canRun=!t.inherited&&fresh&&!live&&t.provider!=='human'&&(t.state!=='blocked'||j||t.provider==='workbuddy'&&t.context)&&(
+    ['codex','workbuddy'].includes(t.provider)&&!!t.context||t.provider==='local'||model)
+ const budget=t.epoch<t.budget
+ const result=t.result
+ async function run(op,opts={}){
+    const ok=await a.act(op,{item:t.id,epoch:t.epoch,...(j?{attempt:j.id}:{}),...opts})
+    if(ok)O('')
+ }
+ function flip(k){O(k===open?'':k)}
+ const conflicts=result?.evidence?.filter(row=>row.state==='conflict').length
+ const jLabel=archived?'历史记录':!fresh?'已失效':conflicts?'已核对 · '+conflicts+' 处冲突':t.adopted||t.inherited?.adopted?'已采纳':status[live?j.state:t.state]
+ const prior=j?.provider==='codex'&&!j.binding&&j.turn&&j.remote&&!t.transfers?.some(k=>k.prior===j.id)
+ return <section className="waItem" aria-label={t.title} data-state={t.state} data-attempt={j?.state}>
+    <div className="dRow">
+      {active?<LoaderCircle className="dSpin" size={16}/>:t.state==='verified'&&!conflicts&&fresh?<CircleCheck className="waGreen" size={16}/>:<Clock size={15}/>}
+      <b>{t.title}</b><span className="dFine">{names[t.provider]}</span><span className="dGrow"/>
+      <span className={conflicts?'waAlert':!fresh?'dFine':t.state==='verified'?'waGreen':['blocked','stale'].includes(t.state)?'waAlert':'dFine'}>{jLabel}</span>
+    </div>
+    {t.reason&&<div className="dFine">{t.reason}</div>}
+    {t.inherited&&<small>沿用原核验 {short(t.inherited.proof)}　{t.inherited.adopted?'原记录已采纳':'未授予写入权'}　原运行 {short(t.inherited.attempt)}</small>}
+    {t.reused&&<div className="dFine">依赖资料未变，保留以上复算结果。</div>}
+    {t.transfers?.map(k=><details className="waInfo" key={k.id}><summary>{names[k.from]} → {names[k.to]}　{k.note}</summary>
+       <p>{k.original}</p><p>还需核对　{k.remaining.join('、')}</p>
+       <div>原始范围　{short(k.baseline)}　引用 {k.evidence?.length||0} 项</div>
+       <button className="dLink" onClick={()=>downloadTransfer(k)}>保存本机交接记录</button></details>)}
+    {active&&last&&<div className="waLive" role="status">{last.kind==='delta'?'正在返回结构化结果…':eventNames[last.kind]||last.kind} · #{last.seq}</div>}
+    {t.provider==='workbuddy'&&<BuddyStatus j={fresh?j:null} run={run} result={result}/>}
+    {result?.mode==='question'&&<Answer t={t} j={j} stale={!fresh}/>}
+    {result?.evidence&&<PinEvidence t={t} j={j||{id:t.inherited?.attempt}} stale={!fresh}/>}
+    {fresh&&t.provider==='codex'&&result?.verified&&result.evidence?.some(k=>k.state==='conflict')&&<button className="dLink" onClick={()=>go('decisions')}>到决策中心核对引脚</button>}
+    {result?.rows&&t.role==='procurement'&&<Purchase value={result}/>}
+    {result?.checks?.map(r=><div key={r.net}>{r.net}　{r.firmwarePin||'未知'}　{r.line?'L'+r.line:''}　{({match:'标注一致',unknown:'待核对',conflict:'冲突'})[r.state]}</div>)}
+    {result?.advice&&<details className="waInfo"><summary>固件建议 · 只读{!fresh?' · 旧版本':''}</summary>
+       {result.advice.map(v=><p key={v.net}>{v.net} {v.line?'L'+v.line:''}　{v.note}</p>)}
+    </details>}
+    {result?.by&&<p>{result.by}　{result.note}　{result.file} · {short(result.hash)}</p>}
+    {result?.coverage&&<div className="waGrant">
+       {result.coverage.map((v,i)=><div key={i} className="dRow"><b>{v.title}</b><span className="dGrow"/><span className={v.present?'':'waAlert'}>{v.present?'已识别':'漏项，原任务保留'}</span></div>)}
+       <small>{result.observed.provider} · {result.transport.tool} · {short(result.observed.digest)}</small>
+       <details className="waInfo"><summary>查看本机模型原文</summary><pre>{result.observed.raw}</pre></details>
+    </div>}
+    {result&&result.mode!=='question'&&!result.coverage&&!result.evidence&&!result.rows&&!result.checks&&!result.by&&<details className="waInfo"><summary>本机计算明细</summary><pre>{JSON.stringify(result,null,2)}</pre></details>}
+    <div className="dActions">
+     {canRun&&budget&&<button className="dOutline" disabled={!!a.busy} onClick={()=>model?run('start',{consent:true}):t.provider==='local'?run('start'):flip('grant')}><Play size={14}/>{model?'授权本轮本机'+t.title:t.provider==='local'?'本机复算':open==='grant'?'收起外发范围':'核对外发范围'}</button>}
+     {canRun&&!budget&&<button className="dLink" disabled={!!a.busy||t.budget>=10} onClick={()=>flip('budget')}>增加 1 轮预算</button>}
+     {fresh&&t.provider==='human'&&<button className="dLink" onClick={()=>flip('human')}>填写人工意见</button>}
+     {fresh&&t.state==='verified'&&result?.proof&&!t.adopted&&!t.inherited?.adopted&&<button className="dOutline" disabled={!!a.busy} onClick={()=>run('adopt',{proof:result.proof})}><Check size={14}/>采纳静态核对</button>}
+     {j?.state==='queued'&&<button className="dLink" onClick={()=>run('pause')}>暂停排队</button>}
+     {j?.state==='paused'&&!j.restricted&&fresh&&<button className="dOutline" onClick={()=>run('continue')}>继续执行</button>}
+     {model&&j?.state==='running'&&<button className="dLink" onClick={()=>run('pause')}>暂停本机模型</button>}
+     {j?.provider==='codex'&&j.role==='signal'&&j?.state==='running'&&!j.restricted&&fresh&&<button className="dLink" onClick={()=>flip('steer')}>追加要求</button>}
+     {j?.state==='unknown'&&<button className="dOutline" disabled={!!a.busy} onClick={()=>run('reconcile')}>核对原生历史</button>}
+     {live&&!['unknown','stopping'].includes(j.state)&&<button className="dOutline" onClick={()=>run('interrupt')}><Square size={12}/>{['queued','paused'].includes(j.state)?'取消派发':j.provider==='workbuddy'?'停止本地接纳':'中断任务'}</button>}
+     {fresh&&!model&&(!live||j.state==='paused')&&<button className="dLink" onClick={()=>flip('handoff')}><UserRound size={14}/>转交</button>}
+     <span className="dGrow"/><small>轮次 {t.epoch} / {t.budget}</small>
+    </div>
+    {open==='grant'&&canRun&&budget&&(t.provider==='workbuddy'?<BuddyGrant t={t} j={j} run={run}/>:<Authorize t={t} prior={prior} run={run}/>)}
+    {open==='budget'&&canRun&&!budget&&<div className="waGrant">只增加可用轮次。费用未知，每次发送仍需授权。
+      <button className="dOutline" disabled={!!a.busy} onClick={()=>run('budget',{budget:t.budget,confirm:true})}>确认增加至 {t.budget+1} 轮</button></div>}
+    {fresh&&open==='human'&&<Human run={run}/>}
+    {fresh&&open==='handoff'&&<Handoff t={t} run={run}/>}
+    {fresh&&open==='steer'&&j?.state==='running'&&<div className="waForm">
+       <label>只向当前轮次追加<select value={note} onChange={e=>N(e.target.value)}><option value="caution">区分引脚标注与电气事实</option><option value="separate">分列 SDA 与 SCL 及源码行号</option></select></label>
+       <button className="dOutline" onClick={()=>run('steer',{expectedTurn:j.turn,confirm:true,note})}>确认追加至 {short(j.turn)}</button>
+    </div>}
+    {!!t.attempts.length&&<HistoryLog t={t}/>}
+ </section>
+}
+function ContinueRequest({r}){
+ const {assignments:a,ui,savedVersion}=useDesk()
+ const qty=r.plan.supply?.quantities
+ const one=qty?.length===1&&r.plan.supply.total>0
+ const [lot,L]=useState(one?String(qty[0].n):'')
+ const ready=Number.isSafeInteger(Number(lot))&&Number(lot)>0&&Number(lot)<=1000000&&Number(lot)!==qty?.[0]?.n
+ async function revise(change){
+    const current=change==='refs'?await savedVersion():null
+    const v=await a.act('revise',{previous:r.id,base:a.base,confirm:true,change,...(change==='batch'?{lot:Number(lot)}:change==='refs'?{version:current}:{})})
+    if(v?.request)a.target(r.thread,v.request)
+ }
+ if(r.successor)return <button className="dLink" onClick={()=>a.target(r.thread,r.successor)}>查看后续委托 · {short(r.successor)}</button>
+ return <details className="waInfo">
+    <summary>接着核对 · 改批量或更新依据</summary>
+    <div className="waForm">
+      <small>保留原记录、约束和未完成项。只沿用可复核的独立证据。下一轮仍需另行授权。</small>
+      {one&&<div className="dRow"><label>新批量（{qty[0].unit}）<input type="number" min="1" max="1000000" value={lot} onChange={e=>L(e.target.value)}/></label>
+      <button className="dOutline" onClick={()=>revise('batch')} disabled={!ready||!!a.busy}>按新批量接续</button></div>}
+      {r.baseline.id!==a.base&&<button className="dOutline" disabled={!!a.busy} onClick={()=>revise('refresh')}>按当前工程重新比较</button>}
+      {!!ui.refs.length&&<button className="dOutline" disabled={!!a.busy} onClick={()=>revise('refs')}>改用草稿中的 {ui.refs.length} 处引用</button>}
+    </div>
+ </details>
+}
+function Brief({r}){
+ const {assignments:a,locate}=useDesk()
+ const v=r.summary,receipt=v.receipt
+ const mm=n=>(n/1000).toFixed(3)
+ async function download(){
+   const res=await a.act('report',{request:r.id})
+   if(res?.document)downloadTransfer(res.document,'工程对账')
+ }
+ return <section aria-label="工程对账表" className="waBrief">
+    <div className="dRow"><b>工程对账表</b><span className="dGrow"/><small>{v.verified?'副本已重开核对':'尚未取得有效回执'}</small></div>
+    {v.verified?<div className="waBriefTable">
+       {receipt.positions.map(t=><div key={t.id}><b>{t.name}</b><span>{mm(t.from.x)} → {mm(t.readback.x)} mm</span><small>偏差 {t.error} µm</small></div>)}
+       <div><b>新增问题</b><span>规则 {receipt.drc.added}　飞线 {receipt.rats.added}</span><small>副本 {short(receipt.result)}</small></div>
+    </div>:<div className="waAlert">{v.note}</div>}
+    {v.supply.slice(0,4).map((t,i)=><div key={i} className="waBill"><b>{t.ref} · {t.lot} {t.unit}</b>　需 {t.demand??'未知'}，库存 {t.stock??'未知'}，缺口 {t.gap??'未知'}　{t.exercise?<b className="waAlert">离线练习</b>:t.expired?'报价过期':'本机资料'}</div>)}
+    {v.supply.length>4&&<small>其余 {v.supply.length-4} 条见下方采购明细</small>}
+    {(v.open.length>0||v.conflicts>0)&&<div className="waAlert">{[v.conflicts?v.conflicts+' 处引脚冲突未处理':'',...v.open.map(t=>names[t.provider]+' · '+t.title+' 未完成')].filter(Boolean).join('　')}</div>}
+    <small>{v.verified?'原件、网络、安装孔与物料核对未变。':''}本单未改固件、未下单，未获生产许可。</small>
+    <div className="dActions">
+      {v.job&&<button className="dLink" onClick={()=>locate('order/'+v.job,'changes')}>打开副本回执</button>}
+      <button className="dLink" onClick={()=>a.target(r.thread,v.order)}>查看执行单</button>
+      {v.verified&&<button className="dOutline" disabled={!!a.busy} onClick={download}>{a.busy==='report'?'正在比对目录…':'复核文件并下载对账表'}</button>}
+    </div>
+ </section>
+}
+export function Assignment({r,Purchase}){
+ const {assignments:a,follow,edit,ui,focusInput,locate}=useDesk()
+ return <article className="dTurn waAssignment" data-request={r.id}>
+    {r.refs?.length>0&&<div className="dTurnRefs">{r.refs.map((v,i)=><button key={i} onClick={()=>follow(v)}><Link2 size={13}/>{v.label}</button>)}</div>}
+    {r.revision&&<button className="dLink" onClick={()=>a.target(r.thread,r.revision.parent)}>回看原委托 · 沿用 {r.revision.carried.length} 项，重核 {r.revision.renewed.length} 项，待处理 {r.revision.remaining.length} 项</button>}
+    <div className="dRequest">{r.plan.source}</div>
+    <div className="dRow waHeading"><Workflow size={16}/><b>{r.successor?'历史委托':'委托进度'}</b>{r.successor?<button className="dLink" onClick={()=>a.target(r.thread,r.successor)}>打开后续委托</button>:r.summary?<small>{r.summary.covered} / {r.summary.required} 项有核对结果</small>:<small>{r.items.filter(t=>t.required&&t.state==='verified').length} / {r.items.filter(t=>t.required).length} 项工程结果已核验</small>}<span className="dGrow"/>
+      <Icon label="刷新委托进度" icon={RefreshCw} onClick={a.refresh}/></div>
+    {r.plan.constraints.length>0&&<div className="dCaution">本轮约束　{r.plan.constraints.map(t=>t.text).join(' · ')}</div>}
+    {r.plan.unknown.length>0&&<div className="dCaution">未分配，需确认　{r.plan.unknown.join('、')}</div>}
+    {r.summary?<Brief r={r}/>:r.plan.move?.kind==='native-relative'?<div className="waForm">
+      <b>原生锚点预览 · X 向右为正</b>
+      {r.plan.move.actions.map(o=><div className="dRow" key={o.id}><b>{o.name}</b><small>{short(o.id)}</small>
+        <span className="dGrow"/><span>{(o.from/1000).toFixed(3)} → {((o.from+o.x)/1000).toFixed(3)} mm</span></div>)}
+      <small>基于当前 PCB 的相对位移。未校准开孔中心，未写板。原生副本仍需检查碰撞和重铺范围。</small>
+      <button className="dOutline" disabled={!!r.successor} onClick={()=>locate('intent/'+r.id,'changes')}>{r.successor?'请从新版委托继续':'带入完整工程核对'}</button>
+    </div>:r.plan.move&&!r.plan.move.error&&<div className="dFine">只读预览　{r.plan.move.center} → {r.plan.move.target} mm　未写板</div>}
+    <Materials r={r}/>
+    {r.nativeOrder?<div className="waForm">
+       <button className="dLink" onClick={()=>a.target(r.thread,r.nativeOrder.previous)}>回看原预览与固件建议</button>
+       {r.items.map(t=><div key={t.id}>{t.title}　{status[t.state]}</div>)}
+       <div className="dFine">{r.items[0]?.reason}　执行单 {short(r.nativeOrder.job)}</div>
+       <button className="dOutline" onClick={()=>locate('order/'+r.nativeOrder.job,'changes')}>前往变更核对副本</button>
+    </div>:r.items.filter(t=>!r.summary||!['layout','silk'].includes(t.role)).map(t=><Requirement key={t.id} t={t} archived={!!r.successor} Purchase={Purchase}/>)}
+    <details className="waInfo"><summary>原句和责任人 · 基线 {short(r.baseline.id)}</summary>
+       {r.items.map(t=><div key={t.id}>{names[t.provider]}　{t.spans.map(s=>s.text).join('、')}</div>)}
+       {r.plan.excluded.map((s,i)=><div key={i}>排除　{s.text}</div>)}
+       <div>委托 {r.id} · {stamp(r.at)}</div>
+       <button className="dLink" disabled={!!ui.draft} onClick={()=>{edit({draft:r.plan.source});focusInput()}}>复制原文到空白草稿</button>
+    </details>
+    {r.workflow&&<div className="dFine">来自委托模板 {short(r.workflow.digest)} · {r.workflow.changed?'已重绑不同输入':'已核对本机资料'} · 未继承批准</div>}
+    {!r.nativeOrder&&<ExportTemplate r={r}/>}
+    {!r.successor&&!r.nativeOrder&&<ContinueRequest r={r}/>}
+    {a.warn&&a.list[0]?.id===r.id&&<div role="alert" className="dCaution">{a.warn}</div>}
+ </article>
+}
+
+const category={all:'全部',attention:'待处理',active:'运行中',closed:'已核验'}
+export function WorkQueue(){
+ const {assignments:a,pop,choose,manage}=useDesk()
+ const {p}=useApp(),modal=useRef()
+ const [filter,F]=useState('all'),[search,S]=useState(''),[offset,O]=useState(0)
+ const [value,V]=useState(),[problem,P]=useState(''),[refresh,R]=useState(0)
+ const close=()=>pop('')
+ useLayoutEffect(()=>{const el=modal.current;el.showModal();return()=>el.close()},[])
+ useEffect(()=>{
+   let active=true,timer
+   async function read(){
+     try{
+        const r=await a.remote('inbox',{filter,search,offset})
+        if(active){V(r);P('');if(r.counts.active)timer=setTimeout(read,2400)}
+     }catch(e){if(active)P(e.message)}
+   }
+   timer=setTimeout(read,search?210:0)
+   return()=>{active=false;clearTimeout(timer)}
+ },[p.id,p.seq,filter,search,offset,refresh])
+ async function locate(r){
+   if(r.archived&&!await manage('restore',{thread:r.thread}))return P('请先保存草稿，再恢复原对话。')
+   a.target(r.thread,r.id)
+   await choose(p.id,r.thread)
+ }
+ return <dialog ref={modal} className="deskDialog waDialog waQueue" aria-label="项目委托" onCancel={e=>{e.preventDefault();close()}}>
+   <div><HeaderRow title="项目委托" close={close}/>
+    <div className="waForm">
+      <div className="dRow"><b>{p.name}</b><small>{p.variant} · {p.rev}</small><span className="dGrow"/><Icon icon={RefreshCw} label="重新读取项目委托" onClick={()=>R(n=>n+1)}/></div>
+      <ImportTemplate key={p.id+p.seq} close={close}/>
+      <input type="search" aria-label="搜索委托" placeholder="搜索原话、对话标题、执行者或任务编号" value={search} onChange={e=>{O(0);S(e.target.value)}}/>
+      <div className="waFilters">{Object.keys(category).map(k=><button key={k} aria-pressed={k===filter} onClick={()=>{F(k);O(0)}}>{category[k]} {value?.counts[k]??''}</button>)}</div>
+      {problem&&<div role="alert" className="dCaution">{problem}</div>}
+      {!value&&<p>读取本机记录…</p>}
+      {value&&!value.list.length&&<p>{filter!=='all'||search?'当前筛选下没有委托。':'还没有委托。在对话框输入工程要求，点“委托”即可预览分工。'}</p>}
+      {value?.list.map(r=><div key={r.id} className="waQueueRow">
+        <div className="dRow"><small>{r.title}　·　{stamp(r.at)}</small><span className="dGrow"/>{r.archived===1&&<small>已归档</small>}</div>
+        <b>{r.original}</b>{r.successor&&<small>已接续 · 原委托保留历史</small>}
+        <div className="waTaskLines">{r.tasks.map(t=><div className="dRow" key={t.id}>
+          <span>{t.title}</span><small>{names[t.provider]}</small><span className="dGrow"/>
+          <span className={t.conflicts?'waAlert':t.copy||t.state==='verified'?'waGreen':t.state==='stale'||t.state==='blocked'?'waAlert':''}>{t.copy?'已核验副本':t.conflicts?t.conflicts+' 处冲突':status[t.state==='active'?t.phase:t.state]||status[t.state]}</span>
+        </div>)}</div>
+        <button className="dLink" onClick={()=>locate(r)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>
+      </div>)}
+      {(offset>0||value?.more)&&<div className="dActions">
+        <button className="dLink" disabled={!offset} onClick={()=>O(n=>Math.max(0,n-30))}>上一页</button>
+        <button className="dLink" disabled={!value?.more} onClick={()=>O(n=>n+30)}>下一页</button>
+      </div>}
+    </div>
+   </div>
+ </dialog>
+}

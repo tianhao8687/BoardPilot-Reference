@@ -3,7 +3,7 @@ import { finger, id, now } from './store.mjs'
 import { scope, roles } from './project.mjs'
 import { dispatch } from './changes.mjs'
 import { executionInput } from './tasks.mjs'
-import { check, clean, int, quote } from '../core/sources.mjs'
+import { check, clean, int, quoteForSets } from '../core/sources.mjs'
 import { round } from '../core/board.mjs'
 import { checkModel } from './intent.mjs'
 import { explain } from './planner-contract.mjs'
@@ -42,7 +42,7 @@ function basis(p) {
     p.ref,
     p.lot,
     p.parts,
-    p.dnp,
+    p.dnp,p.assembly,p.omitted,
     p.candidate,
     p.fw,
     p.keep,
@@ -78,7 +78,7 @@ function reusable(p, role, lot) {
       return false
     if (role === 'procurement') {
       if (t.params.ref !== p.ref || t.params.lot !== lot) return false
-      if (finger(quote(p.parts, p.ref, lot, p.dnp)) !== finger(t.result.prices)) return false
+      if (finger(quoteForSets(p,lot)) !== finger(t.result.prices)) return false
     }
     return true
   })

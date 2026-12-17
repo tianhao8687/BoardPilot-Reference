@@ -1,21 +1,30 @@
 {
   "name": "boardpilot-local-lab",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
-  "description": "BoardPilot 硬件 Agent 工作台 · 公开参考原型",
+  "description": "BoardPilot 硬件 Agent 工作台 · 公开参考版",
   "engines": {
     "node": ">=24.0"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "node server/start.mjs",
+    "start": "node scripts/launch.mjs",
+    "start:offline": "node scripts/offline.mjs",
+    "start:codex": "node scripts/launch.mjs --test-codex",
     "test": "node scripts/accept.mjs",
-    "eda": "node scripts/eda.mjs",
     "examples": "node scripts/examples.mjs",
     "verify": "node scripts/verify-public.mjs",
     "smoke": "node tests/public-smoke.mjs",
-    "desk": "node scripts/quote-desk.mjs"
+    "check:names": "node scripts/check-names.mjs",
+    "selfcheck": "node scripts/offline.mjs --selfcheck",
+    "verify:inputs": "node tests/refactor/repair.mjs",
+    "ui:inputs": "node tests/refactor/input-recovery.mjs",
+    "ui:workbench": "node tests/refactor/public-workbench.mjs",
+    "ui:queue": "node tests/refactor/queue-qwiic.mjs",
+    "ui:launch": "node tests/refactor/launch.mjs",
+    "desk": "node scripts/quote-desk.mjs",
+    "eda": "node scripts/eda.mjs"
   },
   "dependencies": {
     "diff": "9.0.0",
@@ -30,6 +39,7 @@
     "axe-core": "4.14.1",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.0",
-    "prettier": "3.10.3"
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
   }
 }

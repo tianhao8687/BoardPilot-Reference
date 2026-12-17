@@ -1,0 +1,12 @@
+board,page,scope,net,ref,pin,state,unit,pad
+NODE-A,Power,local,SDA,U1,2,connected,A,2
+NODE-A,Power,local,SDA,R1,1,connected,,
+NODE-A,IO,local,SDA,U1,2,connected,B,7
+NODE-A,IO,local,SDA,R2,1,connected,,
+NODE-A,CLK,global,Power/SDA,TP4,1,connected,,
+NODE-A,CLK,global,Power/SDA,J2,1,connected,,
+NODE-A,CLK,global,GPIO,K3,1,connected,C,
+NODE-A,IO,local,,U1,3,nc,B,8
+NODE-A,IO,local,,C2,1,suspect,,
+NODE-A,IO,local,,U5,?,missing,,
+NODE-B,Power,local,SDA,U1,7,connected,,

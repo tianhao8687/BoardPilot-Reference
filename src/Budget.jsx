@@ -1,3 +1,5 @@
+import {Endurance}from'./Endurance'
+import {endurance}from'../core/endurance.mjs'
 import React, { useEffect, useState } from 'react'
 import { useApp, Sect, Field, Import, Evidence, Button, Tag, Notice, Table, money, KeyVal } from './shared'
 import {
@@ -138,13 +140,14 @@ export function Budget() {
   const sel = b.selected
   const update = (i, patch) =>
     set({ ...b, options: b.options.map((v, j) => (i === j ? { ...v, ...patch } : v)) })
-  let report,
+  let comparison,report,
     error,
     saved = false,
     transfer
   try {
     const normalized = normalizeBudget(b)
     report = evaluate(normalized)
+    comparison=endurance(p,normalized,analysis.budgetNeedsReview)
     saved = JSON.stringify(normalized) === JSON.stringify(p.plan.budget) && !analysis.budgetNeedsReview
     if (p.template) transfer = assessModule(p.template, normalized.options[sel])
   } catch (e) {
@@ -166,6 +169,7 @@ export function Budget() {
   const active = report?.options[sel]
   return (
     <>
+      <Endurance value={comparison} preview={!saved}/>
       <Sect
         title="电源与单板成本"
         action={

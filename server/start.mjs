@@ -1,3 +1,15 @@
+import {reserve,fingerprint,probe} from './instance.mjs'
+import{lessonAction}from'./lessons/run.mjs'
+import{Production}from'./production/run.mjs'
+import {conflictAction} from './agents/disputes.mjs'
+import {BuildJobs} from './firmware/jobs.mjs'
+import {claimWorkspace}from'./owner.mjs'
+import { NativeJobs } from './native/jobs.mjs'
+import { Work } from './agents/work.mjs'
+import { DesktopBridge } from './desktop.mjs'
+import { drawing, saveAnnotations, viewerPage } from './drawing.mjs'
+import { setupThreads, readThreads, editThread, threadPlan, threadContext, recordAction } from './threads.mjs'
+import { check } from '../core/sources.mjs'
 import { createServer } from 'node:http'
 import { resolve, extname } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -7,20 +19,47 @@ import { Controller } from './controller.mjs'
 import { inspectArchiveProject } from './intake.mjs'
 import { inspectFlow } from './workflow.mjs'
 import { inspectHost } from './planner-client.mjs'
-import { reviewAction, reviewFile } from './reviews.mjs'
+import { agenda } from './agenda.mjs'
+import { reviewAction, reviewFile, reviewState } from './reviews.mjs'
 import { Catalog, usage } from './catalog.mjs'
 import { pairInfo } from './quote-desk.mjs'
 const pairedCatalog = (root) => {
   const pair = pairInfo(root)
   return new Catalog(pair.port, 2200, pair.secret)
 }
-export function start(root = resolve('data'), port = 7419, source = null) {
+export function start(root = resolve('data-v06'), port = 7426, source = null) {
+  const release=claimWorkspace(root)
+  try{return startOwned(root,port,source,release)}
+  catch(e){release();throw e}
+}
+export async function launchLocal(root,port){
+  const server=await reserve(root,port)
+  if(!server)return null
+  let release
+  try{
+    release=claimWorkspace(root)
+    return startOwned(root,port,null,release,server)
+  }catch(e){
+    if(release)release()
+    server.close()
+    throw e
+  }
+}
+function startOwned(root,port,source,release,bound=null) {
+  const sign=fingerprint(root)
   const nonce = randomBytes(28).toString('hex')
   const html = readFileSync('dist/index.html', 'utf8').replace('SESSION_NONCE', nonce)
   const assets = new Map(
     ['/app.js', '/app.css', '/logo.svg'].map((name) => [name, readFileSync('dist' + name)]),
   )
   const app = new Controller(root)
+  setupThreads(app.db)
+  const desktop = new DesktopBridge(app.db)
+  const work = new Work(app.db,desktop)
+  const native = new NativeJobs(app.db,desktop)
+  const production = new Production(native)
+  const firmware = new BuildJobs(app.db,desktop)
+  let viewer
   let catalog = source || new Catalog()
   if (!source && process.env.BOARDPILOT_PAIR_QUOTES === '1') {
     try {
@@ -34,8 +73,9 @@ export function start(root = resolve('data'), port = 7419, source = null) {
     }
   }
   const initial = catalog.init()
-  const view = (id) => ({ ...app.state(id), catalog: catalog.info })
-  const server = createServer(async (req, res) => {
+  const view = (id) => { const v = app.state(id); return { ...v, catalog: catalog.info, desktop: desktop.summary(v.p.id) } }
+  const server = bound || createServer()
+  server.on('request', async (req, res) => {
     const allowed = '127.0.0.1:' + server.address().port
     const origin = 'http://' + allowed
     const end = (status, content, mime = 'application/json; charset=utf-8') => {
@@ -58,6 +98,12 @@ export function start(root = resolve('data'), port = 7419, source = null) {
       return end(403, { error: '只允许本地工作台' })
     try {
       const url = new URL(req.url, origin)
+      if (req.method === 'HEAD' && req.url === '/') return probe(req,res,sign)
+      if (req.method === 'GET' && url.pathname === '/viewer') {
+        viewer ??= viewerPage()
+        res.setHeader('Content-Security-Policy',viewer.csp)
+        return end(200,viewer.html,'text/html; charset=utf-8')
+      }
       if (req.method === 'GET' && url.pathname === '/') return end(200, html, 'text/html; charset=utf-8')
       if (req.method === 'GET' && ['/app.js', '/app.css', '/logo.svg'].includes(url.pathname))
         return end(
@@ -79,7 +125,7 @@ export function start(root = resolve('data'), port = 7419, source = null) {
         if (length > 12000000) return end(413, { error: '请求过大' })
         data.push(block)
       }
-      const { cmd, id, seq, body = {} } = JSON.parse(Buffer.concat(data).toString('utf8'))
+      const { cmd, id, seq, body = {}, threadId } = JSON.parse(Buffer.concat(data).toString('utf8'))
       if (cmd === 'launch') {
         await initial
         const state = view()
@@ -87,6 +133,27 @@ export function start(root = resolve('data'), port = 7419, source = null) {
         return end(200, state)
       }
       if (cmd === 'state') return end(200, view(id))
+      if (cmd === 'agendaSnapshot') {
+        const p = app.db.read(id)
+        check(p.seq === seq && !Object.keys(body).length, 'STALE_BASE · 请刷新当前工程')
+        return end(200, agenda(app.db, app.db.list(), reviewState(app.db,p)))
+      }
+      if (cmd === 'copy') return end(200,await native.handle(id,seq,body))
+      if (cmd === 'conflict') return end(200,conflictAction(app.db,id,seq,body,work.buddy))
+      if (cmd === 'faultLesson') return end(200,lessonAction(app.db,id,seq,body))
+      if (cmd === 'population') return end(200,await production.handle(id,seq,body))
+      if (cmd === 'fwBuild') return end(200,firmware.handle(id,seq,body))
+      if (cmd === 'work') return end(200,await work.handle(id,seq,body))
+      if (cmd === 'desktop') return end(200, await desktop.execute(id,seq,body))
+      if (['threads','thread','drawing','annotations','threadPlan'].includes(cmd)){
+        const p=app.db.read(id)
+        if(cmd==='threads') return end(200,readThreads(app.db,p,body))
+        if(cmd==='drawing') return end(200,drawing(app.db,p))
+        if(cmd==='annotations') return end(200,saveAnnotations(app.db,p,body))
+        if(cmd==='threadPlan' || ['check','cite'].includes(body.op)) check(p.seq===seq,'工程已变化，请刷新再核对')
+        if(cmd==='threadPlan') return end(200,threadPlan(app,p,body))
+        return end(200,editThread(app.db,p,body))
+      }
       if (cmd === 'reviewAction') {
         await reviewAction(app.db, id, seq, body)
         return end(200, view(id))
@@ -130,7 +197,7 @@ export function start(root = resolve('data'), port = 7419, source = null) {
       }
       if (cmd === 'download') {
         if (
-          ['module', 'routePlan', 'fit', 'workflow', 'sourceMap'].includes(body.type) &&
+          ['module', 'routePlan', 'fit', 'workflow', 'sourceMap', 'draft', 'patch','procurement','capacitor','retestPack','measureReport'].includes(body.type) &&
           app.db.read(id).seq !== seq
         )
           return end(409, { error: '工程已变化，请刷新并重新核对资料' })
@@ -142,9 +209,13 @@ export function start(root = resolve('data'), port = 7419, source = null) {
         return end(200, bytes, 'application/octet-stream')
       }
       if (cmd === 'agent') return end(200, app.action(id, seq, cmd, body))
+      await desktop.guard(id,seq,cmd,body)
+      const before=threadId ? app.db.read(id) : null
+      const context=before && threadContext(app.db,before,threadId)
       const current = ['selection', 'reselect', 'unlink'].includes(cmd)
         ? await app.links.execute(id, seq, cmd, body)
         : app.action(id, seq, cmd, body)
+      if(context && current===id) recordAction(app.db,before,context,cmd,body)
       if (
         cmd === 'navigate' &&
         body.compact === true &&
@@ -160,23 +231,28 @@ export function start(root = resolve('data'), port = 7419, source = null) {
       })
     }
   })
-  server.on('close', () => app.close())
-  server.listen(port, '127.0.0.1')
+  let closed=false
+  const dispose=()=>{
+    if(closed)return
+    closed=true
+    work.close()
+    const finish=()=>{try{app.close()}finally{release()}}
+    if(!native.running.size&&!firmware.runs.size)finish()
+    else Promise.allSettled([native.close(),firmware.close()]).finally(finish)
+  }
+  server.once('close',dispose)
+  server.once('error',()=>{if(!server.listening)dispose()})
+  if(!bound)server.listen(port, '127.0.0.1')
   return server
 }
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  const srv = start(
-    process.env.BOARDPILOT_DATA || resolve('data'),
-    Number(process.env.BOARDPILOT_PORT || 7419),
-  )
-  srv.on('error', (err) => {
-    console.error(
-      err.code === 'EADDRINUSE'
-        ? '端口被占用，请打开已有工作台或设置 BOARDPILOT_PORT'
-        : '启动失败 ' + err.code,
-    )
-    process.exitCode = 1
-  })
-  srv.on('listening', () => console.log('BoardPilot · http://127.0.0.1:' + srv.address().port + '/'))
-  process.on('SIGINT', () => srv.close())
+  try {
+    const port=Number(process.env.BOARDPILOT_PORT||7426)
+    const srv=await launchLocal(process.env.BOARDPILOT_DATA||resolve('data-v06'),port)
+    console.log((srv?'BoardPilot':'已运行的 BoardPilot')+' · http://127.0.0.1:'+port+'/')
+    if(srv)process.on('SIGINT',()=>srv.close())
+  } catch(e) {
+    console.error('启动失败 '+e.message)
+    process.exitCode=1
+  }
 }

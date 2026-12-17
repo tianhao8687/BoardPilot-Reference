@@ -1,0 +1,16 @@
+.capReview{color:#344b66;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.capReview details{margin:12px 0}
+.capReview summary{color:#204f95;cursor:pointer;font-weight:500}
+.capFields,.capItems{display:grid;gap:10px;margin:12px 0}
+.capFields{grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+.capFields input{max-width:100%}
+.capReview .field+.btn{margin-top:10px}
+.capItems{grid-template-columns:repeat(auto-fit,minmax(min(232px,100%),1fr))}
+.capItems article{background:#f8fafc;border:1px solid #dfe6ee;border-radius:7px;padding:13px 14px}
+.capItems .heading{margin-bottom:5px;color:#597087;font-size:12px}
+.capItems [data-result]{color:#8e4a0a}
+.capItems [data-result="不满足"]{color:#aa2c29}
+.capIssue{font-weight:500;color:#90451b}
+.capItems p,.capItems details{margin:6px 0 0}
+.capItems a{display:block;color:#1f56ab}
+.orderCheck{margin:12px 0 5px;border-top:1px solid #e0e5eb;padding-top:12px}

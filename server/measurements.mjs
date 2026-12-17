@@ -1,3 +1,6 @@
+import{zipSync}from'fflate'
+import{contactPins,retestSummary}from'../core/retest.mjs'
+import{attested}from'./firmware/attestation.mjs'
 import { readFileSync } from 'node:fs'
 import { check, clean, number, int, trace, csv } from '../core/sources.mjs'
 import { finger, now, id } from './store.mjs'
@@ -135,13 +138,20 @@ export function parseBP1(text) {
 }
 const identity = (p, t) =>
   finger([p.id, p.rev, p.variant, p.g?.doc, p.files.pcb?.hash, p.files.sch?.hash, t.name, t.tests, t.pin])
+const contactIdentity=(p,t)=>finger([p.id,p.rev,p.variant,p.board,p.g.doc,p.files.geometry.hash,p.files.sch.hash,t])
+const isoStamp=s=>{
+ const z=/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.\d{1,3})?)?(?:Z|[+-](\d\d):(\d\d))$/.exec(s)
+ if(!z||!Number.isFinite(Date.parse(s)))return false
+ const [year,month,day,h,m,sec=0,zh=0,zm=0]=z.slice(1).map(v=>v==null?0:Number(v))
+ return year>=1970&&month>=1&&month<=12&&day>=1&&day<=new Date(Date.UTC(year,month,0)).getUTCDate()&&h<24&&m<60&&sec<60&&(zh<14&&zm<60||zh===14&&zm===0)
+}
 export function measurementState(p, r) {
   const sample = p.samples.find((t) => t.id === r.sample),
-    signal = trace(p).find((t) => t.name === r.signal && t.tests.includes(r.point))
+    signal = r.contact?contactPins(p).find(t=>t.point===r.point&&t.signal===r.signal&&t.key===r.contact.key):trace(p).find((t) => t.name === r.signal && t.tests.includes(r.point))
   const stale =
     !sample ||
     !signal ||
-    r.net !== identity(p, signal) ||
+    r.net !== (r.contact?contactIdentity(p,signal):identity(p, signal)) ||
     sample.build !== r.build ||
     sample.part !== r.part ||
     sample.epoch !== r.epoch
@@ -169,14 +179,21 @@ export function addMeasurement(db, p, d) {
     sample.epoch === d.epoch && sample.build === d.build && sample.part === d.part,
     '实装或软件变化，请重新核对测量条件',
   )
-  const signal = check(
-    trace(p).find((t) => t.name === d.signal && t.tests.includes(d.point)),
-    '找不到所选网络与测试点',
-  )
-  check(
-    signal.pcb && signal.sch && signal.tests.length === 1 && signal.pin !== null,
-    '请先核对双侧网络和唯一测试点',
-  )
+  let signal,contact
+  if(d.contact){
+    check(d.kind==='scope'&&d.confirmContact===true,'请确认原始记录与实际采集引脚的对应关系')
+    check(!db.option('desktop-drift:'+p.id,null),'现场已变化，请先核对已保存的工程')
+    contact=check(contactPins(attested(db,p)).find(t=>t.key===d.contact&&t.signal===d.signal&&t.point===d.point),'引脚、测试点或原理图与 PCB 不符')
+  }else{
+    signal = check(
+      trace(p).find((t) => t.name === d.signal && t.tests.includes(d.point)),
+      '找不到所选网络与测试点',
+    )
+    check(
+      signal.pcb && signal.sch && signal.tests.length === 1 && signal.pin !== null,
+      '请先核对双侧网络和唯一测试点',
+    )
+  }
   const channel = clean(d.channel, '通道', 40),
     device = clean(d.device, '设备编号', 80)
   const raw = Buffer.from(d.base64, 'base64')
@@ -186,11 +203,7 @@ export function addMeasurement(db, p, d) {
   check(!/[\\/:*?"<>|]/.test(name) && name !== '.' && name !== '..', '文件名非法')
   const stamp = d.capturedAt ? clean(d.capturedAt, '采集时间', 55) : null
   if (stamp)
-    check(
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,3})?)?(Z|[+-]\d\d:\d\d)$/.test(stamp) &&
-        Number.isFinite(Date.parse(stamp)),
-      '使用带时区的 ISO 采集时间',
-    )
+    check(isoStamp(stamp),'使用日期有效且带时区的 ISO 采集时间')
   const hash = sha(raw),
     exercise =
       d.exercise !== false ||
@@ -211,8 +224,8 @@ export function addMeasurement(db, p, d) {
   const items = (p.measurements ??= [])
   check(items.length < 150, '工作区测量过多，请分版归档')
   check(
-    !items.some((t) => t.hash === hash && t.channel === channel && !t.retired),
-    '同一原文与通道已关联，不能重复报作另一台样机。先撤销原关联',
+    !items.some((t) => t.hash === hash && !t.retired && (t.channel===channel||t.sample!==sample.id||t.epoch!==sample.epoch||t.build!==sample.build||t.part!==sample.part||t.device!==device||t.capturedAt!==stamp||t.condition!==condition||t.calibration!==calibration||t.exercise!==exercise)),
+    '同一原件不能重复报作另一台样机、批次或工况。多通道仅允许相同采集条件，错误关联可手动撤销',
   )
   const entry = {
     ...stat,
@@ -232,8 +245,9 @@ export function addMeasurement(db, p, d) {
     part: sample.part,
     epoch: sample.epoch,
     build: sample.build,
-    signal: signal.name,
-    net: identity(p, signal),
+    signal: contact?contact.signal:signal.name,
+    net: contact?contactIdentity(p,contact):identity(p, signal),
+    ...(contact?{contact,confirmedAt:now()}:{}),
     point: d.point,
     elf: uart ? p.probe.elf : null,
     at: now(),
@@ -262,9 +276,40 @@ export function retireMeasurement(p, d) {
   return '撤销关联 ' + r.sample + ' ' + r.point + ' · ' + r.retired.reason
 }
 export function measureReport(p) {
+  const checks=(p.measurements||[]).map(m=>measurementState(p,m))
   return {
+    project:p.id,board:p.board,seq:p.seq,rev:p.rev,variant:p.variant,pcb:p.files.geometry?.hash||null,
+    retests:retestSummary(p,checks),
     format: 'boardpilot.capture.1',
     production: false,
-    items: (p.measurements || []).map((m) => ({ ...m, check: measurementState(p, m) })),
+    items: (p.measurements || []).map((m,i) => ({ ...m, check: checks[i] })),
   }
+}
+
+export function capturePackage(db,p){
+ const report=measureReport(p)
+ check(report.items.length,'没有测量原件')
+ const files={},included=[],notes=[
+   'BoardPilot · 复测核对资料，仅在授权范围内保存。',
+   '原件按 SHA-256 命名。采集条件、实装、构建、通道和测试位置见 report.json。',
+   '未对仪器原始性、校准、实物身份或时间同步签字。练习材料不能用于实测验收。',
+   '同条件记录仅供复核，不确认根因。撤销和过期的原件仅用于历史追溯。'
+ ]
+ let total=0
+ for(const m of report.items){
+   const name='original/'+m.hash+'.txt'
+   if(!files[name]){
+      const raw=db.get(m.hash)
+      total+=raw.length
+      check(total<=48*1024*1024,'原始测量超过 48 MiB，请导出报告并按摘要分别取回原件')
+      files[name]=raw
+   }
+   included.push({sample:m.sample,id:m.id,epoch:m.epoch,channel:m.channel,sha256:m.hash,file:name,exercise:m.exercise,retired:!!m.retired,obsolete:m.check.obsolete})
+ }
+ const json=d=>Buffer.from(JSON.stringify(d,null,2)+'\n')
+ files['report.json']=json(report)
+ files['请先阅读.txt']=Buffer.from(notes.join('\r\n'))
+ files['manifest.json']=json({schema:'boardpilot.retest.1',project:p.id,board:p.board,rev:p.rev,seq:p.seq,
+   cause:null,production:false,confirmed:false,physical:'unchecked',included,files:Object.fromEntries(Object.entries(files).map(([n,b])=>[n,sha(b)]))})
+ return ['BoardPilot-retest.zip',Buffer.from(zipSync(files,{level:3,mtime:new Date(2000,0,1)}))]
 }

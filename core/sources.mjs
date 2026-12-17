@@ -1,3 +1,5 @@
+import {readPrice,economics,computeOrder,assemblyOf,omitted} from './pricing.mjs'
+import{activeConfig,resolvePorts}from'./pin-config.mjs'
 import Papa from 'papaparse'
 import { createTwoFilesPatch } from 'diff'
 export function check(ok, msg) {
@@ -44,22 +46,21 @@ export function csv(text) {
 }
 const column = (row, ...keys) => keys.map((k) => row[k]).find((c) => c != null)
 const optional = (v, f) => (v == null || v === '' ? null : f(v))
-function price(v) {
-  check(/^\d+(\.\d{1,2})?$/.test(v), '单价须为非负人民币金额，最多两位小数')
-  return int(Math.round(Number(v) * 100), '单价', 0, 10000000)
-}
 function purchaseTerms(row) {
-  const thresholds = (row.price_breaks || '').split('|').filter(Boolean)
+  const declared=row.price_breaks||row['阶梯价分']||''
+  const thresholds=declared?declared.split('|'):[]
   check(thresholds.length <= 30, '阶梯数量最多 30 档')
   let last = 1
   const breaks = thresholds.map((raw) => {
-    check(/^\d+:\d+$/.test(raw), '阶梯格式为 数量:单价分，多档用 | 隔开')
-    const [threshold, fen] = raw.split(':').map(Number)
+    check(/^\d+:\d+(?:\.\d{1,4})?$/.test(raw), '阶梯格式为 数量:单价分，多档用 | 隔开')
+    const [count,fen]=raw.split(':')
+    const threshold=Number(count)
     check(threshold > last, '阶梯按数量递增，首档用基础报价')
     last = threshold
-    return { threshold: int(threshold, '阶梯数量', 2, 1e9), fen: int(fen, '阶梯价') }
+    return { threshold: int(threshold, '阶梯数量', 2, 1e9), ...readPrice(fen,null) }
   })
   return {
+    ...economics(row),
     moq: int(row.moq || 1, '最少起订', 1, 1e7),
     multiple: int(row.multiple || 1, '整包倍数', 1, 1e7),
     lossBps: int(row.loss_bps || 0, '损耗附加比例', 0, 10000),
@@ -67,58 +68,13 @@ function purchaseTerms(row) {
     breaks,
   }
 }
-function computeOrder(p, demand, today) {
-  const expired = !!p.date && p.date < today,
-    denied = ['denied', '无权查询'].includes(p.status),
-    eol = ['EOL', '停产'].includes(p.status)
-  const known = !denied && !expired
-  const { moq = 1, multiple = 1, lossBps = 0, assembly = null, breaks = [] } = p
-  const extra = Math.ceil((demand * lossBps) / 10000)
-  const order = demand === 0 ? 0 : Math.ceil(Math.max(demand + extra, moq) / multiple) * multiple
-  const tier = breaks.filter((v) => v.threshold <= order).at(-1)
-  const fen = known ? (tier?.fen ?? p.fen) : null
-  const stock = known ? p.stock : null
-  const cost = order === 0 ? 0 : fen == null ? null : order * fen
-  if (cost !== null) check(Number.isSafeInteger(cost), '金额过大，拆批后再算')
-  const gap = order === 0 ? 0 : stock == null ? null : Math.max(0, order - stock)
-  const assemblyGap =
-    demand === 0 ? 0 : !known || assembly == null ? null : Math.max(0, demand + extra - assembly)
-  const availability = !demand
-    ? '不装'
-    : denied
-      ? '无权查询'
-      : eol
-        ? '停产'
-        : expired
-          ? '报价过期'
-          : gap == null
-            ? '库存未知'
-            : gap
-              ? '缺 ' + gap + ' 颗'
-              : '账面足量'
-  return {
-    ...p,
-    order,
-    extra,
-    tier: tier?.threshold ?? 1,
-    assembly: known ? assembly : null,
-    assemblyGap,
-    fen,
-    stock,
-    demand,
-    expired,
-    availability,
-    cost,
-    gap,
-  }
-}
 export function parseParts(text) {
   const seen = new Set()
   return csv(text).map((row, i) => {
     const ref = clean(column(row, 'ref', '位号', 'Designator'), '位号'),
       part = clean(column(row, 'part', '料号', '型号', 'Manufacturer Part', 'Supplier Part'), '料号')
-    check(!seen.has(ref + '|' + part), '同一位号和料号重复，请拆分报价或选择唯一来源')
-    seen.add(ref + '|' + part)
+    check(!seen.has(JSON.stringify([ref.toUpperCase(),part.toUpperCase()])), '同一位号和料号重复，请拆分报价或选择唯一来源')
+    seen.add(JSON.stringify([ref.toUpperCase(),part.toUpperCase()]))
     const unit = column(row, 'unit_fen', '单价分'),
       date = column(row, 'valid_until', '有效期') || ''
     if (date)
@@ -130,6 +86,9 @@ export function parseParts(text) {
       )
     const qty = int(column(row, 'qty', '每板', 'Quantity') || 1, '单板数量', 1, 10000)
     const status = column(row, 'status', '状态') || 'catalog'
+    const fitted=column(row,'fitted','装配')||'yes'
+    check(/^(?:yes|no|true|false|1|0|dnp|装|不装|实装|装配)$/i.test(fitted),'装配状态不明，请明确是否实装')
+    check(!/[;,，；、\s]/.test(ref),'报价每行一个位号，合并位号请拆开后重试')
     const bias = column(row, 'dc_bias', '偏压资料') || null
     return {
       ...purchaseTerms(row),
@@ -140,15 +99,12 @@ export function parseParts(text) {
       pack: column(row, 'package', '封装', 'Footprint') || '',
       nominal: column(row, 'nominal', '标称', 'Value') || '',
       stock: optional(column(row, 'stock', '库存'), (v) => int(v, '库存', 0, 100000000)),
-      fen:
-        unit != null
-          ? optional(unit, (v) => int(v, '单价分'))
-          : optional(column(row, 'unit_cny', '单价元'), price),
+      ...readPrice(unit,column(row, 'unit_cny', '单价元')),
       date,
       status,
       bias,
       source: column(row, 'source', '来源') || '',
-      dnp: /^(?:0|no|false|DNP|不装)$/i.test(column(row, 'fitted', '装配') || 'yes'),
+      dnp: /^(?:0|no|false|DNP|不装)$/i.test(fitted),
     }
   })
 }
@@ -170,6 +126,10 @@ export function quote(
     const delta = q.cost == null || reference.cost == null ? null : q.cost - reference.cost
     return { ...q, delta, equivalence: p === base ? '原料' : p.bias ? '待工程师复核' : '缺偏压资料' }
   })
+}
+export function quoteForSets(p,quantity=p.lot){
+  const boards=quantity*assemblyOf(p)?.boards
+  return Number.isSafeInteger(boards)&&boards>0&&boards<=1e6?quote(p.parts,p.ref,boards,omitted(p,p.ref)):[]
 }
 export function netName(name) {
   if (name == null || name === '') return ''
@@ -213,22 +173,47 @@ export function parseNet(text, scope) {
   } else
     csv(text).forEach((r, i) => {
       const net = column(r, 'net', '网络', 'Net') || ''
-      insert(net, column(r, 'ref', '位号', 'Designator'), column(r, 'pin', '引脚', 'Pin'), i + 2, {
-        board: column(r, 'board', '板卡') || scope.board,
-        page: column(r, 'page', '图页') || scope.page,
-        state: r.state || (!net ? 'suspect' : 'connected'),
-        scope: r.scope || 'global',
+      const page=column(r,'page','图页')||''
+      const space=(r.scope||'global').trim()
+      const unit=column(r,'unit','单元')||''
+      const physical=column(r,'pad','焊盘')||''
+      const logical=column(r,'pin','引脚','Pin')
+      const state=r.state||(!net?'suspect':'connected')
+      check(['local','global'].includes(space),'未知网络作用域，请选择 local 或 global')
+      check(['connected','suspect','missing','nc','unknown'].includes(state),'引脚状态不明确，请核对记录 '+(i+1))
+      const issue=space==='local'&&!page?'局部网络缺少图页':unit&&!physical?'多单元符号缺少物理焊盘号':
+         state==='connected'&&!net?'已连接行缺网名':net&&state==='nc'?'明确未连接的引脚仍有网名':''
+      insert(net,column(r,'ref','位号','Designator'),physical||logical,i+2,{
+        board:clean(column(r,'board','板卡')||scope.board,'板卡',128),
+        page:page?clean(page,'图页',160):scope.page,
+        state:issue?'unknown':state,
+        scope:space,
+        ...(unit?{unit:clean(unit,'单元'),logicalPin:netPin(logical),physical:physical||null}:{}),
+        ...(issue?{issue}:{})
       })
     })
   check(rows.length > 0 && rows.length <= 40000, '未发现端点或端点过多')
+  const assigned=new Map()
+  for(const row of rows){
+    if(!row.unit||!row.physical)continue
+    const token=JSON.stringify([row.board,row.ref,row.physical])
+    const prior=assigned.get(token)
+    if(prior){
+       prior.issue=row.issue='同一物理焊盘被多个单元声明，需工程师确认'
+       prior.state=row.state='unknown'
+    }else assigned.set(token,row)
+  }
   return rows
 }
 export const endpoint = (r) =>
   /\./.test(r.ref) || /\./.test(r.pin) ? '位号「' + r.ref + '」 引脚「' + r.pin + '」' : r.ref + '.' + r.pin
+// Escape delimiters so the literal global name 'A/B' never collides with local B on page A.
+const scopeSegment=value=>String(value).replaceAll('%','%25').replaceAll('/','%2F')
+export const networkKey=r=>r.scope==='local'?scopeSegment(r.sourcePage||r.page)+'/'+scopeSegment(r.name):scopeSegment(r.name)
 export function groups(rows, board) {
   const map = new Map()
   for (const r of rows.filter((r) => r.name && r.board === board && r.state === 'connected')) {
-    const key = r.scope === 'local' ? r.page + '/' + r.name : r.name
+    const key = networkKey(r)
     if (!map.has(key)) map.set(key, [])
     map.get(key).push(r)
   }
@@ -243,7 +228,7 @@ export function netDiff(left, right, board) {
   if (!a.size && !b.size) return null
   // Index unpaired nets once. Ref and pin remain separate even if either contains a dot.
   const identity = (r) => JSON.stringify([r.ref, r.pin])
-  const signature = (rows) => JSON.stringify(rows.map(identity).sort())
+  const signature = (rows) => JSON.stringify([rows[0]?.scope==='local'?(rows[0].sourcePage||rows[0].page):null,rows.map(identity).sort()])
   function unmatched(left, right) {
     const byPins = new Map()
     for (const [name, rows] of left)
@@ -270,14 +255,27 @@ export function netDiff(left, right, board) {
       right = new Set(next.map(identity))
     const removed = old.filter((r) => !right.has(identity(r))).map(endpoint)
     const added = next.filter((r) => !left.has(identity(r))).map(endpoint)
-    if (added.length || removed.length || signature(old) !== signature(next))
-      delta.push({ name, added, removed })
+    if (added.length || removed.length || signature(old) !== signature(next)){
+      // Multiple physical lands can share a designator and pin number.
+      const counts=new Map()
+      for(const [rows,field]of [[old,'sch'],[next,'pcb']])for(const row of rows){
+        const k=identity(row)
+        if(!counts.has(k))counts.set(k,{endpoint:endpoint(row),sch:[],pcb:[]})
+        counts.get(k)[field].push(row.line)
+      }
+      const multiplicity=[...counts.values()].filter(t=>t.sch.length&&t.pcb.length&&t.sch.length!==t.pcb.length)
+      delta.push({ name, added, removed, ...(multiplicity.length?{multiplicity}:{}) })
+    }
   }
   for (const [name, ends] of b)
     if (!a.has(name) && !used.has(name)) delta.push({ name, added: ends.map(endpoint), removed: [] })
   return delta
 }
+export const pinText=value=>value==null?'未核实':typeof value==='number'?'GPIO'+value:String(value)
 export function trace(p) {
+  const scoped=activeConfig(p)
+  let bound=[]
+  if(scoped)try{bound=resolvePorts(p,scoped).pins}catch{/* Unverified targets stay unknown. */}
   const board = p.board,
     sch = groups(p.sch, board),
     pcb = groups(p.pcb, board),
@@ -301,10 +299,16 @@ export function trace(p) {
     const ends = pcb.get(name) || sch.get(name),
       gpio = ends.filter((r) => /^GPIO\d+$/i.test(r.pin)),
       tests = ends.filter((r) => /^TP\d+/i.test(r.ref))
+    const hw=bound.find(t=>t.net===name)
+    if(hw&&!foreign.has(name)&&!changed.has(name)&&diff){
+       const line=hw.source.line,source=lines[line-1],value=hw.source.pin,pin=hw.port
+       return {name,ends,macro:'BP_'+hw.signal+'_PIN',pin,value,line,source,reason:'',mismatch:pin!==value,
+           bound:scoped.key,proposed:source.replace(value,pin),tests:tests.map(t=>t.ref),pcb:pcb.get(name),sch:sch.get(name)}
+    }
     const macro = name + '_PIN'
     const hit = readable.get(macro)
     let reason = ''
-    if (foreign.has(name) || name.includes('/')) reason = '同名网络或局部网络，需手工选板与图页'
+    if (foreign.has(name) || name.includes('/') || ends.some(t=>t.scope==='local')) reason = '同名网络或局部网络，需手工选板与图页'
     else if (new Set((sch.get(name) || []).map((row) => row.sourcePage).filter(Boolean)).size > 1)
       reason = '同一网络跨原理图页，需先核对局部和全局网络'
     else if (!sch.has(name) || !pcb.has(name) || !diff || changed.has(name)) reason = '缺少双侧一致网表'
@@ -349,8 +353,8 @@ export function patchText(p) {
           r.name +
           ' · ' +
           r.ends.map(endpoint).join(' / ') +
-          ' → 复核 GPIO' +
-          r.value +
+          ' → 复核 ' +
+          pinText(r.value) +
           ' 的复用、电平、共享总线和重布，原理图与 PCB 同步后重跑检查',
       )
       .join('\n')

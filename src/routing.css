@@ -1,0 +1,18 @@
+.brInput,.brPlan{display:grid;gap:9px;min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;font-size:12px;line-height:1.5;color:#293e55}
+.brInput{margin:8px 0}
+.brInput .dActions{flex-wrap:wrap;gap:6px}
+.brInput .brUpload{background:white;border:1px solid #d7e0ea;border-radius:6px;cursor:pointer;position:relative;display:inline-flex;align-items:center;gap:5px;padding:6px 9px;overflow:hidden}
+.brInput .brUpload input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.brUpload:focus-within{outline:2px solid #2661c3}
+.brPlan{padding-top:6px;font-variant-numeric:tabular-nums}
+.brPlan .brPath{width:100%;display:block;background:#f4f7fb;border-radius:5px;margin:6px auto;max-height:148px}
+.brPlan .brNet{border:1px solid #dce4ed;padding:10px;border-radius:8px;background:white}
+.brNet dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px;margin:0 0 6px}
+.brNet dt,.brNet dd{margin:0}
+.brNet dd{text-align:right;font-weight:550}
+.brPlan .brBad{color:#bb411c}
+.brPlan .brOk{color:#087666}
+.brPlan .brKey{display:flex;flex-wrap:wrap;gap:5px 10px;align-items:center;font-size:11px;color:#576781}
+.brKey span:before{content:"";display:inline-block;width:12px;border-top:2px dashed #956111;vertical-align:middle;margin-right:4px}
+.brKey span:nth-child(2):before{border-top:3px solid #087e6a}
+.brKey span:nth-child(3):before{border-top:6px solid #e86149}

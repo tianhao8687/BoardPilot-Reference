@@ -1,3 +1,6 @@
+process.env.BOARDPILOT_OFFLINE='1'
+process.env.BOARDPILOT_EDA='off'
+process.env.BOARDPILOT_CODEX='off'
 // Exercise the reference checkout over loopback, using a fresh database and an ephemeral port.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

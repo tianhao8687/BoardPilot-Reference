@@ -7,7 +7,12 @@ import { readFileSync, readdirSync, lstatSync } from 'node:fs'
 import { zipSync } from 'fflate'
 import { finger, id, now } from './store.mjs'
 import { importSource } from './project.mjs'
-import { readNet } from '../tests/native-check.mjs'
+// Production must start without any acceptance fixtures. The independent test parser stays in tests/.
+function readNet({ components }) {
+  return Object.values(components).flatMap(({ props, pinInfoMap }) =>
+    Object.values(pinInfoMap).filter(pin => pin.net).map(pin => pin.net + ' ' + props.Designator + '.' + pin.number),
+  ).sort()
+}
 let running = false
 export async function nativeExport(db, key, seq, options = {}) {
   const { uid = id(), progress = () => {}, signal } = options
@@ -124,6 +129,7 @@ export async function nativeExport(db, key, seq, options = {}) {
         at: now(),
         uid,
         version: report.version,
+        ratlines: b.rats?.total ?? b.rats?.items?.length,
         outputs: Object.keys(files).filter((f) => !f.includes('/')),
       }
       importSource(db, current, 'placement', 'position.csv', files['position.csv'])

@@ -1,3 +1,6 @@
+import{electrical}from'./mlcc.mjs'
+import{orderReport}from'./order.mjs'
+import{endurance}from'../core/endurance.mjs'
 import { replanRecords } from './replan.mjs'
 import { sourceReport } from './source-map.mjs'
 import { reportFit } from '../core/fit.mjs'
@@ -6,7 +9,7 @@ import { measureReport } from './measurements.mjs'
 import { matchesBlock } from './interface.mjs'
 import { fabrication } from './fabrication.mjs'
 import { zipSync, unzipSync } from 'fflate'
-import { check, quote, trace, patchText, netDiff } from '../core/sources.mjs'
+import { check, quoteForSets, trace, patchText, netDiff } from '../core/sources.mjs'
 import {
   deps,
   placementStatus,
@@ -144,6 +147,7 @@ export function review(p) {
 }
 export function exportDraft(p) {
   const calculations = checkPlan(p.plan)
+  calculations.endurance=endurance(p,p.plan.budget,needsBudgetReview(p))
   const budget = calculations.budget
   const extras = budget
     ? { budget: p.plan.budget, budgetNeedsReview: needsBudgetReview(p), reuseHistory: p.templateUses || [] }
@@ -153,6 +157,8 @@ export function exportDraft(p) {
     format: 'boardpilot.design.1',
     scope: scope(p),
     brief: p.plan.source,
+    singleRail:{capacity:p.plan.capacity,current:p.plan.current},
+    resumedFrom:p.resumed?.draft||null,
     requirements: p.reqs,
     interfaces: p.plan.interfaces,
     modules: p.plan.modules,
@@ -173,7 +179,7 @@ export function freeze(store, p) {
     files[name] = bytes
     hashes[name] = sha(bytes)
   }
-  for (const [k, ref] of Object.entries(p.files)) add('input/' + k + '/' + ref.name, store.get(ref.hash))
+  for (const [k, ref] of Object.entries(p.files)) if(k!=='datasheet')add('input/' + k + '/' + ref.name, store.get(ref.hash))
   if (p.index) add('engineering/source-index.json', utf(sourceReport(p)))
   if (p.replans?.length)
     add('engineering/replanning.json', utf({ production: false, records: replanRecords(p) }))
@@ -183,6 +189,10 @@ export function freeze(store, p) {
   for (const r of p.findings || [])
     for (const proof of [r.reproduction, r.confirmation])
       add('findings/' + proof.hash + '.txt', store.get(proof.hash))
+  if(p.capConditions?.length||p.electrical?.length){
+    const refs=new Set([...(p.capConditions||[]),...(p.electrical||[])].map(t=>t.ref))
+    add('engineering/capacitors.json',utf([...refs].map(ref=>electrical(p,ref))))
+  }
   add('design.json', utf(exportDraft(p)))
   add('working-copy.json', utf(p.g))
   if (p.probe) {
@@ -203,9 +213,10 @@ export function freeze(store, p) {
     utf({
       ref: p.ref,
       lot: p.lot,
-      quote: quote(p.parts, p.ref, p.lot, p.dnp),
+      quote: quoteForSets(p),
+      orderPreview:orderReport(p),
       candidate: p.candidate,
-      mode: '全批采购。按附加比例取整损耗，满足起订及整包后选阶梯。不含税运，不混料',
+      mode: '单独看选定位号的备选报价，整单以 orderPreview 为准。按附加比例取整损耗，满足起订及整包后选阶梯。不含税运，不混料',
     }),
   )
   add(
