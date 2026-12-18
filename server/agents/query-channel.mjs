@@ -1,7 +1,7 @@
 import {createServer} from 'node:net'
 import {randomBytes,timingSafeEqual} from 'node:crypto'
 import {once} from 'node:events'
-import {join} from 'node:path'
+import {join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {check} from '../../core/sources.mjs'
@@ -16,13 +16,17 @@ export function toolConfig(){
 }
 export function requireInventory(channel,config,listing){
   const hosts=config?.mcp_servers
-  const off=['shell_tool','unified_exec','apps','plugins','multi_agent','multi_agent_v2','code_mode','in_app_browser','js_repl','memories']
+  const off=['shell_tool','unified_exec','apps','plugins','multi_agent','multi_agent_v2','code_mode','in_app_browser','js_repl','memories','hooks','remote_plugin','plugin_sharing','skill_mcp_dependency_install']
   check(channel?.linked&&hosts&&Object.keys(hosts).length===1&&
     off.every(k=>config.features?.[k]===false)&&config.web_search==='disabled'&&config.project_doc_max_bytes===0&&
-    config.shell_environment_policy?.inherit==='none'&&!config.developer_instructions,denied)
+    config.shell_environment_policy?.inherit==='none'&&!config.developer_instructions&&!config.instructions&&!config.notify&&
+    config.skills?.bundled?.enabled===false&&!config.hooks&&!config.model_instructions_file&&!config.openai_base_url&&
+    !Object.keys(config.plugins||{}).length&&!Object.keys(config.model_providers||{}).length&&
+    !config.model_provider&&(!config.chatgpt_base_url||config.chatgpt_base_url==='https://chatgpt.com/backend-api/')&&config.cli_auth_credentials_store==='file',denied)
   const h=hosts.boardpilot,required=toolConfig()
   check(h?.enabled===true&&h.command===required.command&&jsonHash(h.args)===jsonHash(required.args)&&
-    jsonHash(h.env_vars)===jsonHash(required.env_vars)&&!h.url&&!h.cwd&&!Object.keys(h.env||{}).length,denied)
+    jsonHash(h.env_vars)===jsonHash(required.env_vars)&&Object.keys(h).every(k=>[...Object.keys(required),'environment_id','tool_timeout_sec'].includes(k))&&
+    (!h.environment_id||h.environment_id==='local')&&!h.url&&!h.cwd&&!Object.keys(h.env||{}).length,denied)
   const row=listing?.data?.[0]
   check(!listing?.nextCursor&&listing?.data?.length===1&&row?.name==='boardpilot'&&
     row.serverInfo?.name==='boardpilot-read'&&row.serverInfo.version==='1.0.0'&&
@@ -33,7 +37,12 @@ export function requireInventory(channel,config,listing){
     }),denied)
 }
 export async function checkTools(client,channel,threadId){
-  const {config}=await client.request('config/read',{includeLayers:false},4500)
+  client.verifyHome?.()
+  const {config,layers}=await client.request('config/read',{includeLayers:true},4500)
+  check(layers?.filter(l=>l.name?.type==='sessionFlags').length===1&&
+    layers.every(l=>l.name?.type==='sessionFlags'||['system','user'].includes(l.name?.type)&&!Object.keys(l.config||{}).length),denied)
+  const {data}=await client.request('skills/list',{cwds:[client.cwd],forceReload:true},4500)
+  check(data?.length===1&&resolve(data[0].cwd)===resolve(client.cwd)&&data[0].errors?.length===0&&data[0].skills?.length===0,denied)
   const listing=await client.request('mcpServerStatus/list',{limit:100,...(threadId?{threadId}:{})},4500)
   requireInventory(channel,config,listing)
 }

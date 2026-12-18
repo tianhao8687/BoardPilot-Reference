@@ -49,8 +49,12 @@ export async function inheritance(){
       check(id,v+' 升级后仍使用同一资料库，无需选择路径',root===record.path&&row.identity===record.identity&&record.notice.mode==='compatible')
       check(id,'项目、版次、父子关系与当前板均未变化',after.project===fixture.project&&after.board===fixture.board&&
         after.twin[1]===fixture.project&&after.twin[2]&&after.twin[0]!==after.rev&&state.p.id===fixture.project)
+      // Pre-panelChoice records opened an unpinned drawing by default.
+      // Keep the stored bytes and check the new read-only view separately.
       check(id,'已置顶与已归档对话、草稿、设置和引用完全一致',th.thread.id===fixture.thread&&
-        equal(th.thread.ui,fixture.ui)&&after.archived===1&&after.pinned===1&&equal(before.key,after.key))
+        equal(before.ui,fixture.ui)&&equal(after.ui,fixture.ui)&&after.archived===1&&after.pinned===1&&equal(before.key,after.key))
+      check(id,'旧版默认图纸按需打开，其余界面字段逐项保留',!fixture.ui.panelChoice&&!fixture.ui.pinned&&
+        equal(th.thread.ui,{...fixture.ui,right:false}))
       check(id,'附件、固件、图纸与逐条消息内容一致',after.attachment===before.attachment&&after.snapshot===fixture.geometry&&
         after.firmware===fixture.firmware&&before.message===after.message&&existsSync(join(record.backup,'恢复清单.json')))
       check('A7','原任务仍未知、旧审批转历史，不重发不重放',after.attempt===before.attempt&&after.state==='unknown'&&

@@ -122,6 +122,7 @@ function EstimateSummary({turn}){
     <div className="bpFindings">
       <StockLine fact={fact} turn={turn}/>
       <div className="bpEstimateMath">
+        {!turn.adoption&&<span>本次试算 {c.quantity} {c.unit}。{!c.quotedAt&&!c.date&&!c.expiresAt?'教学快照，未联网查价。':''}</span>}
         {turn.adoption&&<b>已采用 {c.quantity} {c.unit}，后续追问从这里起算。</b>}
         {turn.correctionOf&&<b>按确认的总数重算，旧委托保留。</b>}
         {!!c.step&&c.prior&&<b>{c.prior.quantity} {c.step>0?'加':'减'} {Math.abs(c.step)}，共 {c.quantity} {c.unit}。</b>}
@@ -129,7 +130,7 @@ function EstimateSummary({turn}){
         {c.unit!=='块板'&&<span>{c.quantity} {c.unit}，折合 {offer.lot} 块板。</span>}
         <span>每板 {offer.use} 颗，库存 {price(row.stock,'查看库存 '+row.stock+' 颗的原行')} 颗。</span>
         {offer.use*offer.lot!==row.order&&<span>按实际采购量 {row.order} 颗计算。</span>}
-        <span>原批量未改。</span>
+        <span>{turn.reply.lots?.currentLot&&turn.reply.lots.currentLot!==offer.lot?'工程批量仍为 '+turn.reply.lots.currentLot+' 块。':'原批量未改。'}</span>
       </div>
     </div>
     {turn.adoption?<div className="dActions"><button type="button" className="dOutline" disabled={!!assignments.busy}

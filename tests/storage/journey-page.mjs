@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
 import {cpSync} from 'node:fs'
-import {folder,dir,check,api,official,running} from '../updates/helpers.mjs'
+import {folder,dir,check,api,official,running,version} from '../updates/helpers.mjs'
 import {unpack} from '../../server/updates/release.mjs'
 import {current,localPage} from './workbench.mjs'
 import {fresh,ask,read,save} from './scenarios.mjs'
@@ -85,7 +85,7 @@ async function teaching(origin,page,label,shot){
   await shot(label+'-lesson')
 }
 export async function firstRun(){
-  const first=unpack(official().zip,join(folder,'welcome-program'),'0.8.13','0.8.14')
+  const first=unpack(official().zip,join(folder,'welcome-program'),'0.8.13',version)
   cpSync(join(dir,'node_modules'),join(first.dir,'node_modules'),{recursive:true})
   const opts={dir:first.dir,profile:join(folder,'welcome-profile')}
   await running(opts,async origin=>{
@@ -250,8 +250,9 @@ async function direct(page,v,shot,kind){
   await enter(page,'C8 库存')
   const area=page.locator('.ixOpen')
   await area.locator('.ixLine[data-line="2"]').waitFor()
-  check(C,kind+' · 新对话可直接查原行，不虚构缺口或上次试算',
-    (await area.innerText()).includes('C8')&&!await area.locator('.ixTrial').count())
+  check(C,kind+' · 新对话可从原行开始试算，无虚构批量和默认缺口',
+    (await area.innerText()).includes('C8')&&await area.locator('.ixTrial').isVisible()&&
+    await area.getByLabel('试算批量').inputValue()===''&&!await area.locator('.ixCurrent').count()&&!(await read(v)).turns.length)
   await backToEdit(page)
   await enter(page,'试算')
   const action=button(page,'查看物料与采购')
@@ -264,7 +265,7 @@ async function direct(page,v,shot,kind){
   await enter(page,'第43脚')
   const ok=await checkPin(page)
   check(C,kind+' · 无历史也可按当前资料定位，不能伪造原消息凭据',
-    ok&&!await button(area,'带回草稿').count()&&!await button(area,'请复核').count()&&!(await read(v)).turns.length)
+    ok&&await button(area,'用这个提问').isVisible()&&!await button(area,'带回草稿').count()&&!await button(area,'请复核').count()&&!(await read(v)).turns.length)
   await shot(kind+'-bare-pin')
   await backToEdit(page)
 }
@@ -319,7 +320,7 @@ async function shortcuts(page,v,kind,shot){
         (await modal.innerText()).includes(kind==='postgres'?'PostgreSQL':'SQLite')
     }
     if(word==='更新'){
-      await modal.getByText(/正在运行 v0\.8\.14/).first().waitFor()
+      await modal.getByText('正在运行 v'+version,{exact:false}).first().waitFor()
       const text=await modal.innerText()
       ok=text.includes('已准备')&&text.includes('已发布')&&!await modal.locator('.bpStorage[open]').count()
     }

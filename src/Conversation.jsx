@@ -1,3 +1,4 @@
+import {suggestion} from '../core/object-key.mjs'
 import {DialogMenu} from './DialogTurn'
 import {LocalOutcome,ExplicitTotal} from './Outcomes'
 import {Materials} from './Materials'
@@ -374,7 +375,8 @@ export function Conversation(){
 }
 
 export function Composer(){
-  const {p,planners,open,go,busy,toast,desk}=useApp()
+  const {p,planners,open,go,busy,toast,desk,api}=useApp()
+  const {cite,latestUi,getCurrent}=useDesk()
   const {ui,group,edit,send,pop,receiver,showSilk,stage,composer,follow,flush,focusInput}=useDesk()
   const [menu,M]=useState(''),[waiting,W]=useState(false),[composing,C]=useState(false)
   const root=useRef(),sending=useRef(false)
@@ -393,6 +395,36 @@ export function Composer(){
     edit({model:'codex'})
     permit({session:connection.session,fresh,previous:connection.previous,attached,sourceKey})
     M('');focusInput()
+  }
+  const hint=remote&&c?.ready&&!c.active&&!ui.refs.length&&!composing&&suggestion(p,ui.draft)
+  const [hintError,setHintError]=useState('')
+  useEffect(()=>setHintError(''),[sourceKey,group.thread.id,c?.session])
+  async function oneQuestion(mode){
+    if(!hint||sending.current||waiting||composing||busy)return
+    const thread=group.thread.id
+    const same=()=>getCurrent()===thread&&latestUi()?.draft===ui.draft&&latestUi().model==='codex'
+    sending.current=true;W(true)
+    try{
+      await flush()
+      if(!same()||latestUi().refs.length)return
+      const payload={session:c.session,provider:'codex',previous:c.previous,alias:c.alias,consent:true,
+        fresh:mode!=='text'||c.needsNew||!!c.lastScope&&c.lastScope!=='text'}
+      if(mode!=='text'){
+        const r=await api('inspectReference',p.id,p.seq,{...hint.pointer,thread,project:p.id,board:p.board,revision:p.rev,
+          variant:p.variant,stamp:group.stamp,doc:p.g?.doc??null,pick:true})
+        if(!same()||!r.citation||latestUi().refs.length||!await cite(r.citation,thread))return
+        await flush()
+        if(!same()||latestUi().refs.length!==1||latestUi().refs[0].proof!==r.citation.proof)return
+        if(mode==='attach'){permit(null);M('dialog');return}
+        const selection=[{proof:r.citation.proof,mode:'both'}]
+        const preview=await a.remote('previewDialog',{session:c.session,selection,tools:true})
+        if(!same())return
+        Object.assign(payload,{selection,digest:preview.digest,tools:true})
+      }
+      if(await a.act('sendDialog',payload))permit({session:c.session,fresh:false})
+      else{permit(null);M('dialog')}
+    }catch(e){setHintError(e.message);permit(null)}
+    finally{W(false);sending.current=false;if(getCurrent()===thread)focusInput()}
   }
   const selectionKey=JSON.stringify([p.id,group.thread.id])
   const cursors=desk.current.draftCursors??=new Map()
@@ -505,6 +537,12 @@ export function Composer(){
         <button aria-label={'移除引用 '+r.label} onClick={()=>edit({refs:ui.refs.filter((_,j)=>j!==i)})}><X size={13}/></button>
       </span>)}
     </div>}
+    {hint&&!menu&&<div className="bpQuestionHint">
+      <span>{c.version==='replay'?'模拟 · ':''}{hintError||((c.tools?'本轮可查 ':'可选资料 · ')+hint.label)}</span>
+      {!hintError&&<button type="button" disabled={waiting} className="dLink" onClick={()=>oneQuestion(c.tools?'tools':'attach')}>{c.tools?'允许并提问':'只附这一条'}</button>}
+      <button type="button" disabled={waiting} className="dLink" onClick={()=>oneQuestion('text')}>仅发文字</button>
+      {!c.tools&&<button type="button" disabled={waiting} className="dLink" onClick={()=>{permit(null);edit({model:''});focusInput()}}>本机核对</button>}
+    </div>}
     {remote&&a.warn?.startsWith('状态未确认')&&<small className="bdWait" role="status">{a.warn}</small>}
     {activeTurn&&<div className="bdWait">
       <span>{waitingLabel} · 回车</span>
@@ -522,7 +560,7 @@ export function Composer(){
       <Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>
       <span className="dGrow"/>
       <button className="bpMode" aria-label={remote?'切换接收者，当前为 Codex':undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
-        {remote?(c?.ready?'发给 Codex':'Codex 未连接'):protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
+        {remote?(c?.ready?(c.version==='replay'?'模拟 · 发给 Codex':'发给 Codex'):'Codex 未连接'):protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
       <button className="dSend" aria-label={activeTurn?waitingLabel:remote?(c?.ready?'发给 Codex':'查看 Codex 连接'):protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>

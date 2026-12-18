@@ -302,9 +302,12 @@ export function Workbench({fatal}) {
   const showReading=small?!peek&&smallPane!=='drawing':!enlarged
   function closeLeft(){if(compact)D(false);else setLeft(false)}
   function hidePopup(){if(peek)inspection.back(false);pop('');D(false);link(false);big(false)}
+  function showComposer(){
+    if(small)setSmallPane('conversation')
+    big(false)
+  }
   function focusInput(force=true){
-    if(force&&small)setSmallPane('conversation')
-    if(force)big(false)
+    if(force)showComposer()
     if(force||!small)requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}))
   }
   function showConnect(){hidePopup();link(true)}
@@ -418,7 +421,7 @@ export function Workbench({fatal}) {
   }
   if (!group||!ui)return <div className="loading">{store.error||fatal||'正在恢复本机对话…'}{(store.error||fatal)&&<button className="dLink" onClick={()=>location.reload()}>重连</button>}</div>
   const values={...store,inspection,assignments,receiver,small,smallPane,active:!tools,showReading,showRight,viewTab,command,locate,follow,
-    newThread,choose,threadDialog,closeLeft,pop,composer,reader,focusInput,setSmallPane,adjust,adjustTo,showAdjust,source,setSource,
+    newThread,choose,threadDialog,closeLeft,pop,composer,reader,focusInput,showComposer,setSmallPane,adjust,adjustTo,showAdjust,source,setSource,
     showSilk,showConnect,connect,link,parallel,beside,hidePopup,showTools:app.showTools,enlarged}
   const thread=group.thread
   const n=(p.pending?1:0)+(p.parked?.length||0)

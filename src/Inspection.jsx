@@ -10,7 +10,7 @@ export function useInspection(group,reader,composer){
   const {p,api,clearSuccess}=useApp()
   const [shown,set]=useState(null)
   const origin=useRef(null),capture=useRef(null),restore=useRef(null),serial=useRef(0)
-  const trail=useRef([]),current=useRef(null)
+  const trail=useRef([]),current=useRef(null),pendingFocus=useRef(null)
   const scope=JSON.stringify([p.id,group?.thread.id,p.seq,group?.stamp,group?.source])
   const entry=shown?.scope===scope?shown:null
   function display(value){
@@ -21,9 +21,18 @@ export function useInspection(group,reader,composer){
     serial.current++
     origin.current=null
     restore.current=null
+    pendingFocus.current=null
     trail.current=[]
     display(null)
   },[scope])
+  // On a narrow screen the reader is hidden until this commit. A frame
+  // callback scheduled from the request can run before React unhides it.
+  useLayoutEffect(()=>{
+    if(shown||!pendingFocus.current)return
+    const restoreFocus=pendingFocus.current
+    pendingFocus.current=null
+    restoreFocus()
+  },[shown,scope])
   function dismiss(focus=true,after){
     const prior=origin.current
     const token=++serial.current
@@ -32,7 +41,7 @@ export function useInspection(group,reader,composer){
     display(null)
     if(!prior)return
     restore.current=prior.view
-    if(focus)requestAnimationFrame(()=>{
+    if(focus)pendingFocus.current=()=>{
       if(token!==serial.current||origin.current)return
       if(reader.current)reader.current.scrollTop=prior.scroll
       if(after)return after()
@@ -47,7 +56,7 @@ export function useInspection(group,reader,composer){
       }
       if(prior.trigger?.isConnected)prior.trigger.focus({preventScroll:true})
       else reader.current?.focus({preventScroll:true})
-    })
+    }
   }
   function back(focus=true){
     if(!focus||!trail.current.length)return dismiss(focus)
@@ -171,17 +180,20 @@ export function PinLink({rows,turn,task,stale,net,children}){
 }
 
 function CarrySource({value,token}){
-  const {cite,composer,inspection,group,flush,getCurrent}=useDesk()
+  const {cite,composer,inspection,group,flush,getCurrent,showComposer}=useDesk()
   const [saving,set]=useState(false)
-  const r=value.citation
-  if(!r)return null
+  const {p,api,toast}=useApp()
+  const chosen=value.citation
+  if(!chosen&&!value.pick)return null
   async function carry(){
     if(saving)return
     set(true)
     try{
-      if(!await cite(r,group.thread.id))return
+      const r=chosen||(await api('inspectReference',p.id,p.seq,{...value.pick,pick:true})).citation
+      if(!r||getCurrent()!==r.thread||!inspection.isCurrent(token)||!await cite(r,group.thread.id))return
       await flush()
       if(getCurrent()!==r.thread||!inspection.isCurrent(token))return
+      showComposer()
       const box=composer.current
       if(!box)return inspection.dismiss()
       const {selectionStart:a,selectionEnd:b,selectionDirection:dir,scrollTop:y}=box
@@ -191,11 +203,12 @@ function CarrySource({value,token}){
         box.setSelectionRange(a,b,dir)
         box.scrollTop=y
       })
-    }finally{set(false)}
+    }catch(e){toast(e.message,true)}finally{set(false)}
   }
+  const r=chosen||{label:value.focus?.pin?value.focus.ref+'.'+value.focus.pin+' · '+value.file+' 第 '+value.line+' 行':value.title+' · 报价第 '+value.line+' 行'}
   return <div className="ixChosen" data-proof={r.proof}>
     <strong>{r.label}</strong>
-    <button type="button" disabled={saving} className="dOutline" onClick={carry}>{saving?'正在核对…':'带回草稿'}</button>
+    <button type="button" disabled={saving} className="dOutline" onClick={carry}>{saving?'正在核对…':value.lookup?'用这个提问':'带回草稿'}</button>
     {r.type==='pin'&&<PinAction selection={r}/>}
   </div>
 }
@@ -231,7 +244,7 @@ export function InspectionHeader(){
         <span>固件 <strong>{value.firmwarePin}</strong></span>
         <span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>
       </div>}
-    {value?.citation?.type==='pin'&&<CarrySource key={token} value={value} token={token}/>}
+    {(value?.pick||value?.citation?.type==='pin')&&<CarrySource key={token} value={value} token={token}/>}
     {value?.citation?.type==='pin'&&<PinProgress selection={value.citation}/>}
     {value?.citation?.type==='quote'&&<CarrySource key={token} value={value} token={token}/>}
     {pinned&&<div className="bpPinned">已固定原视野，图中选区保持不变。<button className="dLink" onClick={()=>edit({pinned:false})}>取消固定并定位</button></div>}
@@ -244,7 +257,7 @@ export function InspectionDetail(){
   if(r.kind==='silk')return <section className="ixDetail"><b>{r.fact.silk} · 顶层丝印</b><p>{r.file} 第 {r.line} 行</p><p>画布原点 (0, 0)，向右为正 X，向上为正 Y</p><p>原位置 ({r.fact.x}, {r.fact.y}) mil</p></section>
   if(r.kind!=='pins')return <ObjectDetail r={r}/>
   return <section className="ixDetail" aria-label="板端与固件原行">
-    {r.lookup?<p className="ixNotice">当前板卡的只读查找。需要带回草稿时，先从对话核对引脚。</p>:!r.citation&&<p className="ixNotice">{r.focus?.reason||'仅有网络提示，未确认物理引脚'}。无法引用精确焊盘。</p>}
+    {!r.pick&&!r.citation&&<p className="ixNotice">{r.focus?.reason||'仅有网络提示，未确认物理引脚'}。无法引用精确焊盘。</p>}
     <div className="ixEnds"><b>PCB 端点</b>{r.ends.map(t=><span key={t.ref+'.'+t.pin}
       className={r.focus?.ref===t.ref&&r.focus.pin===t.pin?'ixTarget':''}>{t.ref}.{t.pin}</span>)}</div>
     <div className="ixCode">
@@ -304,17 +317,20 @@ function Trial({r}){
   </section>
 }
 function QuoteBasis({r,trial}){
-  const training=/练习|教学|示例/.test(r.source)
+  const training=/练习|教学|示例|样例/.test(r.source)
   return <>
-    {trial&&<div className="ixCurrent"><strong>当前 {r.lot} 块</strong><span>{training?'教学库存':'报价快照'}</span>
+    {trial&&r.lot!=null&&<div className="ixCurrent"><strong>{r.adopted?'已采用':r.lots?.trialLot&&r.lots.currentLot!==r.lot?'试算':'当前'} {r.lot} 块</strong><span>{training?'教学库存':'报价快照'}</span>
       <div className="ixMath"><b>{r.order===r.demand?r.lot+' × '+r.qty:r.order} − {r.stock} = {r.order-r.stock}</b>
         <strong>{r.gap?'缺 '+r.gap+' 颗':'账面缺口 0 颗'}</strong></div>
     </div>}
+    {r.lots?.currentLot&&r.lots.currentLot!==r.lot&&<p>工程批量 {r.lots.currentLot} 块，未修改。</p>}
+    {r.lookup&&r.issue&&<p className="ixNotice" role="status">{r.issue}</p>}
+    {trial&&!r.lot&&<p className="ixNotice">未设定装配板数。填入总板数可直接试算，不改工程。</p>}
     {trial&&<Trial key={r.trial.origin.id+r.trial.proof} r={r}/>}
     {!trial&&<div className="ixNotice">{training?'教学库存 · 非真实报价':'本地报价快照'}{r.pooled?' · 同料同池，库存只计算一次':''}</div>}
     {r.split&&<p>{r.split.map(v=>v.ref+' 实装 '+v.demand+' 颗').join('，')}</p>}
     {!trial&&<p><b>{r.part}</b>　{r.pack}　{r.nominal}</p>}
-    {!r.demand?<p>当前装配不装此料。</p>:<>
+    {r.lookup&&r.demand==null?null:!r.demand?<p>当前装配不装此料。</p>:<>
       {r.estimate&&r.estimate.unit!=='块板'&&<p>{r.estimate.quantity} {r.estimate.unit} × {r.estimate.factor} 板 = {r.lot} 块板</p>}
       {!trial&&<p>{r.lot} 块板 × 每板 {r.qty} 颗，实装 {r.demand} 颗。</p>}
       {r.order!==r.demand&&<p>损耗加 {r.extra} 颗，最少 {r.moq} 颗，按 {r.multiple} 的倍数采购。采购量 {r.order} 颗。</p>}
@@ -347,7 +363,7 @@ export function ObjectDetail({r}){
     return ()=>clearTimeout(timeout)
   },[r.validUntil,now])
   if(r.validUntil&&Date.now()>=r.validUntil)return <p className="ixDetail" role="alert">报价时间条件已变化，请重新核算。</p>
-  const trial=r.kind==='price'&&!!r.trial&&!r.issue&&r.stock!=null&&r.demand>0
+  const trial=r.kind==='price'&&!!r.trial&&!r.issue&&r.stock!=null&&(r.demand>0||r.lookup&&!r.lot)
   return <section className={'ixDetail ixObject'+(r.focus?'':' ixFull')} aria-label="工程依据" data-object={r.kind}>
     {r.kind==='original'&&<p className="ixNotice">本地报价原件 · 只读，未联网查价。<button className="dLink" onClick={()=>go('parts')}>核对物料与采购</button></p>}
     {r.kind==='price'&&<QuoteBasis r={r} trial={trial}/>}

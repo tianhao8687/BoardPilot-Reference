@@ -131,7 +131,9 @@ export async function operations(cluster){
           await settings(page)
           const alert=page.locator('.bpStorage [role="alert"]')
           await alert.waitFor()
-          check('P3','界面明确显示断线并保留 PostgreSQL 绑定',/断开.*未写入 SQLite/.test(await alert.innerText())&&
+          // The draft can be saved locally while the database is offline.
+          // Check both the recovery guidance and the original SQLite rows.
+          check('P3','界面明确显示断线并保留 PostgreSQL 绑定',/PostgreSQL 已断开.*原连接恢复后核对.*没有改用 SQLite/.test(await alert.innerText())&&
             engineAt(profile).token===e.token&&rowHash(sqliteRows(root))===frozen)
           await shot('storage-disconnected')
         }finally{cluster.start()}

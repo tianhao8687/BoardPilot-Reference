@@ -36,12 +36,12 @@ export async function transition(origin,action,connection){
   }while(Date.now()<end)
   throw Error('没有收到同一请求的就绪回执')
 }
-export async function localPage(origin,fn,{welcome=false}={}){
+export async function localPage(origin,fn,{welcome=false,viewport={width:1366,height:800},touch=false,record=false}={}){
   const browser=await chromium.launch({channel:process.env.BP_BROWSER||'chrome',headless:true,handleSIGINT:false,
     args:['--disable-background-networking','--disable-save-password-bubble']})
   logs.browser=browser.version()
   try{
-    const page=await browser.newPage({viewport:{width:1366,height:800}})
+    const page=await browser.newPage({viewport,hasTouch:touch,...(record?{recordVideo:{dir:folder,size:viewport}}:{})})
     page.setDefaultTimeout(14000)
     page.on('pageerror',e=>logs.errors.push(e.message.slice(0,180)))
     await page.route('**/*',route=>{
@@ -58,6 +58,6 @@ export async function localPage(origin,fn,{welcome=false}={}){
     await page.goto(origin)
     if(welcome)await page.locator('textarea').first().waitFor()
     else await page.getByLabel('对话草稿').waitFor()
-    return await fn(page,shot)
+    try{return await fn(page,shot)}finally{if(record)await page.context().close()}
   }finally{await browser.close()}
 }

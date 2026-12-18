@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync,realpathSync,statSync } from 'node:fs'
 import { basename,isAbsolute,join,resolve } from 'node:path'
 import { limitedEnv } from '../eda.mjs'
-import {homedir} from 'node:os'
+import {edition,inspectHome,verifiedProgram} from './tool-home.mjs'
 import {checkTools,toolConfig} from './query-channel.mjs'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
@@ -21,9 +21,9 @@ export function codexPath(){
  if(!file||!isAbsolute(file)||!existsSync(file)||!/^codex(\.exe)?$/i.test(basename(file))||!statSync(file).isFile())return null
  return realpathSync.native(file)
 }
-export function codexVersion(exe=codexPath()){
+export function codexVersion(exe=codexPath(),env=limitedEnv()){
  if(!exe)return null
- return execFileSync(exe,['--version'],{windowsHide:true,timeout:7000,encoding:'utf8',env:limitedEnv(),stdio:['ignore','pipe','ignore']}).trim().match(/^codex-cli ([.\d\w-]+)$/)?.[1]||null
+ return execFileSync(exe,['--version'],{windowsHide:true,timeout:7000,encoding:'utf8',env,stdio:['ignore','pipe','ignore']}).trim().match(/^codex-cli ([.\d\w-]+)$/)?.[1]||null
 }
 export function codexTestProfile(){
    return process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'?{model:'gpt-6.3-astra',effort:'medium'}:null
@@ -49,12 +49,23 @@ export class CodexTransport extends EventEmitter{
  constructor({cwd,emptyHome=null,exe=codexPath(),extra=[],channel=null}={}){
     super()
     if(!exe)throw Error('没有找到 Codex CLI')
-    this.exe=exe; this.cwd=resolve(cwd); this.version=codexVersion(exe)
+    this.exe=exe; this.cwd=resolve(cwd)
     this.pending=new Map();this.counter=0;this.closed=false
     const env=limitedEnv()
     if(emptyHome)env.CODEX_HOME=resolve(emptyHome)
     else if(process.env.CODEX_HOME)env.CODEX_HOME=process.env.CODEX_HOME
-    if(channel)Object.assign(env,channel.env())
+    if(channel){
+       // Avoid the ordinary HOME, plugins, credentials and PATH in the child.
+       for(const k of ['HOMEPATH','HOMEDRIVE','USERNAME','XDG_RUNTIME_DIR'])delete env[k]
+       Object.assign(env,{HOME:this.cwd,USERPROFILE:this.cwd,LOCALAPPDATA:this.cwd,APPDATA:this.cwd,
+         PATH:join(env.SystemRoot||process.env.SystemRoot,'System32')})
+       this.verifyHome=()=>inspectHome(exe,emptyHome)
+    }
+    this.version=codexVersion(exe,env)
+    if(channel){
+       if(this.version!==edition.version)throw Error('SCOPE_DENIED · 查板工具版本未验证。')
+       Object.assign(env,channel.env())
+    }
     this.profile=codexTestProfile()
     const selected=this.profile?['model='+JSON.stringify(this.profile.model),'model_reasoning_effort='+JSON.stringify(this.profile.effort)]:[]
     const flags=[...config,...selected,...extra].flatMap(value=>['-c',value])
@@ -195,27 +206,20 @@ export async function isolatedTransport({cwd,emptyHome=null}){
 
 // Never read or merge the normal user profile when enabling project tools.
 // A separate, already authenticated home must be configured out-of-band.
-export function toolHome(){
- if(process.env.BOARDPILOT_OFFLINE==='1'||process.env.BOARDPILOT_CODEX==='off'||
-    process.env.BOARDPILOT_CODEX_TOOLS!=='preview'||process.env.BOARDPILOT_CODEX_CHAT!=='preview')return null
- try{
-   const value=process.env.BOARDPILOT_CODEX_TOOLS_HOME
-   if(!value||!isAbsolute(value))return null
-   const root=realpathSync(value),personal=process.env.CODEX_HOME||join(homedir(),'.codex')
-   const norm=s=>process.platform==='win32'?s.toLowerCase():s
-   if(norm(root)===norm(resolve(value))&&norm(root)!==norm(existsSync(personal)?realpathSync(personal):resolve(personal))&&
-     norm(root)!==norm(join(homedir(),'.codex'))&&statSync(root).isDirectory()&&
-     !['config.toml','AGENTS.md','AGENTS.override.md','skills','plugins','rules','hooks.json','memories'].some(k=>existsSync(join(root,k))))return root
- }catch{}
- return null
+export function toolHome(exe=codexPath()){
+ if(!exe||process.env.BOARDPILOT_OFFLINE==='1'||process.env.BOARDPILOT_CODEX==='off'||
+    process.env.BOARDPILOT_CODEX_TOOLS!=='preview'||process.env.BOARDPILOT_CODEX_CHAT==='off')return null
+ try{return inspectHome(verifiedProgram(exe))}catch{return null}
 }
 export async function queryTransport(cwd,channel){
- const emptyHome=toolHome()
+ const exe=codexPath(),emptyHome=toolHome(exe)
  if(!emptyHome)throw Error('SCOPE_DENIED · 请使用已隔离的专用工具配置。')
  const cfg=toolConfig()
- const extra=['shell_environment_policy.inherit="none"',
+ const extra=['shell_environment_policy.inherit="none"','features.hooks=false','features.remote_plugin=false',
+   'features.plugin_sharing=false','skills.bundled.enabled=false','analytics.enabled=false','check_for_update_on_startup=false',
+   'cli_auth_credentials_store="file"',
    ...Object.entries(cfg).map(([k,v])=>'mcp_servers.boardpilot.'+k+'='+JSON.stringify(v))]
- const client=new CodexTransport({cwd,emptyHome,extra,channel})
+ const client=new CodexTransport({cwd,emptyHome,extra,channel,exe})
  try{
    const account=await client.init()
    await checkTools(client,channel)

@@ -2,14 +2,14 @@
 import Papa from 'papaparse'
 import {finger} from './store.mjs'
 import {drawingKey} from './drawing.mjs'
-import {nextQuoteChange,quoteTime,omitted,ledger} from '../core/pricing.mjs'
+import {assemblyOf,nextQuoteChange,quoteTime,omitted,ledger} from '../core/pricing.mjs'
 import {check,trace,pinText,parseParts,quote,quoteForSets} from '../core/sources.mjs'
 import {activeConfig,resolvePorts} from '../core/pin-config.mjs'
 import {threadStamp,assertThreadRefs} from './threads.mjs'
 import {assertLatest,body,findAttempt,findItem,findReq} from './agents/ledger.mjs'
 import {inputKey,inspectPins,jsonHash} from './agents/facts.mjs'
 import {sha} from './eda.mjs'
-import {verifyEstimate} from './estimates.mjs'
+import {verifyEstimate,materialIssue} from './estimates.mjs'
 import {padLocation} from './native/pad-location.mjs'
 import {raw as decode} from './project.mjs'
 
@@ -181,7 +181,7 @@ function resolveDetails(db,p,d,{thread,turn,task}){
     const row=(group?quote(p.parts,key,group.lot,omitted(p,key)):quoteForSets(p)).find(v=>v.part===d.part&&v.line===d.record)
     check(row&&fromFile&&fromFile.stock===(p.parts.find(v=>v.line===d.record)?.stock)&&fromFile.qty===row.qty,stale)
     const {part,demand,order,stock,gap,qty,source,availability,extra,moq,multiple,pack,nominal}=row
-    const {known,issue}=quoteTime(fromFile)
+    const issue=materialIssue(p,fromFile),known=!issue
     const lot=group?.lot??(demand?demand/qty:null)
     if(group?.group){
       // Recompute the original batch from the current file. Never substitute a per-ref gap for a shared pool.
@@ -201,7 +201,8 @@ function resolveDetails(db,p,d,{thread,turn,task}){
         pooled:true,split:line.rows.map(({ref,demand})=>({ref,demand})),validUntil:nextQuoteChange(active),
         records:active.map(v=>csvRecord(text,v.line))}
     }
-    return {title:key,file,hash,lot,part,demand,order,stock,gap,qty,source,availability,extra,moq,multiple,pack,nominal,
+    return {title:key,file,hash,lot,part,demand,order,stock:known?stock:null,gap:known?gap:null,qty,source,availability,extra,moq,multiple,pack,nominal,
+      lots:reply?.lots,adopted:!!turn?.adoption,
       trial:known&&group&&!group.group&&(turn||task&&!task.inherited)?{
         origin:turn?{kind:'turn',id:turn.id}:{kind:'task',id:d.attempt},proof:jsonHash(group),unit:group.unit,quantity:group.quantity}:undefined,
       estimate:estimate?{quantity:estimate.quantity,unit:estimate.unit,factor:group.factor,prior:estimate.prior,delta:estimate.delta,
@@ -247,14 +248,15 @@ function pinIdentity(db,p,d,v,ctx){
   const pad=v.focus?.pad,sourceLine=v.code.find(r=>r.line===v.line)
   if(!v.physical||!pad||!sourceLine)return null
   const {expected,...pointer}=d
-  const origin=ctx.turn?{turn:ctx.turn.id}:ctx.task?{request:ctx.req.id,item:ctx.task.id,attempt:d.attempt,epoch:d.epoch}:
+  const {net,line}=v
+  const origin=ctx.lookup?{selected:'current',thread:d.thread,stamp:d.stamp}:ctx.turn?{turn:ctx.turn.id}:ctx.task?{request:ctx.req.id,item:ctx.task.id,attempt:d.attempt,epoch:d.epoch}:
     {summary:d.thread,stamp:d.stamp}
   const ref=v.focus.ref
   const identity={type:'pin',projectId:p.id,revision:p.rev,variant:p.variant,board:p.board,thread:d.thread,
-    origin:'pcb',source:drawingKey(db,p),docId:'pcb:'+d.doc,ref,objectId:jsonHash([d.doc,pad.component,pad.id,d.net,d.line,origin]),
+    origin:'pcb',source:drawingKey(db,p),docId:'pcb:'+d.doc,ref,objectId:jsonHash([d.doc,pad.component,pad.id,net,line,origin]),
     fileHash:d.geometry,archiveHash:p.files.source.hash,netlistHash:p.files.sch.hash,firmware:d.firmware,
-    file:v.file,line:v.line,lineHash:jsonHash(sourceLine),pad,net:d.net,number:pad.number,message:origin,
-    label:ref+'.'+pad.number+' · '+d.net+' · '+v.file+' 第 '+v.line+' 行',pointer}
+    file:v.file,line:v.line,lineHash:jsonHash(sourceLine),pad,net,number:pad.number,message:origin,
+    label:ref+'.'+pad.number+' · '+net+' · '+v.file+' 第 '+v.line+' 行',pointer}
   return {...identity,proof:jsonHash(identity)}
 }
 export function checkedPin(db,p,ref,thread){
@@ -267,12 +269,12 @@ export function checkedPin(db,p,ref,thread){
 // Quote identity follows the originating message and source record even if the
 // PCB has no matching component. A price row is never a geometry reference.
 function quoteIdentity(p,d,v){
-  if(v.pooled||v.issue||!v.line||!v.text||v.truncated||!Number.isSafeInteger(v.lot))return null
+  if(v.pooled||v.issue||!v.line||!v.text||v.truncated||!d.lookup&&!Number.isSafeInteger(v.lot))return null
   const {expected,...pointer}=d
   const identity={type:'quote',projectId:p.id,revision:p.rev,variant:p.variant,board:p.board,thread:d.thread,
-    origin:'parts',pointer,ref:d.key,fileHash:v.hash,line:v.line,lineHash:jsonHash([v.line,v.text]),
+    origin:'parts',...(d.lookup?{selected:'current'}:{}),pointer,ref:d.key,fileHash:v.hash,line:v.line,lineHash:jsonHash([v.line,v.text]),
     docId:'parts:'+v.hash,objectId:jsonHash([pointer,v.line,v.qty,v.stock,v.demand,v.gap]),
-    label:d.key+' · '+v.lot+' 块 · 报价第 '+v.line+' 行'}
+    label:d.key+' · '+(v.lot?v.lot+' 块 · ':'')+'报价第 '+v.line+' 行'}
   return {...identity,proof:jsonHash(identity)}
 }
 export function checkedQuote(db,p,ref,thread){
@@ -282,8 +284,40 @@ export function checkedQuote(db,p,ref,thread){
   check(value.citation&&jsonHash(value.citation)===jsonHash(ref),stale)
   return value
 }
-const fields={pins:['geometry','firmware','net','line','conflicts','expected','lookup'],original:['key','hash','partRef'],part:['key','hash','object'],
-  price:['key','hash','lot','record','part','expected'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
+export function currentMaterial(db,p,thread,stamp,ref,from=null){
+  check(typeof ref==='string'&&/^[A-Z]{1,7}\d+[A-Z]?$/i.test(ref)&&p.files.parts?.hash&&threadStamp(p)===stamp&&
+    !db.option('desktop-drift:'+p.id,null),stale)
+  const hash=p.files.parts.hash
+  const {file,data}=projectFile(db,p,'parts',hash)
+  const csv=decode(data),matches=parseParts(csv).filter(row=>row.ref===ref)
+  const local=p.parts.filter(row=>row.ref===ref)
+  check(matches.length===1&&local.length===1,'MISSING_INPUT · 请确认唯一的物料与报价原行。')
+  const row=matches[0]
+  check(['qty','line','part','stock','pack','dnp','source','pool','moq','multiple','lossBps','quotedAt','date','expiresAt','quoteId','status']
+    .every(k=>row[k]===local[0][k]),stale)
+  const boards=assemblyOf(p)?.boards,pieces=p.lot*boards
+  let quantity=Number.isSafeInteger(boards)&&boards>0&&Number.isSafeInteger(p.lot)&&pieces>0&&pieces<=1000000?pieces:null
+  if(from!==null){
+    check(id(from),denied)
+    const source=body(db.data.threads.turn(from,thread))
+    check(source?.projectId===p.id&&source.basis===stamp&&source.reply?.calculation?.ref===ref,stale)
+    verifyEstimate(db,p,thread,from,stamp)
+    quantity=source.reply.purchase.rows[0].lot
+  }
+  const proof=jsonHash(['current',p.id,thread,stamp,hash,row,quantity,from])
+  const issue=materialIssue(p,row)||(row.pool&&p.parts.some(t=>t.ref!==ref&&t.pool===row.pool&&t.part===row.part)?'共享库存要合并核算。':'')
+  return {ref,proof,row,issue,file,hash,quantity,unit:'块板',csv}
+}
+function selectedValue(p,d,value,citation){
+ const {expected,pick,...pointer}=d
+ check(!Object.hasOwn(d,'pick')||pick===true,denied)
+ if(Object.hasOwn(d,'expected'))check(pick===true&&citation&&citation.proof===expected,stale)
+ if(pick)check(citation,'MISSING_INPUT · 当前资料不足以生成精确引用。')
+ return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,...value,lookup:true,
+   ...(pick?{citation}:citation?{pick:pointer}:{})}
+}
+const fields={pins:['geometry','firmware','net','line','conflicts','expected','lookup','pick'],original:['key','hash','partRef'],part:['key','hash','object'],
+  price:['key','hash','lot','record','part','expected','lookup','pick','lotFrom'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
 export function inspectReference(db,p,seq,d){
   const keys=['kind','project','board','doc','revision','variant','stamp','thread','turn','item','attempt','epoch','input']
   check(typeof d?.kind==='string'&&Object.hasOwn(fields,d.kind)&&exact(d,[...keys,...fields[d.kind]]),denied)
@@ -304,18 +338,32 @@ export function inspectReference(db,p,seq,d){
     return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,title:'报价表',file,hash,preview,
       truncated:rows.length>20||preview.some((v,i)=>v.text!==rows[i])}
   }
-  if(d.kind==='pins'&&Object.hasOwn(d,'lookup')){
-    // A local search is not evidence of any historical message, attachment
-    // or model read. Only a verified message may mint a reusable pin proof.
-    check(!ctx.turn&&!ctx.task&&exact(d.lookup,['ref','pin'])&&!Object.hasOwn(d,'expected')&&
-      db.option('current')===p.id&&db.option('thread:'+p.id)===d.thread,denied)
+  if(Object.hasOwn(d,'lookup')){
+    check(!ctx.turn&&!ctx.task&&db.option('current')===p.id&&db.option('thread:'+p.id)===d.thread,denied)
+    if(d.kind==='price'){
+      check(d.lookup===true&&!Object.hasOwn(d,'lot'),denied)
+      const current=currentMaterial(db,p,d.thread,d.stamp,d.key,d.lotFrom)
+      const {ref,proof,row,issue,file,hash,quantity:lot,unit,csv}=current
+      check(row.part===d.part&&d.hash===hash&&row.line===d.record,stale)
+      const priced=lot&&!issue?quote(p.parts,ref,lot,false).find(v=>v.line===row.line):null
+      const value={title:ref,file,hash,lot,part:row.part,demand:priced?.demand,order:priced?.order,stock:issue?null:row.stock,
+        gap:priced?.gap,qty:row.qty,source:row.source,pack:row.pack,nominal:row.nominal,extra:priced?.extra,moq:row.moq,multiple:row.multiple,
+        issue,record:d.record,validUntil:nextQuoteChange([row]),...(!issue?csvRecord(csv,row.line):{}),
+        trial:issue?undefined:{origin:{kind:'current',id:ref,from:d.lotFrom??null},proof,unit,quantity:lot||''}}
+      return selectedValue(p,d,value,quoteIdentity(p,{...d,pick:true},value))
+    }
+    check(d.kind==='pins'&&exact(d.lookup,['ref','pin'])&&
+      ['net','line','conflicts'].every(k=>!Object.hasOwn(d,k)),denied)
     const branch=check(activeConfig(p),'MISSING_INPUT · 先核对固件的构建目标。')
     const match=resolvePorts(p,branch).pins.filter(v=>v.ref===d.lookup.ref&&v.pin===d.lookup.pin)
     check(match.length===1,'MISSING_INPUT · 没有可核实的引脚映射。请检查位号与当前固件。')
     const value=pins(db,p,{...d,net:match[0].net,line:match[0].source.line,conflicts:false},{...ctx,lookup:true})
     check(value.focus?.ref===d.lookup.ref&&value.focus.pin===d.lookup.pin,invalid)
-    return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,lookup:true,...value}
+    value.code=value.code.filter(row=>row.line===value.line)
+    const citation=pinIdentity(db,p,{...d,pick:true},value,{...ctx,lookup:true})
+    return selectedValue(p,d,value,citation)
   }
+  check(!Object.hasOwn(d,'pick')&&!Object.hasOwn(d,'lotFrom'),denied)
   const value=d.kind==='pins'?pins(db,p,d,ctx):resolveDetails(db,p,d,ctx)
   if(['pins','price'].includes(d.kind)){
     value.citation=d.kind==='pins'?pinIdentity(db,p,d,value,ctx):quoteIdentity(p,d,value)

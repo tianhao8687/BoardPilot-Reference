@@ -1,11 +1,11 @@
-// Keep one v0.8.8 launcher, port and profile for all six switches. Use the
-// previous five signed trees, then the exact signed working release.
+// Keep the v0.8.8 launcher and all historical milestones through v0.8.14.
+// Upgrade each signed tag, followed by the working candidate.
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
 import {cpSync,existsSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {dir,folder,logs,check,running,connection,official} from '../updates/helpers.mjs'
+import {dir,folder,logs,check,running,connection,official,version as target} from '../updates/helpers.mjs'
 import {current,fixtureAt,engineAt,transition} from './workbench.mjs'
 import {readyAt,work,ask,save,read,fresh,records} from './scenarios.mjs'
 import {list,base,cite,grants,outbox} from './gates.mjs'
@@ -19,7 +19,8 @@ const E='0.8.14-5',draft='请接着看这处焊盘，暂不改板。',second='�
 const conflict='另一个窗口的断线稿 · 待核对用料。'
 const git=(...args)=>execFileSync('git',args,{cwd:dir,maxBuffer:32e6,windowsHide:true})
 const zipOf=v=>git('archive','--format=zip','refs/tags/v'+v)
-const ids=Array.from({length:6},(_,i)=>'0.8.'+(i+9))
+const ids=Array.from({length:Number(target.split('.')[2])-8},(_,i)=>'0.8.'+(i+9))
+assert(ids.includes('0.8.14')&&ids.at(-1)===target)
 
 // Fault setup only. Use a paused local requirement to represent an unknown
 // external receipt. No provider, real identity or network call is involved.
@@ -123,7 +124,7 @@ async function chain(cluster,kind,old,packages){
  // Relaunch the *original* entry point: never start the last directory by hand.
  await running(opts,async origin=>{
    const v=await current(origin)
-   check(E,kind+' · 原 v0.8.8 入口再次启动落到 v0.8.14',v.state.runtime.version==='0.8.14'&&!v.state.welcome)
+   check(E,kind+' · 原 v0.8.8 入口再次启动落到 v'+target,v.state.runtime.version===target&&!v.state.welcome)
    await verify(v,ctx,seedData,kind+' · 重开')
    const b=await transition(origin,'backup')
    backup=b.plan.backup
@@ -145,7 +146,7 @@ async function chain(cluster,kind,old,packages){
     const recovered='restored_'+kind
     if(pg)n=await transition(origin,'postgres',cluster.create(recovered))
     check(E,kind+' · 备份恢复到独立存储，原库未覆盖',
-      n.state.runtime.version==='0.8.14'&&binding(clean).path!==binding(profile).path&&
+      n.state.runtime.version===target&&binding(clean).path!==binding(profile).path&&
       (!pg||engineAt(clean).target.database===recovered&&engineAt(clean).target.port===pg.port))
     await verify(n,{kind,profile:clean,root,pg,dbname:recovered},seedData,kind+' · 从备份恢复',false)
  })
@@ -156,7 +157,7 @@ export async function upgradeChain(cluster){
  const historic=unpack(zipOf('0.8.8'),join(folder,'series-install'),'0.8.7','0.8.8')
  cpSync(join(dir,'node_modules'),join(historic.dir,'node_modules'),{recursive:true})
  const packages=ids.map(version=>{
-   if(version==='0.8.14'){
+   if(version===target){
      verifyFolder(dir,version)
      return {version,zip:official().zip,sha:'signed-candidate'}
    }

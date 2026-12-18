@@ -1,5 +1,5 @@
 import {pauseFollow,promoteAfter,followCommand} from './live-dialog.mjs'
-import {toolHome} from './codex-transport.mjs'
+import {connection,policy} from './connection.mjs'
 import {callTool,toolNames} from './read-tools.mjs'
 import {previewSelection,attachmentRecord} from './attachments.mjs'
 import {dialogKey,dialogStatus,startDialog,authorizedDialog,finishDialog} from './dialog.mjs'
@@ -24,7 +24,7 @@ import {id,now}from'../store.mjs'
 import {readThreads,assertThreadRefs,threadStamp,trialEstimate}from'../threads.mjs'
 import {extractFacts,verifyPins,snapshot,inputKey,jsonHash,inspectPins}from'./facts.mjs'
 import {install,successor,unique,acyclic,event,publicError,body,findItem,findReq,findAttempt,storeItem,storeAttempt}from'./ledger.mjs'
-import {probeCodex,CodexRun,verifyCodexAccount}from'./codex-run.mjs'
+import {probeCodex,probeQuery,CodexRun,verifyCodexAccount}from'./codex-run.mjs'
 
 const closedScope=r=>!r.plan.constraints.length||!!r.nativeOrder||
    (r.workflow?.mode==='preview-only'&&r.plan.preview&&r.plan.constraints.every(c=>c.key==='preview')&&r.plan.requirements.every(t=>['signal','datasheet','procurement'].includes(t.role)))
@@ -158,8 +158,10 @@ export class Work{
    this.dialogCapabilities={resume:process.env.BOARDPILOT_CODEX_RESUME==='preview',
      steer:process.env.BOARDPILOT_CODEX_STEER==='preview',questions:process.env.BOARDPILOT_CODEX_QUESTIONS==='preview',
      history:process.env.BOARDPILOT_CODEX_HISTORY==='preview'}
-   this.toolsEnabled=!opts.factory&&!!toolHome()
-   this.dialogEnabled=opts.factory?opts.dialog===true:!this.pinOffline&&process.env.BOARDPILOT_CODEX_CHAT==='preview'&&process.env.BOARDPILOT_CODEX!=='off'
+   this.settings=()=>opts.factory?{allowed:true,enabled:opts.dialog===true,canProbe:false,resume:false}:policy(db)
+   this.measureTools=names=>probeQuery(db,names)
+   this.measureText=()=>probeCodex(db)
+   this.applyPolicy()
    this.executors=new Map();this.concurrency=2;this.factory=opts.factory||((j,c)=>new CodexRun(db,j,c))
    install(db)
    this.buddy=opts.buddy||new BuddyGateway(process.env.BOARDPILOT_OFFLINE==='1'?'':process.env.BOARDPILOT_WB_GATEWAY)
@@ -182,6 +184,25 @@ export class Work{
      }
    })
  }
+ applyPolicy(){
+   const settings=this.settings()
+   this.dialogEnabled=settings.enabled
+   this.dialogCapabilities.resume=settings.resume
+   return settings
+ }
+ diagnosis(){
+   return connection(this.db,this.applyPolicy(),this.toolCheck)
+ }
+ get toolsEnabled(){return this.diagnosis().tools}
+ async confirmTools(names){
+   const before=this.diagnosis(),account=currentCodex(this.db)
+   check(before.tools,'SCOPE_DENIED · '+before.queryReason)
+   const probe=await this.measureTools(names)
+   check(!this.closed&&account===currentCodex(this.db),'AUTH_REQUIRED · 账号已变化。')
+   const next=connection(this.db,this.settings(),probe)
+   if(!next.tools)this.toolCheck=probe
+   check(next.tools&&names.every(n=>next.inventory.includes(n)),'SCOPE_DENIED · '+next.queryReason)
+ }
  close(){
    this.closed=true;this.permission.close();this.buddy.close()
    for(const {engine,timer}of this.executors.values()){clearTimeout(timer);engine.close()}
@@ -201,6 +222,31 @@ export class Work{
  }
  async dispatch(p,seq,d){
    const db=this.db,key=p.id
+   this.applyPolicy()
+   if(d.op==='connectCodex'){
+     check(p.seq===seq&&d.consent===true&&typeof d.enable==='boolean','STALE_BASE · 请先确认启用范围。')
+     check(!d.enable||this.settings().allowed,'SCOPE_DENIED · 当前策略禁止外发。')
+     this.probing=null;this.toolCheck=null
+     db.set('codex.text.enabled',d.enable)
+     db.data.providers.clearCodex()
+     db.audit(key,'codex-preference',d.enable?'允许用户主动发送文字。未发送任何消息。':'已关闭本机对话连接。')
+     if(!this.applyPolicy().enabled)return {enabled:false}
+     const token=this.probing=id()
+     const r=await this.measureText()
+     check(!this.closed&&this.probing===token&&this.applyPolicy().enabled,'STALE_ATTEMPT · 连接状态已改变。')
+     db.data.providers.save(r)
+     return {connection:this.diagnosis()}
+   }
+   if(d.op==='probeTools'){
+     const state=this.diagnosis(),account=currentCodex(db)
+     check(p.seq===seq&&state.ready&&state.canProbe,'SCOPE_DENIED · 查板检测未开放。')
+     const token=this.probing=id()
+     this.toolCheck=null
+     const info=await this.measureTools()
+     check(!this.closed&&this.probing===token&&account===currentCodex(db),'AUTH_REQUIRED · 连接状态已改变。')
+     this.toolCheck=info
+     return {connection:this.diagnosis()}
+   }
    if(['exportWorkflow','describeWorkflow','mapWorkflow'].includes(d.op)){
       check(p.seq===seq,'STALE_BASE · 请先刷新当前项目')
       if(d.op==='exportWorkflow')return portableExport(db,p,d,stateKey)
@@ -226,7 +272,7 @@ export class Work{
    if(d.op==='lockCodex'){
      const current=currentCodex(db)
      check(d.confirm===true&&current&&current.slice(0,9)===d.alias&&p.seq===seq,'STALE_BASE · 账号或当前项目已变化，请刷新')
-     this.probing=null
+     this.probing=null;this.toolCheck=null
      for(const {engine} of this.executors.values()){
        if(!engine.job?.dialog||engine.job.account!==current)continue
        const j=findAttempt(db,engine.job.project,engine.job.id)
@@ -247,6 +293,7 @@ export class Work{
      if(d.tools){
        check(d.tools===true&&this.toolsEnabled,'SCOPE_DENIED · 独立工具未启用。可改为附选中资料。')
        preview.tools=toolNames(refs,d.selection)
+       await this.confirmTools(preview.tools)
      }
      return preview
    }
@@ -303,7 +350,7 @@ export class Work{
    if(d.op==='probe'){
      check(p.seq===seq,'STALE_BASE · 请确认工程')
      const probing=id()
-     this.probing=probing
+     this.probing=probing;this.toolCheck=null
      db.data.providers.clearCodex()
      const [r]=await Promise.all([process.env.BOARDPILOT_OFFLINE==='1'?{provider:'codex',at:now(),status:'offline',note:'OFFLINE · 本机模式关闭对外连接'}:probeCodex(db),this.buddy.probe('local'),this.buddy.probe('cloud')])
      check(!this.closed,'连接中止')
@@ -315,6 +362,11 @@ export class Work{
    }
    if(d.op==='source')return this.source(p,d)
    if(d.op==='plan'&&!db.data.threads.find(d.thread,key))throw Error('SCOPE_DENIED · 请先打开本项目对话')
+   if(d.op==='sendDialog'&&d.tools&&!db.data.commands.record(d.requestId)){
+     check(p.seq===seq&&d.tools===true,'STALE_BASE · 请重新核对。')
+     const {refs}=previewSelection(db,p,d,dialogStatus(db,p,d.thread,this.dialogEnabled,this.dialogCapabilities))
+     await this.confirmTools(toolNames(refs,d.selection))
+   }
    let action=null
    const result=unique(db,key,seq,d,cur=>{
      if(d.item)check(!findItem(db,key,d.item).native,'SCOPE_DENIED · 原生变更必须使用同一份审批单，不能转给模型或直接执行')
@@ -460,7 +512,8 @@ export class Work{
      return {...r,summary:summary(db,p,r)}
    })
    const events=db.data.events.since(p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
-   return {list,total,dialog:{...dialogStatus(db,p,d.thread,this.dialogEnabled,this.dialogCapabilities),tools:this.dialogEnabled&&this.toolsEnabled},testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
+   const diagnosis=this.diagnosis()
+   return {list,total,dialog:{...dialogStatus(db,p,d.thread,this.dialogEnabled,this.dialogCapabilities),...diagnosis},testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
  }
  create(p,d,approval){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
@@ -704,7 +757,7 @@ export class Work{
          const t=findItem(db,j.project,j.requirement),req=findReq(db,j.project,t.request)
          const project=db.read(j.project)
          const authorized=canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&
-           (!j.dialog||authorizedDialog(db,project,j,this.dialogEnabled))&&
+           (!j.dialog||this.diagnosis().ready&&(!j.tools||this.toolsEnabled)&&authorizedDialog(db,project,j,this.dialogEnabled))&&
            (!req.estimate||!planWarning(db,project,req,threadStamp(project)))&&stateKey(db,project,t,req)===j.input
          if(!authorized){
            if(j.dialog)pauseFollow(j)
@@ -750,7 +803,7 @@ export class Work{
         check(!this.closed&&t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 运行已结束或材料已变化')
         check(canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request),identityNote)
         if(j.tools)check(this.toolsEnabled,'SCOPE_DENIED · 工具已关闭。')
-        if(j.dialog)check(authorizedDialog(db,db.read(j.project),findAttempt(db,j.project,j.id),this.dialogEnabled),'SCOPE_DENIED · 已撤权或连接发生改变。')
+        if(j.dialog)check(this.diagnosis().ready&&authorizedDialog(db,db.read(j.project),findAttempt(db,j.project,j.id),this.dialogEnabled),'SCOPE_DENIED · 已撤权或连接发生改变。')
         if(j.review){
           const p=db.read(j.project),req=findReq(db,j.project,j.request)
           assertReviewSource(db,p,req)
@@ -864,7 +917,7 @@ export class Work{
      j.reason=publicError(String(reason||''))
      j.receiveHash=jsonHash(raw||'')
      if(j.state==='returned'){
-        if(!j.accept||!current||!this.granted(j)){
+        if(!j.accept||!current||!this.granted(j)||j.dialog&&(!this.diagnosis().ready||j.tools&&!this.toolsEnabled)){
           j.state='superseded';j.reason='仅归档。已撤回、过期或相关资料已改变。'
           if(j.dialog&&reconciled&&j.message?.turn===j.turn&&j.turn&&j.message.thread===j.remote&&typeof raw==='string'&&raw.length<=160000)j.archivedAnswer=raw
         }else try{

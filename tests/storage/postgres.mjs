@@ -10,7 +10,8 @@ import {statements} from '../../server/storage/postgres-statements.mjs'
 import {statements as prior} from '../../server/storage/sqlite-statements.mjs'
 import {schema} from '../../server/storage/postgres-schema.mjs'
 import {verifyFolder,bundle,hash,readJSON,unpack} from '../../server/updates/release.mjs'
-import {folder,dir,version,check,official,logs,write,running} from '../updates/helpers.mjs'
+import {read,save} from './scenarios.mjs'
+import {api,folder,dir,version,check,official,logs,write,running} from '../updates/helpers.mjs'
 
 Object.assign(process.env,{BOARDPILOT_OFFLINE:'1',BOARDPILOT_EDA:'off',BOARDPILOT_CODEX:'off',BOARDPILOT_NO_BROWSER:'1'})
 for(const key of ['DATA','PROFILE','INSTALLS','CATALOG_PORT','PAIR_QUOTES','WB_GATEWAY','ARM_BIN','CODEX_TEST'])delete process.env['BOARDPILOT_'+key]
@@ -47,9 +48,16 @@ async function noService(){
   const profile=join(folder,'sqlite-offline')
   try{
     await running({profile},async origin=>{
-      const {state,group}=await current(origin)
-      check('P5','测试实例已停止，工具不可见，默认 SQLite 仍能离线启动并编辑',logs.instance.closed&&state.storage.kind==='sqlite'&&
-        group.thread.id&&existsSync(join(profile,'data-v06','boardpilot.sqlite')))
+      const call=await api(origin)
+      const initial=await call('launch')
+      check('P5','空白安装先进入欢迎页，不要求连接外部服务',initial.welcome&&!initial.p&&logs.instance.closed)
+      await call('firstProject',null,0,{op:'question',draft:'刚打开'})
+      const v=await current(origin)
+      const text='无外部服务也能编辑'
+      await save(v,text,v.group.thread.ui.target||'')
+      const g=await read(v)
+      check('P5','测试实例已停止，工具不可见，默认 SQLite 仍能离线启动并编辑',logs.instance.closed&&v.state.storage.kind==='sqlite'&&
+        g.thread.id===v.group.thread.id&&g.thread.ui.draft===text&&!g.turns.length&&existsSync(join(profile,'data-v06','boardpilot.sqlite')))
     })
   }finally{process.env.PATH=path}
 }

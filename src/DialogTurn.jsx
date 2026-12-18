@@ -12,9 +12,9 @@ function Fields({fact:f}){
     {f.silk&&<span>{f.silk} · 顶层丝印 ({f.x}, {f.y}) mil · 画布零点，正向右和上</span>}
     {f.pad&&<span>{f.pad} · {f.net} · {f.port}</span>}
     {f.firmware&&<code>{f.firmware.file} 第 {f.firmware.line} 行　{f.firmware.text}</code>}
-    {f.ref&&<span>{f.ref} · {f.boards} 块 · 报价第 {f.line} 行</span>}
-    {f.perBoard!=null&&<span>每板 {f.perBoard} 颗 · 需要 {f.demand} 颗</span>}
-    {f.part&&<span>{f.part} · 库存 {f.stock} · 采购 {f.order} · 缺 {f.gap} 颗</span>}
+    {f.ref&&<span>{f.ref}{f.boards?' · '+f.boards+' 块':''} · 报价第 {f.line} 行</span>}
+    {f.perBoard!=null&&<span>每板 {f.perBoard} 颗{f.demand!=null?' · 需要 '+f.demand+' 颗':''}</span>}
+    {f.part&&<span>{f.part} · 库存 {f.stock}{f.gap!=null?' · 采购 '+f.order+' · 缺 '+f.gap+' 颗':''}</span>}
   </div>
 }
 function SendSources({c,choose}){
@@ -87,7 +87,7 @@ export function DialogMenu({choose,close}){
   const {assignments:a,pop,ui,edit,focusInput}=useDesk()
   const c=a.dialog
   return <>
-    <strong>Codex 对话 · 预览</strong>
+    <strong>Codex 对话 · 预览{c?.version==='replay'?' · 模拟':''}</strong>
     {!c?.ready?<p role="status">{c?.reason||'正在核对连接。'} 草稿仍在本机。</p>:<>
       <p>{c.alias} · {c.model} {c.effort||''} · 可能消耗额度，费用上限未知。{ui.refs.length?'仅使用本轮确认的字段。':'仅发正文。'}无文件和写入权限。</p>
       {c.active?<>{c.status==='unknown'?<>
@@ -100,6 +100,13 @@ export function DialogMenu({choose,close}){
         <ResumeSummary connection={c} choose={choose}/>
         {c.previous&&<button onClick={()=>choose(c,true)}>新开空白 Codex 会话</button>}
       </>}
+    </>}
+    {c?.allowed&&<>
+      {!c.enabled&&<p>启用只检查账号。只有按下发送才把正文交给 Codex，可能消耗额度。同一范围可继续原对话，资料需另行确认。</p>}
+      {!c.ready&&<button type="button" disabled={!!a.busy} onClick={()=>a.act('connectCodex',{enable:true,consent:true})}>{c.enabled?'重新检测 Codex':'启用 Codex 对话'}</button>}
+      {c.ready&&<p role="status">{c.tools?'可查所选资料 · 受限预览':'可以聊天，暂时不能查板。'+c.queryReason}</p>}
+      {c.canProbe&&c.ready&&!c.tools&&<button disabled={!!a.busy} onClick={()=>a.act('probeTools')}>连接查板工具</button>}
+      {c.enabled&&!c.active&&<button type="button" disabled={!!a.busy} onClick={()=>a.act('connectCodex',{enable:false,consent:true})}>关闭 Codex 对话</button>}
     </>}
     <button onClick={()=>{close();pop('settings')}}>查看连接与资料</button>
     {!c?.ready&&<button type="button" onClick={()=>{edit({model:''});close();focusInput()}}>本机查资料</button>}
@@ -139,7 +146,7 @@ export function DialogTurn({r}){
   return <article className="dTurn waAssignment bdTurn" data-request={r.id}>
     <section tabIndex={-1} data-item={t.id} data-attempt={j.id}>
       {!j.restricted&&text&&<div className="dRequest bdQuestion">{text}</div>}
-      <div className="bdMeta" role="status" data-phase={state}>Codex　{states[state]||'待核对'} · {stamp(j.created)}</div>
+      <div className="bdMeta" role="status" data-phase={state}>{j.dialog?.host==='replay'?'模拟 · ':''}Codex　{states[state]||'待核对'} · {stamp(j.created)}</div>
       {j.restricted?<p className="dCaution">已隐藏原账号的记录。请重新检测原账号。</p>:<>
         {j.live&&state==='running'&&<div className="bdAnswer bdStreaming" data-progress={j.live.progress}>{j.live.text}<small>正在生成，内容待确认</small></div>}
         {j.questions?.map(q=><NativeQuestion key={q.token} q={q} j={j}/>)}

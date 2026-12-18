@@ -41,7 +41,7 @@ export const localHost=()=>{
      assert.equal(process.env.BOARDPILOT_OFFLINE,'1')
      assert(!readdirSync(cwd).length&&cwd===join(this.db.root,'agent-work',j.workspace))
      const c=new EventEmitter()
-     c.version='replay';c.profile=target;c.close=()=>c.removeAllListeners()
+     c.cwd=cwd;c.version='replay';c.profile=target;c.close=()=>c.removeAllListeners()
      c.account=async()=>({loggedIn:true,kind:'chatgpt',ref:h.liveIdentity||h.identity})
      c.request=async(method,request)=>{
        const v=profileParams(target,method,request)
@@ -95,8 +95,14 @@ export const localHost=()=>{
        this.factory=(j,c)=>new Offline(this.db,j,c)
        this.pinOffline=false
      }
-     this.dialogEnabled=h.enabled
-     this.toolsEnabled=h.tools===true
+     this.settings=()=>({allowed:!h.banned,enabled:!h.banned&&(h.preference?h.db.option('codex.text.enabled',false):h.enabled),
+       resume:h.capabilities?.resume!==false,canProbe:h.tools===true})
+     this.measureText=async()=>({provider:'codex',status:'ready',alias:h.identity.slice(0,9),account:h.identity,
+        model:target.model,reasoningEffort:target.effort,at:now(),version:'replay'})
+     this.measureTools=async(names=['find_objects','get_material','estimate_material','inspect_pin','propose_change'])=>({
+       at:Date.now(),ref:h.dedicated||h.identity,login:true,model:target.model,effort:target.effort,version:'replay',
+       isolated:true,inventory:names,...h.measurement})
+     if(h.tools&&!h.manualProbe)this.toolCheck=await this.measureTools()
      this.dialogCapabilities={resume:true,steer:true,questions:true,history:true,...h.capabilities}
      return base.call(this,p,seq,d)
    })

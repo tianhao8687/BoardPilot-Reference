@@ -163,7 +163,7 @@ async function failures(ctx,h,v){
  const ref=(await price(v,await ask(v,base,'C8'))).citation
  const n=h.runs.length
  const home=process.env.CODEX_HOME
- for(const fault of ['unexpected','missing','config','schema','init']){
+ for(const fault of ['unexpected','missing','config','schema','init','hook','plugin','skill']){
    h.fault=fault
    const r=await send(v,await command(v,[ref]))
    await waitFor(()=>job(ctx,r)?.state==='failed')

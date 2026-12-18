@@ -1,3 +1,5 @@
+import {pinPointer,quotePointer} from '../core/object-key.mjs'
+import {activeConfig,resolvePorts} from '../core/pin-config.mjs'
 import {PadMarker,renderedPad,centerPad} from './PadMarker'
 import {captureView,restoreView,remember} from './viewMemory'
 import React,{useEffect,useRef,useState,useLayoutEffect} from 'react'
@@ -267,6 +269,15 @@ export function Drawing({hidden,pinned}){
   const shown=spot && !spot.reason && !spot.manual && (spot.match||spot.annotation)
   const refLabel=shown?(spot.annotation?'图上批注':spot.ref):spot?.file
   const selectedPart=shown&&spot.ref!==ref?drawing?.parts.find(v=>v.ref===spot.ref):onBoard
+  let addresses=[]
+  if(shown&&!peek&&!spot.annotation&&!spot.manual&&spot.ref){
+    const branch=activeConfig(p)
+    if(branch&&pcb)try{
+      addresses=resolvePorts(p,branch).pins.filter(t=>t.ref===spot.ref).map(t=>({label:'第 '+t.pin+' 脚',pointer:pinPointer(p,t)}))
+    }catch{/* No unique mapping. Keep the component path. */}
+    const rows=p.parts.filter(t=>t.ref===spot.ref)
+    if(p.files.parts&&rows.length===1)addresses.push({label:'报价原行',pointer:quotePointer(p,rows[0])})
+  }
   const role=({port:'接口',sensor:'传感器',control:'主控',cap:'电容',test:'测试点',key:'按键'})[p.g?.parts.find(v=>v.ref===spot?.ref)?.kind]
   const canAdjust=!p.g?.readOnly && ['K1','H1'].includes(p.kit) && ref===p.g?.ref && spot?.ref===ref && !!spot?.match
   return <section className={'dDrawing'+(hidden?' dOff':'')} aria-label="工程图纸" aria-hidden={hidden}>
@@ -310,6 +321,8 @@ export function Drawing({hidden,pinned}){
       <small>{spot?.manual?'可重新定位对话中的器件':spot?.reason?'未引用，请选择其他对象':spot?.annotation?'按文档批注定位':ref&&shown?
         (spot.ref===ref?'对话定位 · ':'保留选区 · ')+(pcb && selectedPart?'X '+fmt(selectedPart.x):spot.file):'只读图纸，可引用整页'}</small></div>
       <div className="dSpotButtons">
+        {addresses.map(a=><button key={a.label} type="button" className="dLink" disabled={busy}
+          onClick={e=>inspection.inspect(e.currentTarget,[a.pointer])}>{a.label}</button>)}
         {ref&&<Icon label={'重新定位 '+ref} icon={ScanLine} onClick={()=>{recenter.current=true;locate(ref,ui.tab);Z(x=>x+1)}}/>}
         {canAdjust&&!spot?.manual&&<button className="dSubtle" onClick={()=>showAdjust()}><MoveHorizontal size={15}/>调整位置</button>}
         <button className="dSubtle" disabled={!spot||!!spot.reason||!!spot.manual||busy||!!(units.length&&shown&&!spot.annotation&&!selectedUnit)} onClick={citeFocused}><CornerDownLeft size={15}/>引用{shown&&!spot.annotation?' '+spot.ref:spot?.annotation?'批注':'本页'}</button>

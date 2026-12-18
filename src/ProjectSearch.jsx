@@ -1,3 +1,4 @@
+import {pinAddress,pinMatches,pinPointer,quotePointer} from '../core/object-key.mjs'
 import React,{useState} from 'react'
 import {useApp,short} from './shared'
 import {useDesk} from './Studio'
@@ -9,11 +10,19 @@ export function lookupActions(p,group,keyword){
   const output=[]
   const add=(key,label,hint,action)=>output.push({key,label,hint,action})
   const turns=[...group.turns].reverse().filter(t=>t.basis===group.stamp&&!t.estimateWarning)
-  const stocks=q.match(/^([A-Z][A-Z0-9_-]*\d)(库存|报价|缺口|试算|用量)$/)||q.match(/^(?:库存|报价|缺口|试算|用量)([A-Z][A-Z0-9_-]*\d)$/)
+  const stocks=q.match(/^([A-Z][A-Z0-9_-]*\d[A-Z]?)(库存|报价|缺口|试算|用量)$/)||q.match(/^(?:查|查询|库存|报价|缺口|试算|用量)([A-Z][A-Z0-9_-]*\d[A-Z]?)$/)
   const trial=q.includes('试算')
   if(stocks||q==='试算'){
     const ref=stocks?.[1],file=p.files.parts?.hash
     const offers=[]
+    const parts=p.parts.filter(r=>r.ref?.toUpperCase()===ref)
+    if(file&&parts.length===1){
+      const part=parts[0]
+      const prior=turns.find(t=>t.reply?.calculation?.ref===part.ref&&t.reply.calculation.file===file)
+      const pointer=quotePointer(p,part)
+      if(prior)pointer.lotFrom=prior.id
+      add('source-price',part.ref+(trial?' · 换批量试算':' · 库存与报价'),p.files.parts.name+' · 报价第 '+part.line+' 行',{pointer})
+    }
     for(const turn of turns){
       for(const g of turn.reply?.purchase?.rows||[]){
         if(!file||g.file!==file||ref&&g.ref.toUpperCase()!==ref||trial&&g.group)continue
@@ -28,26 +37,23 @@ export function lookupActions(p,group,keyword){
       const pointer={kind:'price',turn,key:g.ref,hash:file,lot:g.lot,part:row.part,record:row.line}
       add('price-'+key,g.ref+(trial?' · 换批量试算':' · 库存与报价'),g.lot+' 块 · 报价记录 '+row.line,{pointer})
     }
-    if(!offers.length){
+    if(!offers.length&&!(file&&parts.length===1)){
       const part=p.parts.find(r=>r.ref?.toUpperCase()===ref)
       if(!trial&&file&&part)add('source-price',part.ref+' · 库存原行',p.files.parts.name,{pointer:{kind:'original',key:'parts',partRef:part.ref,hash:file}})
       else add('need-price',trial?'换批量试算':ref+' · 核对报价',file?'先确认用量和批量':'补报价表',{panel:file?'needsEstimate':'missingQuote'})
     }
   }
-  const pins=q.match(/^(?:([A-Z][A-Z0-9_-]*\d)[.·]?)?第?(\d{1,5})(?:脚|引脚)$/)
+  const pins=pinAddress(keyword)
   if(pins){
-    const [,device,number]=pins
-    const parts=(p.pcb||[]).filter(t=>t.board===p.board&&String(t.pin)===number&&(!device||t.ref?.toUpperCase()===device)&&t.name&&t.scope!=='local')
+    const number=pins.pin
+    const parts=pinMatches(p,pins)
     const seen=new Set()
     if(p.files.geometry&&p.files.fw)for(const t of parts){
       const key=t.ref+'.'+number
       if(seen.has(key))continue
       seen.add(key)
-      const owner=turns.find(a=>a.reply?.trace?.some(x=>x.name===t.name&&!x.reason&&x.line&&x.refs?.includes(t.ref)))
-      const row=owner?.reply.trace.find(x=>x.name===t.name&&!x.reason&&x.line)
-      const pointer={kind:'pins',geometry:p.files.geometry.hash,firmware:p.files.fw.hash,
-        ...row?{turn:owner.id,line:row.line,net:t.name,conflicts:false}:{lookup:{ref:t.ref,pin:number}}}
-      add('pin-'+key,t.ref+' · 第 '+number+' 脚',t.name+(row?' · 固件第 '+row.line+' 行':' · 查板端'),{pointer,target:{ref:t.ref,pin:number}})
+      const pointer=pinPointer(p,t)
+      add('pin-'+key,t.ref+' · 第 '+number+' 脚',t.name+' · 核对板端和固件',{pointer,target:{ref:t.ref,pin:number}})
     }
     if(!seen.size)add('need-pins','第 '+number+' 脚 · 核对映射',!p.files.geometry?'补图纸':'检查网络和固件',{panel:p.files.geometry?'needsPin':'missingBoard'})
   }

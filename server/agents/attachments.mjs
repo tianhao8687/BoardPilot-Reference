@@ -38,16 +38,17 @@ export function resolveSelection(db,p,thread,ref,mode){
   }
   const value=checkedQuote(db,p,ref,thread)
   const {lot,qty,stock,line,demand,gap,order,part}=value
+  const unbatched=value.lookup&&lot==null
   check(!value.issue&&!value.pooled&&(!value.validUntil||Date.now()<value.validUntil)&&
-    [lot,line].every(n=>Number.isSafeInteger(n)&&n>0),stale)
-  const fact={ref:ref.ref,boards:lot,line}
+    (unbatched?[line]:[lot,line]).every(n=>Number.isSafeInteger(n)&&n>0),stale)
+  const fact={ref:ref.ref,line,...unbatched?{}:{boards:lot}}
   if(mode!=='stock'){
-    check([qty,demand].every(n=>Number.isFinite(n)&&n>=0),denied)
-    Object.assign(fact,{perBoard:qty,demand})
+    check((unbatched?[qty]:[qty,demand]).every(n=>Number.isFinite(n)&&n>=0),denied)
+    Object.assign(fact,{perBoard:qty,...unbatched?{}:{demand}})
   }
   if(mode!=='usage'){
-    check(safe(part)&&[stock,order,gap].every(n=>Number.isSafeInteger(n)&&n>=0),denied)
-    Object.assign(fact,{part,stock,order,gap})
+    check(safe(part)&&(unbatched?[stock]:[stock,order,gap]).every(n=>Number.isSafeInteger(n)&&n>=0),denied)
+    Object.assign(fact,{part,stock,...unbatched?{}:{order,gap}})
   }
   return {value,fact}
 }

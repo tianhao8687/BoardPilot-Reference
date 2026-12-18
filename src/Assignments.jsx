@@ -96,7 +96,7 @@ export function useAssignments(store,active){
     try{
       const answer=['plan','sendDialog','followDialog'].includes(op)?await store.send(op,{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
       if(!ctx.active)return
-      if(['probe','wbAuth','lockCodex'].includes(op)){
+      if(['probe','wbAuth','lockCodex','connectCodex'].includes(op)){
          ctx.cursor=0;ctx.events=[]
          try{localStorage.setItem('boardpilot.access.changed',crypto.randomUUID())}catch{}
       }

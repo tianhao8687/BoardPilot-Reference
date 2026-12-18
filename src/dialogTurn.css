@@ -28,3 +28,10 @@
 .bdNative input,.bdNative select,.bdFollow textarea{padding:6px;min-width:0;width:100%;font:inherit;border:1px solid var(--d-line);border-radius:6px}
 .bdStreaming small{display:block;margin-top:4px}
 .bdFollow[data-follow=withdrawn],.bdFollow[data-follow=sent]{padding:3px 10px}
+
+.bpQuestionHint{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;font-size:13px;line-height:1.45;padding:6px 10px;background:var(--soft,#f0f6f5);border-radius:9px;margin:2px 4px 6px}
+.bpQuestionHint span{overflow-wrap:anywhere;flex:1 1 auto}
+.bpQuestionHint .dLink{font-weight:600;min-height:30px}
+.bpQuestionHint button:focus-visible,.dSpotButtons button:focus-visible,.dPop button:focus-visible{outline:2px solid #087c6d;outline-offset:1px}
+.dSpotButtons{flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:600px){.bpQuestionHint span{flex-basis:100%}.bpQuestionHint .dLink{min-height:36px}.dSpotButtons{gap:4px}}

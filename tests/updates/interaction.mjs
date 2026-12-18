@@ -89,7 +89,12 @@ export async function interaction(){
       })
       await page.goto(origin)
       await draft.waitFor()
+      // Unpinned historic drawings are now opened on demand. Explicitly
+      // open the board once. Restoration must not require a second click.
+      const show=page.getByRole('button',value('打开工程区'))
+      if(await show.isVisible())await show.click()
       await waitView()
+      check('A1','从旧对话打开工程区，仍能定位原器件 C8',await page.getByRole('button',value('收起工程区')).isVisible())
       const before=details(root,fixture)
       const liveFirst=await verifyRunning(root,Number(new URL(origin).port))
       check('A3','已存在的旧脚本和样式均被构建替换',liveFirst.js!==hash('STALE-JS')&&liveFirst.css!==hash('STALE-CSS'))

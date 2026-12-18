@@ -6,7 +6,7 @@ import{now}from'../store.mjs'
 const task=['item','attempt','epoch']
 const mapped=['raw','entry','read','scope','ref','lot']
 const ops={
- dialogReceipt:['command'],sendDialog:['provider','version','session','alias','previous','consent','fresh','text','selection','digest','tools','separate'],
+ connectCodex:['enable','consent'],probeTools:[],dialogReceipt:['command'],sendDialog:['provider','version','session','alias','previous','consent','fresh','text','selection','digest','tools','separate'],
  followDialog:[...task,'version','session','text','mode','turn','instance','consent'],
  changeFollow:[...task,'entry','revision','change','text','consent','session','fresh'],
  answerDialog:[...task,'instance','turn','token','choice','answers','consent'],

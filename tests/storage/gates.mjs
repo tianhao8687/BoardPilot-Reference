@@ -73,6 +73,38 @@ async function recover({old,zip}){
      b.version===old.version&&b.path===root&&n.group.thread.id===title&&n.group.thread.ui.draft===text&&n.group.turns.at(-1).id===turn.id)
  })
 }
+async function rollbackServer({pg,old,zip}){
+ const {profile}=await fixtureAt('interrupted-postgres')
+ const draft='重启失败，仍能回到这笔核算。'
+ const id=gate(3)
+ let armed=false,hit=0
+ const fault=stage=>{if(armed&&stage==='startup'){hit++;armed=false;throw Error('隔离注入 · 新程序未就绪')}}
+ const {transition,engineAt}=await import('./workbench.mjs')
+ const dbname='failed_startup'
+ await running({profile,dir:old.dir,fault},async origin=>{
+  assert.notEqual(new URL(origin).port,'7426')
+  const v=await transition(origin,'postgres',pg.create(dbname))
+  assert.equal(v.state.storage.kind,'postgres')
+  const token=engineAt(profile).token
+  const original=binding(profile)
+  const thread=await fresh(v,'PostgreSQL 切换故障')
+  const turn=await ask(v,base)
+  const saved=await save(v,draft)
+  const prepared=await v.update('local',{zip:zip.toString('base64')})
+  assert.equal(prepared.prepared,version,prepared.failure)
+  armed=true
+  const {session}=await v.update('switch',{versionTo:version,...saved,draft,point:{top:0}})
+  const state=await readyAt(origin,session),b=binding(profile)
+  const env={pg,dbname}
+  check(id,'PostgreSQL · 注入新版启动异常后恢复旧程序、原库、草稿和原行，不派发',
+    hit===1&&state.state.updateNotice.ok===false&&state.state.runtime.version===old.version&&b.version===old.version&&
+    state.state.storage.kind==='postgres'&&engineAt(profile).token===token&&engineAt(profile).target.database===dbname&&
+    b.path===original.path&&state.p.id===v.p.id&&state.group.thread.id===thread&&state.group.thread.ui.draft===draft&&
+    state.group.turns.at(-1).id===turn.id&&state.group.turns.at(-1).reply.calculation.gap===160&&!grants(env)&&!outbox(env))
+  logs.rollbackPg={from:old.version,candidate:version,actual:state.state.runtime.version,hit,draftHash:hash(draft),
+    activeGrants:grants(env),pending:outbox(env)}
+ })
+}
 async function seed(v,ctx){
  const thread=await fresh(v,'教学核对')
  const q=await ask(v,base)
@@ -219,6 +251,9 @@ export async function suite(prior,previous,dbname,extra={}){
  await pair(prior,previous,dbname,async ctx=>{
    ctx.dbname=dbname
    const {kind}=ctx
+   // Exercise failure on the direct upgrade path as well as the historic SQLite fixtures.
+   const [major,minor,patch]=prior.split('.')
+   if(ctx.pg&&version===[major,minor,Number(patch)+1].join('.'))await rollbackServer(ctx)
    const prep=await ctx.older(async(origin,v)=>{
      const earlier=await extra.before?.(v,ctx)
      const g=await seed(v,ctx)

@@ -51,9 +51,9 @@ export async function peer(channel,cwd,override){
   return {rpc,boot,call,finished,stop:()=>{if(!proc.stdin.destroyed)proc.stdin.end()}}
 }
 export function cleanConfig(){
- const off=['shell_tool','unified_exec','apps','plugins','multi_agent','multi_agent_v2','code_mode','in_app_browser','js_repl','memories']
+ const off=['shell_tool','unified_exec','apps','plugins','multi_agent','multi_agent_v2','code_mode','in_app_browser','js_repl','memories','hooks','remote_plugin','plugin_sharing','skill_mcp_dependency_install']
  return {features:Object.fromEntries(off.map(k=>[k,false])),web_search:'disabled',project_doc_max_bytes:0,
-   shell_environment_policy:{inherit:'none'},mcp_servers:{boardpilot:toolConfig()}}
+   skills:{bundled:{enabled:false}},cli_auth_credentials_store:'file',shell_environment_policy:{inherit:'none'},mcp_servers:{boardpilot:toolConfig()}}
 }
 export function enableTools(h){
   h.tools=true
@@ -64,8 +64,11 @@ export function enableTools(h){
       const config=cleanConfig()
       if(h.fault==='config')config.features.shell_tool=true
       if(h.fault==='init')throw Error('TIMEOUT · 测试宿主初始化超时')
-      return {config}
+      if(h.fault==='hook')config.hooks={after:'rejected'}
+      if(h.fault==='plugin')config.plugins={other:{}}
+      return {config,layers:[{name:{type:'sessionFlags'}}]}
     }
+    if(method==='skills/list')return {data:[{cwd,skills:h.fault==='skill'?[{enabled:true}]:[],errors:[]}]}
     if(method==='mcpServerStatus/list'){
       if(!h.clients.has(j.id)){
         const client=await peer(engine.channel,cwd)

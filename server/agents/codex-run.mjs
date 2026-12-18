@@ -2,6 +2,9 @@ import {TurnQuestions,LiveText,history} from './turn-events.mjs'
 import {questionPrompt,answerSchema}from'./question.mjs'
 import {mkdirSync,mkdtempSync,lstatSync,existsSync,readdirSync}from'node:fs'
 import {join,resolve}from'node:path'
+import {measure,connection,policy} from './connection.mjs'
+import {currentCodex} from './account-view.mjs'
+import {body} from './ledger.mjs'
 import {openChannel,checkTools} from './query-channel.mjs'
 import {queryTransport,isolatedTransport,codexVersion}from'./codex-transport.mjs'
 import {promptOf,signalSchema,jsonHash}from'./facts.mjs'
@@ -27,6 +30,21 @@ export async function verifyCodexAccount(db,expected){
    return r.account.kind==='chatgpt'&&r.account.loggedIn&&r.account.ref===expected
  }catch{return false}
  finally{client?.close()}
+}
+// Discovery only. This channel is never bound to a thread or a turn.
+export async function probeQuery(db,names=['find_objects','get_material','estimate_material','inspect_pin','propose_change']){
+ let client,channel
+ try{
+   const expected=body(db.data.providers.profile('codex'))
+   if(!policy(db).canProbe||!currentCodex(db))return null
+   const cwd=mkdtempSync(join(root(db),'probe-'))
+   channel=await openChannel({dialog:{instance:'inventory'},tools:{version:1,names}},()=>{throw Error('SCOPE_DENIED')},()=>{throw Error('SCOPE_DENIED')})
+   const session=await queryTransport(cwd,channel)
+   client=session.client
+   const {account}=session
+   return measure(account,account.loggedIn?await client.capabilities():null,expected,names)
+ }catch{return {at:Date.now(),isolated:false}}
+ finally{channel?.close();client?.close()}
 }
 export async function probeCodex(db){
  let client
@@ -196,6 +214,16 @@ export class CodexRun{
           if(existing&&item.text!==existing.text&&!this.job.dialog)throw Error('VERIFY_FAILED · 终态正文与原生消息不符')
           this.control.bind({message:messageRef(this.remote,t.id,item)})
        }
+       // The stop command already retired this grant. Never wait for or
+       // reopen its tool channel to accept a late text or dispatch a follow-up.
+       if(state==='returned'&&this.job.dialog&&this.requestedStop)return this.finish('returned','','停止后返回，仅保留终态。')
+       if(state==='returned'&&this.job.dialog){
+          if(this.confirming)return
+          this.confirming=true
+          this.verifyIdentity().then(()=>this.finish('returned',item?.text||'',''),
+            ()=>this.finish('unknown','','账号或可用工具已变化，不能确认这次回答。'))
+          return
+       }
        this.finish(state,item?.text||'',state==='failed'?'主机返回失败 · '+(problem(t)||safe(t.error?.message,160)):'')
     }
    }catch(e){this.finish('unknown','',publicError(e))}
@@ -203,6 +231,15 @@ export class CodexRun{
  async verifyIdentity(){
    const a=await this.client.account()
    check(a.loggedIn&&a.kind==='chatgpt'&&a.ref===this.job.account,'AUTH_REQUIRED · 账号已变化，不能继续原轮次。')
+   if(this.channel){
+      await checkTools(this.client,this.channel,this.remote)
+      if(this.client.verifyHome){
+        const host=body(this.db.data.providers.profile('codex'))
+        const status=measure(a,await this.client.capabilities(),host,this.job.tools.names)
+        check(connection(this.db,policy(this.db),status).tools&&await verifyCodexAccount(this.db,a.ref),
+         'AUTH_REQUIRED · 账号、隔离方式或模型已变化，已关闭查询。')
+      }
+   }
  }
  async steer(note,expected,before){
     await this.verifyIdentity()

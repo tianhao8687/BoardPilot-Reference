@@ -1,9 +1,10 @@
-import {resolveEstimate,estimateText,sourceIssue,evidenceById,lastEvidence,verifyEstimate,annotateEstimates} from './estimates.mjs'
+import {resolveEstimate,estimateText,materialIssue,sourceIssue,evidenceById,lastEvidence,verifyEstimate,annotateEstimates} from './estimates.mjs'
 import {checkedSilk} from './native/silk.mjs'
-import {checkedPin,checkedQuote} from './references.mjs'
+import {checkedPin,checkedQuote,currentMaterial} from './references.mjs'
+import {pinAddress,pinMatches} from '../core/object-key.mjs'
 import {requestedBus} from '../core/signal-scope.mjs'
 import {extractFacts,jsonHash} from './agents/facts.mjs'
-import {quoteTime,omitted}from'../core/pricing.mjs'
+import {quoteTime,omitted,assemblyOf}from'../core/pricing.mjs'
 import { engineeringText,requirements,coverage,boardCount } from '../core/request.mjs'
 import { check, clean, trace, quote } from '../core/sources.mjs'
 import { id, now, finger } from './store.mjs'
@@ -216,9 +217,23 @@ function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
   const components=(p.g?.parts || []).filter(c=>tokens.has(c.ref.toUpperCase()))
   const reply={roles:[],components:components.slice(0,22).map(({id,ref,x,y,side,locked})=>({id,ref,x,y,side,locked}))}
   const brief=estimate?.plan||requirements(p,source,refs,selected)
-  if(estimate?.calculation)reply.calculation=estimate.calculation
+  if(estimate?.calculation){
+    reply.calculation=estimate.calculation
+    const baseline=p.lot*assemblyOf(p)?.boards
+    reply.lots={currentLot:Number.isSafeInteger(baseline)&&baseline>0?baseline:null,
+      trialLot:estimate.plan.supply.rows[0].lot,comparedWith:estimate.calculation.prior?.lot??null}
+  }
   if(estimate?.issue)reply.estimateIssue={message:estimate.issue,ref:estimate.ref}
   const supply=brief.supply
+  // A bare lookup may use a default project lot. It needs the same
+  // evidence as an explicit board count, including a dated stock record.
+  if(!estimate?.calculation&&supply?.rows?.length){
+    for(const offer of supply.rows){
+      const row=p.parts.find(r=>r.ref===offer.ref&&r.line===offer.rows[0]?.line)
+      const message=materialIssue(p,row)
+      if(message)return {roles:['procurement'],components:[],evidence:[],estimateIssue:{message,ref:offer.ref}}
+    }
+  }
   reply.plan={...brief,supply:undefined}
   if(supply){
     reply.roles.push('procurement')
@@ -227,8 +242,17 @@ function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
     if(supply.error)reply.error=supply.error
   }
   const pins=refs.filter(r=>r.type==='pin')
-  if (!estimate?.calculation&&(pins.length||/引脚|固件|测试点|线序|连接|传感器|原理图|[A-Z]+_PIN|SDA|SCL/i.test(text) || components.some(c=>['test','sensor','control'].includes(c.kind)))) {
-    reply.trace=trace(p).filter(t=>!pins.length||pins.some(r=>r.net===t.name&&r.line===t.line)).sort((a,b)=>Number(!!b.bound)-Number(!!a.bound)).slice(0,24).map(({name,pin,value,reason,macro,line,mismatch,tests,pcb,bound})=>({name,pin,value,reason,macro,line,mismatch,tests,bound,refs:[...new Set(pcb?.map(r=>r.ref))].slice(0,15)}))
+  const address=pinAddress(text,true)
+  const exact=address&&pinMatches(p,address)
+  if(address&&(!exact?.length||exact.length>1||pins.some(r=>r.ref!==address.ref||String(r.number)!==address.pin))){
+    reply.unanswered=true
+    reply.error='未能唯一核对这个焊盘。请确认板卡、位号和引脚编号。'
+    reply.evidence=[]
+    return reply
+  }
+  if (!estimate?.calculation&&(address||pins.length||/引脚|固件|测试点|线序|连接|传感器|原理图|[A-Z]+_PIN|SDA|SCL/i.test(text) || components.some(c=>['test','sensor','control'].includes(c.kind)))) {
+    reply.trace=trace(p).filter(t=>!address||t.name===exact[0].name).filter(t=>!pins.length||pins.some(r=>r.net===t.name&&r.line===t.line)).sort((a,b)=>Number(!!b.bound)-Number(!!a.bound)).slice(0,24).map(({name,pin,value,reason,macro,line,mismatch,tests,pcb,bound})=>({name,pin,value,reason,macro,line,mismatch,tests,bound,refs:[...new Set(pcb?.map(r=>r.ref))].slice(0,15)}))
+    if(address&&!reply.trace.length)reply.needSignals='这一脚缺少同版固件映射。'
     reply.roles.push('signal')
   }
   if (/样机|复测|实测|板号/.test(text)||p.samples.some(s=>tokens.has(s.id))){
@@ -273,21 +297,24 @@ export function recheckQuestion(db,p,thread,question){
 // calculation in this conversation. It never changes the project's lot.
 export function trialEstimate(db,p,d,preview=false){
   const {thread,origin,proof}=d
-  check(typeof thread==='string'&&typeof origin?.id==='string'&&['task','turn'].includes(origin.kind)&&
+  check(typeof thread==='string'&&typeof origin?.id==='string'&&['task','turn','current'].includes(origin.kind)&&
     db.option('current')===p.id&&db.option('thread:'+p.id)===thread&&db.data.threads.openKind(p.id,thread),
     'SCOPE_DENIED · 请回到原工程的对话。')
   const n=boardCount(d.quantity),basis=stamp(p)
   check(n&&['string','number'].includes(typeof d.quantity),'请输入 1 到 100 万之间的整数。')
-  const previous=evidenceById(db,p,thread,origin)
-  const offer=previous.offers.find(v=>!v.group&&jsonHash(v)===proof)
-  check(offer,'原批量或报价已变化，请重新打开依据。')
-  const issue=sourceIssue(db,p,thread,previous,offer,basis)
-  check(!issue,issue)
-  if(previous.turn?.reply?.calculation)verifyEstimate(db,p,thread,origin.id,basis)
+  const current=origin.kind==='current'
+  const previous=current?null:evidenceById(db,p,thread,origin)
+  const offer=current?currentMaterial(db,p,thread,basis,origin.id,origin.from):previous.offers.find(v=>!v.group&&jsonHash(v)===proof)
+  check(offer&&(!current||offer.proof===proof),'原批量或报价已变化，请重新打开依据。')
+  if(!current){
+    const issue=sourceIssue(db,p,thread,previous,offer,basis)
+    check(!issue,issue)
+    if(previous.turn?.reply?.calculation)verifyEstimate(db,p,thread,origin.id,basis)
+  }
   const {ref,unit}=offer
   const text=estimateText({ref,unit,quantity:n})
   const calc=resolveEstimate(db,p,thread,text,[],basis,null,{previous})
-  check(calc?.calculation&&calc.calculation.quantity===n&&calc.calculation.prior?.id===origin.id,
+  check(calc?.calculation&&calc.calculation.quantity===n&&(current||calc.calculation.prior?.id===origin.id),
     calc?.issue||'无法确认原批量，请明确指定物料和单位。')
   const token=jsonHash([p.id,thread,origin.kind,origin.id,proof,n,basis,calc.calculation.proof])
   if(preview){
@@ -297,7 +324,7 @@ export function trialEstimate(db,p,d,preview=false){
     if(valid&&latest.turn?.reply?.calculation){
       try{verifyEstimate(db,p,thread,latest.turn.id,basis)}catch{valid=false}
     }
-    return {token,offer:calc.plan.supply.rows[0],base:valid?{ref:base.ref,quantity:base.quantity,unit:base.unit}:null}
+    return {token,offer:calc.plan.supply.rows[0],base:valid?{ref:base.ref,quantity:base.quantity,unit:base.unit}:current&&offer.quantity?{ref,unit,quantity:offer.quantity}:null}
   }
   check(d.confirm===true&&d.token===token,'请重新试算后确认采用。')
   const old=db.data.threads.history(thread).map(v=>JSON.parse(v.body)).find(t=>t.adoption===token)

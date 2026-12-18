@@ -55,17 +55,24 @@ async function legacy(v,label,items){
     const task=(await work(v,'list')).list.find(r=>r.id===old.request)
     assert(calc(t).quantity===old.quantity&&task.items[0].attempts.length===0)
     const bad=old.quantity!==old.expected
-    check(D,label+'升级保留原话 '+old.text+' 和旧批量 '+old.quantity+(bad?'，拦截错单':'，可核对'),
-      !!t.estimateWarning===bad&&!!task.estimateWarning===bad&&!!queue.list.find(r=>r.id===old.request)?.estimateWarning===bad)
+    // v0.8.9 separated an arithmetically correct estimate from permission
+    // to start a plan. Audit all ten records, including the four correct ones.
+    const listed=queue.list.find(r=>r.id===old.request)
+    const warning=bad?/原话|基准/:/未.*采用|没有明确采用/
+    check(D,label+'升级保留原话 '+old.text+' 和旧批量 '+old.quantity+(bad?'，拦截错单':'，可核对但未授权'),
+      t.text===old.text&&!!t.estimateWarning===bad&&warning.test(task.estimateWarning)&&
+      listed?.estimateWarning===task.estimateWarning&&!task.items[0].attempts.length)
+    await refuse(D,label+'旧消息不能重复开单',()=>plan(v,t),/原话|基准|核算|采用/)
+    await refuse(D,label+'未执行旧计划不可启动',()=>work(v,'start',{item:old.task,epoch:0}),/原话|基准|核算|批量/)
     if(!bad)continue
-    await refuse(D,label+'旧消息不能重复开单',()=>plan(v,t),/原话|基准|核算/)
-    await refuse(D,label+'未执行错单不可启动',()=>work(v,'start',{item:old.task,epoch:0}),/原话|基准|核算/)
     if(old.expected===480){
-      const fix=()=>v.call('thread',{op:'recalculateEstimate',thread:old.thread,turn:t.id})
+      const original={op:'recalculateEstimate',thread:old.thread,turn:t.id}
+      await refuse(D,label+'不得猜测旧错单总量',()=>v.call('thread',original),/总板数/)
+      const fix=()=>v.call('thread',{...original,quantity:String(old.expected),confirm:true})
       const a=await fix(),b=await fix()
       const updated=b.turns.find(x=>x.id===b.addedTurn)
       check(D,label+'原话重算出 480 块，原消息、旧草稿和引用均保留，重复点击只追加一次',
-        valid(calc(updated),480,360)&&!updated.estimateWarning&&a.addedTurn===b.addedTurn&&b.turns.length===3&&
+        valid(calc(updated),480,null)&&updated.correctionOf===t.id&&updated.adoption&&!updated.estimateWarning&&a.addedTurn===b.addedTurn&&b.turns.length===3&&
         b.thread.ui.draft.includes('保留旧草稿')&&b.thread.ui.refs[0].fileHash===file)
       const {request}=await plan(v,updated)
       const next=(await work(v,'list')).list.find(r=>r.id===request)
@@ -90,7 +97,14 @@ async function matrix(v,label,orders){
     check(more?B:A,label+text+(more?' → '+more:'')+(c?' · '+c.quantity+' 块，缺 '+c.gap+' 颗':' · 不建单'),correct)
     results.push({text,more,thread,id:t.id,expected,qty:c?.quantity,gap:c?.gap,delta:c?.delta,prior:c?.prior,ref:c?.ref,line:c?.line,file:c?.file})
     if(expected!==null){
-      const [x,y]=await Promise.all([plan(v,t),plan(v,t)])
+      await refuse(D,label+'独立只读试算没有建单权限',()=>plan(v,t),/采用明确总数/)
+      assert.equal((await work(v,'list')).list.length,0)
+      const proposal={origin:{kind:'turn',id:t.id},proof:c.proof,thread,quantity:String(expected)}
+      const trial=await v.call('thread',{...proposal,op:'previewEstimate'})
+      const confirmed=()=>work(v,'planTrial',{...proposal,token:trial.token,confirm:true})
+      const [x,y]=await Promise.all([confirmed(),confirmed()])
+      const used=(await read(v)).turns.filter(r=>r.id===x.addedTurn&&r.adoption)
+      assert(used.length===1&&x.addedTurn===y.addedTurn&&valid(calc(used[0]),expected,expected))
       const tasks=(await work(v,'list')).list
       assert(x.request===y.request&&tasks.length===1&&order(tasks[0],expected)&&!tasks[0].estimateWarning)
       orders.set(x.request,expected)
@@ -172,13 +186,13 @@ async function ui(origin,v,kind){
       return t
     }
     const quote=page.locator('.ixObject[data-object="price"]')
-    const open=async turn=>{
+    const open=async(turn,confirmed=360)=>{
       await turn.getByRole('button',{name:'160',exact:true}).click()
       await quote.locator('[data-line="2"]').waitFor()
       await quote.getByLabel('试算批量').fill('480')
       await quote.getByRole('button',{name:'采用 480 块',exact:true}).waitFor()
       const text=await quote.innerText()
-      assert(/还缺\s*280/.test(text)&&text.includes('360 块板')&&text.includes('原件第 2 行'))
+      assert(/还缺\s*280/.test(text)&&text.includes('试算 360 块')&&text.includes('继续追问仍从 C8 的 '+confirmed+' 块板')&&text.includes('原件第 2 行'))
     }
     await open(await send(base))
     await shot(kind+'-trial')
@@ -197,7 +211,7 @@ async function ui(origin,v,kind){
     check(C,kind+' · 明确采用后保留草稿，下一句 480 加 120，共 600，缺 400',
       /480 加 120，共 600/.test(text)&&/缺\s*400/.test(text))
     await shot(kind+'-adopt')
-    await open(await send(base))
+    await open(await send(base),480)
     await quote.getByRole('button',{name:/按 480 块生成本机计划/}).click()
     await page.locator('article[data-request]').waitFor()
     await turns.nth(6).getByText(/已采用 480/).first().waitFor()

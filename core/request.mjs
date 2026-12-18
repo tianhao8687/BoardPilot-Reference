@@ -4,7 +4,7 @@ import { quote,check } from './sources.mjs'
 import { inspectMove } from './board.mjs'
 
 // Explicit quantities are separate estimates. Preserve original UTF-16 spans for review.
-const supplySignal=/供货|库存|采购|缺料|缺口|[料物]价|单价|替代|替换料|备料|报价|多少钱|物料|下单|批量|用量|料号|用料|缺几|需求量|套|块板|整拼/
+const supplySignal=/供货|库存|采购|缺料|缺口|[料物]价|单价|替代|替换料|备料|报价|多少钱|物料|下单|批量|用量|料号|用料|缺几|还差(?:几|多少)颗|还缺|需求量|\d\s*(?:套|块板|整拼)/
 const refPattern=/(?<![a-z0-9_])([a-z]{1,7}\d+[a-z]?)(?![a-z0-9_])/ig
 const numberPattern=/(?<![A-Za-z0-9_.])([+−负\-]?\s*\d+(?:,\d+)*(?:\.\d+)?)\s*(整拼|块板|单机|套|片|台|块|板|颗|个|张|箱|盘|件|批|只|pcs|sets?)?/gi
 const unitSet=new Set(['套','块板','整拼','台','单机','块','板','片'])
@@ -34,7 +34,7 @@ const clauseAt=(text,pos)=>text.slice(0,pos).replace(/[^,;。！？\n]/g,'').len
 const roleTerms={
  layout:/左移|右移|向左|向右|平移|挪|移动|调到|横坐标|中心.{0,13}\d|\bX\s*(?:=|为|改到|至|设为)\s*[\d.]+|对齐开孔|布局/i,
  silk:/丝印|文字跟|标注跟|印字|标识跟/,
- procurement:/库存|采购|缺料|缺口|备料|报价|物料|用量|单价|核价|算料|算价|备货|还缺/,
+ procurement:/库存|采购|缺料|缺口|备料|报价|物料|用量|单价|核价|算料|算价|备货|还缺|还差(?:几|多少)颗/,
  signal:/引脚|固件|软硬件|I[²2]C|[Ss][Dd][Aa]|[Ss][Cc][Ll]|[Gg][Pp][Ii][Oo]|线序|管脚|脚位|接线|测试点/,
  datasheet:/手册|规格书|数据表|datasheet|替代料|等效替换/i,
  bench:/样机|板号|复测|实测|波形|串口记录/,
@@ -92,7 +92,7 @@ export function estimateIntent(source,refs=[]){
  if(!text.trim()||text.length>400||/下单|外发|发给|改板|报价时间|不要|不算|不查|取消|排除|不改|无需|禁止|codex|workbuddy/i.test(text)||
    Object.entries(roleTerms).some(([role,re])=>role!=='procurement'&&re.test(text)))return null
  const mentions=unique(Array.from(text.matchAll(refPattern),m=>m[0].toUpperCase()))
- const cited=unique(refs.filter(r=>r.type==='object'&&r.ref).map(r=>r.ref.toUpperCase()))
+ const cited=unique(refs.filter(r=>['object','quote'].includes(r.type)&&r.ref).map(r=>r.ref.toUpperCase()))
  const q=quantities(text)
  const relative=q.some(m=>relation(text,m)!=='total')
  const next=relative||/^(?:\s*(?:(?:增|减|加|增大|增加|减少|降低)(?:到|至|为)|那么?|再|如果|改|换|还是|继续|接着|上(?:一|次)|这次|按原|同样|也算|只算))|呢\s*[?？。]*$/.test(text)
@@ -115,7 +115,7 @@ export function estimateIntent(source,refs=[]){
 }
 export function unitKind(unit){return unitSet.has(unit)?normalizedUnits(unit):null}
 function getSelection(p,refs){
- return unique(refs.filter(r=>r.type==='object'&&r.ref).map(x=>x.ref))
+ return unique(refs.filter(r=>['object','quote'].includes(r.type)&&r.ref).map(x=>x.ref))
 }
 export function purchase(p,source,refs=[],selected=''){
  const {text,map}=normalize(source)

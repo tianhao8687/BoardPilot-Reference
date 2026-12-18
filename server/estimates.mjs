@@ -54,12 +54,22 @@ function workIssue(db,p,thread,source){
   if(t.state!=='verified'||t.input!==inputKey(p,t.role,r.scope,r.plan)||db.data.requests.successor(p.id,r.id)||
      jsonHash(t.result?.rows)!==jsonHash(r.plan.supply?.rows))return '原委托的核算条件已变化，请先按当前资料复核。'
 }
+export function materialIssue(p,row){
+  if(!row||!Number.isSafeInteger(row.qty)||row.qty<1)return '请补充每板用量。'
+  if(omitted(p,row.ref)||row.dnp)return row.ref+' 在当前装配中未装配，无需按实装料采购。'
+  const time=quoteTime(row)
+  if(!time.known)return time.issue==='无权查询'?restricted:time.issue+'，请补充有效报价。'
+  if(!Number.isSafeInteger(row.stock)||row.stock<0)return '请补充可用库存。'
+  if(!row.quotedAt&&!row.expiresAt&&!row.date&&
+     !((p.exampleSource?.recorded||['K1','H1'].includes(p.kit))&&/教学|练习|示例|样例|演示/.test(row.source||'')))
+    return '库存快照缺少日期，请补充有效报价后再计算现时缺口。'
+}
 export function fileIssue(db,p,offer){
   const row=offer?.rows?.[0]
   if(!row||!offer.file||!p.files.parts)return '请补充本版物料报价原件。'
   const current=p.parts.find(r=>r.ref===offer.ref&&r.line===row.line&&r.part===row.part)
-  const denied=quoteTime(current||row)
-  if(!denied.known)return denied.issue==='无权查询'?restricted:denied.issue+'，请补充有效报价。'
+  const issue=materialIssue(p,current||row)
+  if(issue)return issue
   if(p.files.parts.hash!==offer.file||!current)return changed
   let original
   try{original=parseParts(raw(db.get(offer.file))).find(r=>r.ref===offer.ref&&r.line===row.line&&r.part===row.part)}
@@ -134,7 +144,7 @@ export function literalTrial(text,intent){
   if(intent.mentions.length){
     // Allow a material and one explicit total in a plain lookup only.
     const fields=v.toUpperCase().replace(/[A-Z]{1,7}\d+[A-Z]?/g,'#')
-    if(fields.replace(/#|[?。!:,、;]|数量|还|查询|准备|看看|查|看|按|做|核对|本机|本地|批量|试算|核算|生产|需|共|要|算|买|物料|板子|多少|缺料|库存|的|还缺|缺口|缺|颗|报价|套|片|整拼|块板|块|板|台|呢|吗|[0-9]/g,''))return false
+    if(fields.replace(/#|[?。!:,、;]|数量|还|查询|准备|看看|查|看|按|做|核对|本机|本地|批量|试算|核算|生产|需|共|要|算|买|物料|板子|多少|缺料|库存|的|还缺|差|几|缺口|缺|颗|报价|套|片|整拼|块板|块|板|台|呢|吗|[0-9]/g,''))return false
     return intent.amounts.length===1&&intent.amounts[0].operation==='total'
   }
   if(intent.amounts.some(a=>a.operation==='ask'))return true
@@ -143,7 +153,8 @@ export function literalTrial(text,intent){
 export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null,context=null){
   const intent=estimateIntent(text,refs)
   if(!intent)return null
-  if(!literalTrial(text,intent))return fail('未改批量。请点原缺口，在试算框输入明确总数。未计损耗。')
+  if(!literalTrial(text,intent))return fail(/别|不要|不加|禁止/.test(text)?'已保留原批量。未生成计划。':
+    '未改批量，也没有生成计划。要试算，请写明物料位号和总板数。未计损耗。')
   const previous=context?context.previous:lastEvidence(db,p,thread)
   // A first question can still use the viewer. Later quantities belong to
   // the verified calculation even if the user has been inspecting the PCB.
@@ -173,6 +184,11 @@ export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null,conte
     if(issue)compare=false
   }
   if(db.option('desktop-drift:'+p.id,null))return fail('工程原件已变化，请先核对当前版次。',ref)
+  const sourceRow=p.parts.find(row=>row.ref===ref)
+  if(sourceRow){
+    const issue=materialIssue(p,sourceRow)
+    if(issue)return fail(issue,ref)
+  }
   const canonical=estimateText(chosen)
   const plan=requirements(p,canonical,[],'')
   const offer=plan.supply?.rows?.[0]

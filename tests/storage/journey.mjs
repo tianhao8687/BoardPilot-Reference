@@ -8,7 +8,7 @@ import {restoreExport} from '../../scripts/upgrade.mjs'
 // local tags, the prepared teaching snapshot and an isolated PostgreSQL binary.
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {check,refuse,running,folder} from '../updates/helpers.mjs'
+import {check,refuse,running,folder,version} from '../updates/helpers.mjs'
 import {current,localPage,transition,fixtureAt} from './workbench.mjs'
 import {fresh,read,save,readyAt,records} from './scenarios.mjs'
 import {suite,select,count,click,button} from './gates.mjs'
@@ -100,9 +100,9 @@ export async function legacySQLite(old,zip){
     previous=binding(profile)
     s=await before(v,ctx)
     const status=await v.update('local',{zip:zip.toString('base64')})
-    assert.equal(status.prepared,'0.8.14')
+    assert.equal(status.prepared,version)
     prepared=readJSON(stageFile(profile)).dir
-    verifyFolder(prepared,'0.8.14')
+    verifyFolder(prepared,version)
     const t=(await read(v)).thread
     const {session}=await v.update('switch',{versionTo:status.prepared,thread:t.id,version:t.version,draft:t.ui.draft,point:{top:0}})
     const n=await readyAt(origin,session)
@@ -115,7 +115,7 @@ export async function legacySQLite(old,zip){
   await running({profile,dir:prepared},async origin=>{
     const v=await current(origin),now=binding(profile)
     check(D,'直接启动已签名的新版，不用选库，自动核验旧工程和丝印预览',
-      v.state.runtime.version==='0.8.14'&&v.group.thread.id===s.thread&&now.id===previous.id&&now.path===root&&
+      v.state.runtime.version===version&&v.group.thread.id===s.thread&&now.id===previous.id&&now.path===root&&
       !v.state.welcome&&now.managed&&now.program===prepared&&now.backup&&v.state.updateNotice.ok)
     await upgraded(v,ctx,s,origin)
     const raw=records(root,null,'journey','bp_native_plans').find(r=>r.id===s.proposal)
@@ -134,7 +134,7 @@ export async function legacySQLite(old,zip){
     const j=(await copy(n,'detail',{job:s.proposal})).job
     backup=n.plan.backup
     check(D,'回到旧快捷方式仍启动已验证新版，并可在原预览存在时备份',
-      v.state.runtime.version==='0.8.14'&&n.state.runtime.version==='0.8.14'&&j.digest===s.digest&&j.state==='revoked'&&
+      v.state.runtime.version===version&&n.state.runtime.version===version&&j.digest===s.digest&&j.state==='revoked'&&
       binding(profile).managed&&binding(profile).path===root&&n.group.thread.ui.draft===s.draft)
   })
   const restored=join(folder,'legacy-restored','data-v06')
