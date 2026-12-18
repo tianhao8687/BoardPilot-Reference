@@ -1,3 +1,4 @@
+import{silkCatalog,silkPreview,relativeSilk,checkedSilk,workEpoch,advanceEpoch}from'./silk.mjs'
 import{inspectFills}from'../routing/fill.mjs'
 import{routeCatalog}from'../routing/catalog.mjs'
 import{planRoutes,reverseRoutes,verifyTracks}from'../routing/plan.mjs'
@@ -101,6 +102,11 @@ export class NativeJobs{
     this.checkpoint=flags.checkpoint||(()=>{})
     this.clock=flags.clock||Date.now
     this.editor=flags.editor||useCopy
+    // The public launcher provides neither of these host capabilities.
+    // A directory token alone must never enable a dialog proposal.
+    this.silkHost=flags.silkHost&&flags.editor?flags.silkHost:null
+    this.probe=this.silkHost?.probe||nativeProbe
+    this.alive=this.silkHost?.aliveAt||aliveAt
     install(db)
     this.revisions=new RevisionReader(this)
  }
@@ -114,6 +120,15 @@ export class NativeJobs{
    check(!this.db.option('desktop-drift:'+p.id,null),'STALE_BASE · 专业版现场曾发生变化，断开不能清除。请导入已保存的新版本')
    check(!this.desktop?.summary(p.id)?.drift,'STALE_BASE · 请先同步专业版现场')
    if(sig)check(p.seq===sig.seq&&snapshot(p).id===sig.base,'STALE_BASE · 工作台基线已改变，请重新建立提案')
+   if(sig?.scope?.silk){
+     const {epoch,thread}=sig.scope.silk
+     check(epoch===workEpoch(this.db,p.id)&&!this.db.data.native.currentRevision(p.id),'STALE_BASE · 已切换工作基准，请重新提案。')
+     if(!sig.scope.previewOnly){
+       check(this.silkHost&&this.db.option('current')===p.id&&this.db.option('thread:'+p.id)===thread,'SCOPE_DENIED · 请在已核验的环境返回原对话。')
+       const preview=fetchJob(this.db,p.id,sig.scope.preview)
+       check(preview.state==='proposed'&&preview.digest===sig.scope.previewDigest&&signature(preview)===preview.digest,'SCOPE_DENIED · 原预览已撤销或变更。')
+     }
+   }
    if(sig?.scope?.linked)checkLinked(this.db,p,sig)
  }
  async inspect(p,d){
@@ -127,9 +142,9 @@ export class NativeJobs{
      check(['review','split'].includes(previous.state)&&previous.copy&&!d.entry,'副本未通过核验，不能作为下一版来源')
      entry=normalizeEntry(previous.copy)
    }else entry=normalizeEntry(d.entry)
-   const probe=await nativeProbe()
+   const probe=await this.probe()
    check(probe.status==='ready','READ_ONLY · '+probe.message)
-   check(!(await aliveAt(entry)).length,'DIRTY_UNKNOWN · 源工程仍在编辑器。请自行保存并关闭，再建立完整基线。')
+   check(!(await this.alive(entry)).length,'DIRTY_UNKNOWN · 源工程仍在编辑器。请自行保存并关闭，再建立完整基线。')
    const tree=await stableTree(entry)
    const idx=indexOf(tree,p,previous)
    check(db.read(p.id).seq===p.seq,'STALE_BASE · 工程已改变，请重新读取')
@@ -146,7 +161,7 @@ export class NativeJobs{
  }
  async preview(key,seq,d){
    const db=this.db
-   checkedFields(d,['v','op','token','ops','requestId','previewOnly','linked','inverse','repour','schematic','synchronize','routing'])
+   checkedFields(d,['v','op','token','ops','requestId','previewOnly','linked','inverse','repour','schematic','synchronize','routing','silkPreview'])
    const s=this.sources.get(d.token)
    check(s?.project===key&&s.expires>=this.clock(),'SCOPE_DENIED · 目录授权已过期或与项目不符')
    const tree=await stableTree(s.entry)
@@ -155,7 +170,7 @@ export class NativeJobs{
    this.guard(p,s)
    const idx=indexOf(tree,p,s.previous)
    let actions=d.ops,reverse,alternative,routePlan
-   check([d.ops,d.inverse,d.schematic,d.synchronize,d.routing].filter(Boolean).length===1,'SCOPE_DENIED · 每次只允许一种动作范围')
+   check([d.ops,d.inverse,d.schematic,d.synchronize,d.routing,d.silkPreview].filter(Boolean).length===1,'SCOPE_DENIED · 每次只允许一种动作范围')
    const previous=s.previous&&fetchJob(db,key,s.previous)
    if(previous?.state==='split')check((d.inverse||d.synchronize||d.schematic)&&tree.hash===previous.receipt.files.result,'SCOPE_DENIED · 未同步的版本只能处理图纸或另批同步。请先核对手改')
    if(d.routing){
@@ -194,13 +209,26 @@ export class NativeJobs{
    }
    if(alternative)check(!d.repour&&!d.linked,'SCOPE_DENIED · 电气修改需要独立提案与批准')
    if(routePlan)check(!d.linked&&!d.repour,'SCOPE_DENIED · 线路必须独立确认，自动附带相应铺铜重算')
+   let silkScope
+   if(d.silkPreview){
+     check(this.silkHost&&!s.previous&&!d.repour&&!d.linked&&!previewOnly,'SCOPE_DENIED · 此环境只支持预览，未生成副本。')
+     checkedFields(d.silkPreview,['job','digest'])
+     const preview=fetchJob(db,key,d.silkPreview.job)
+     check(preview.state==='proposed'&&preview.scope.previewOnly&&preview.scope.silk&&preview.digest===d.silkPreview.digest&&signature(preview)===preview.digest,'SCOPE_DENIED · 须核对本次预览。')
+     this.guard(p,preview)
+     const silk=preview.scope.silk
+     checkedSilk(db,p,silk.ref,silk.thread)
+     alternative=relativeSilk(idx,silk.ref,silk.move)
+     check(jsonHash({...alternative,target:preview.plan.target})===jsonHash(preview.plan),'STALE_BASE · 目录与原预览不符。')
+     silkScope={silk,preview:preview.id,previewDigest:preview.digest}
+   }
    const plan=routePlan||alternative||buildPlan(idx,actions,{inverseOf:reverse,repour:d.repour})
    if(d.linked)checkLinked(db,p,{scope:{linked:d.linked},plan,tree,sourceJob:s.previous})
    const evidence=backed(db,tree)
    return unique(db,key,seq,d,cur=>{
      this.guard(cur,s)
      const j={id:id(),project:key,seq,base:s.base,tree:evidence,version:s.version,entry:s.entry,
-       plan,created:now(),state:'proposed',copyId:id(),scope:{previewOnly,linked:d.linked||null},sourceJob:s.previous}
+       plan,created:now(),state:'proposed',copyId:id(),scope:{previewOnly,linked:d.linked||null,...silkScope},sourceJob:s.previous}
      j.digest=signature(j)
      save(db,j);mark(db,j,'preview',{digest:j.digest,source:tree.hash,scope:j.scope})
      return {proposal:j.id,digest:j.digest}
@@ -210,6 +238,38 @@ export class NativeJobs{
    check(d.v===1&&typeof d.op==='string','不支持的副本协议')
    const db=this.db,p=db.read(key)
    if(d.op==='history')return this.history(key)
+   if(d.op==='silkCatalog'){
+     checkedFields(d,['op','v','thread','requestId'])
+     this.guard(p)
+     check(seq===p.seq,'STALE_BASE · 工程已变化。')
+     return {objects:silkCatalog(db,p,d.thread),previewOnly:!this.silkHost}
+   }
+   if(d.op==='silkPreview'){
+     checkedFields(d,['op','v','thread','ref','move','requestId'])
+     return unique(db,key,seq,d,cur=>{
+       this.guard(cur)
+       const j=silkPreview(db,cur,d.thread,d.ref,d.move)
+       return {proposal:j.id,digest:j.digest}
+     })
+   }
+   if(d.op==='silkSource'){
+     checkedFields(d,['op','v','job','digest','confirm','requestId'])
+     return unique(db,key,seq,d,cur=>{
+       const j=fetchJob(db,key,d.job),head=db.data.native.currentRevision(key)
+       check(j.scope.silk&&d.confirm===true&&j.state==='review'&&head?.job===j.id&&j.digest===d.digest&&
+         j.digest===signature(j)&&head.hash===j.receipt?.files.result&&j.receipt.reopened&&db.option('thread:'+key)===j.scope.silk.thread&&
+         db.option('current')===key&&!db.data.native.activeJob(key),'SCOPE_DENIED · 只能从已核验的当前副本回到原件。')
+       this.guard(cur,{seq:j.seq,base:j.base})
+       const src=readTree(j.entry),dest=readTree(j.copy)
+       check(src.hash===j.tree.hash&&src.pathKey===j.tree.pathKey&&dest.hash===head.hash&&dest.pathKey===j.material.key,'STALE_BASE · 原件或副本已变更，请人工核对。')
+       bindTree(src,cur)
+       db.data.native.removeHead(key)
+       advanceEpoch(db,key)
+       mark(db,j,'source.selected',{source:src.hash,retained:dest.hash})
+       db.audit(key,'native-source','返回原工作基准，保留已生成副本',j.digest)
+       return {original:src.hash,retained:dest.hash}
+     })
+   }
    if(['routeSketch','routeCatalog'].includes(d.op)){
       checkedFields(d,['op','v','requestId',...(d.op==='routeSketch'?['routing']:[])])
       check(p.seq===seq&&!this.history(key).drift,'STALE_BASE · 工程已变化，请先刷新资料')
@@ -277,6 +337,12 @@ export class NativeJobs{
       this.guard(cur,j)
       if(j.scope.order)check(!cur.observation?.conflict?.length&&!cur.observation?.properties?.length,'MISSING_INPUT · 当前工作版本仍有网表差异，不批准几何副本')
       check(!j.scope.previewOnly,'SCOPE_DENIED · 仅预览的提案不能转成写入许可')
+      if(j.scope.silk){
+        const src=readTree(j.entry)
+        check(src.hash===j.tree.hash&&src.pathKey===j.tree.pathKey,'STALE_BASE · 来源或依赖已变化。')
+        const {ref,move}=j.scope.silk
+        check(jsonHash(relativeSilk(bindTree(src,cur),ref,move))===jsonHash(j.plan),'STALE_BASE · 文字或位移已变化。')
+      }
       if(d.op==='approve'){
         check(j.state==='proposed'&&d.confirm===true&&(!j.plan.requiresAncillary||d.acceptAncillary===true),'SCOPE_DENIED · 须确认完整动作组和附属变化，批准不能复用')
         j.grant={id:id(),digest:d.digest,at:now(),expires:new Date(this.clock()+300000).toISOString(),used:null,withdrawn:null,ancillary:!!d.acceptAncillary}
@@ -284,7 +350,7 @@ export class NativeJobs{
         return {approval:j.grant.id,expires:j.grant.expires}
       }
       check(d.op==='execute'&&d.confirm===true,'SCOPE_DENIED · 不允许直接修改或调用脚本')
-      check(j.state==='approved'&&j.grant.id===d.approval&&!j.grant.used&&!j.grant.withdrawn&&Date.parse(j.grant.expires)>this.clock(),'SCOPE_DENIED · 批准已消费、撤回、过期或不属于当前提案')
+      check(j.state==='approved'&&j.grant.id===d.approval&&j.grant.digest===j.digest&&(!j.plan.requiresAncillary||j.grant.ancillary)&&!j.grant.used&&!j.grant.withdrawn&&Date.parse(j.grant.expires)>this.clock(),'SCOPE_DENIED · 批准已消费、撤回、过期或不属于当前提案')
       lock(db,j)
       j.grant.used=now();j.state='staging'
       save(db,j);mark(db,j,'lease.acquired',{generation:j.generation,approval:j.grant.id,copy:j.copyId})
@@ -297,7 +363,8 @@ export class NativeJobs{
 
  schedule(j,recover){
    const promise=this.process(j,recover).catch(e=>{
-      if(this.db.data.native.leaseForJob(j.id)){
+      const current=fetchJob(this.db,j.project,j.id)
+      if(active.has(current.state)&&current.reconciliation===j.reconciliation&&this.db.data.native.leaseForJob(j.id)){
         j.state='uncertain';j.reason='对账未完成 · '+publicError(e)
         save(this.db,j);mark(this.db,j,'uncertain',{reason:j.reason})
       }
@@ -309,11 +376,11 @@ export class NativeJobs{
    const j=fetchJob(this.db,p.id,d.job)
    check(j.state==='uncertain'&&!this.running.has(j.id)&&d.confirm===true&&d.digest===j.digest&&signature(j)===j.digest,'SCOPE_DENIED · 仅允许复查当前不确定任务')
    assertLease(this.db,j)
-   check(!j.copy||!(await aliveAt(j.copy)).length,'SESSION_BUSY · 副本仍在编辑器中，请先核实远端已结束，不能重放写入')
+   check(!j.copy||!(await this.alive(j.copy)).length,'SESSION_BUSY · 副本仍在编辑器中，请先核实远端已结束，不能重放写入')
    this.db.transaction(()=>{
      const latest=fetchJob(this.db,p.id,j.id)
      check(latest.state==='uncertain'&&!this.running.has(j.id),'已有对账正在进行')
-     j.state='verifying';save(this.db,j);mark(this.db,j,'reconcile.started')
+     j.reconciliation=id();j.state='verifying';save(this.db,j);mark(this.db,j,'reconcile.started')
    })
    this.schedule(j,true)
    return {state:j.state}
@@ -325,30 +392,34 @@ export class NativeJobs{
      const v=assertLease(db,j)
      if(writing)check(Date.parse(v.expires)>this.clock(),'LEASE_EXPIRED · 等待核对')
      const live=fetchJob(db,j.project,j.id)
-     check(active.has(live.state)&&!live.stop&&!live.grant?.withdrawn&&live.digest===j.digest&&live.grant?.digest===signature(j),'SCOPE_DENIED · 本轮授权已撤销或发生变化')
+     check(active.has(live.state)&&live.reconciliation===j.reconciliation&&!live.stop&&!live.grant?.withdrawn&&live.digest===j.digest&&live.grant?.digest===signature(j),'SCOPE_DENIED · 本轮授权已撤销或发生变化')
      this.guard(db.read(j.project),j)
    }
    const step=(state,detail={})=>{verifyLease();j.state=state;save(db,j);audit(state,detail)}
    function settle(state,reason,free=true){
      db.transaction(()=>{
        const cur=fetchJob(db,j.project,j.id)
+       if(!active.has(cur.state)||cur.generation!==j.generation||cur.reconciliation!==j.reconciliation)return
        if(cur.stop){j.stop=true;j.grant=cur.grant}
        j.state=state;j.reason=reason;j.finished=now()
        if(free)release(db,j)
-       if(state==='review')db.data.native.saveHead(j.project,j.id,j.receipt.files.result)
+       if(state==='review'){
+         db.data.native.saveHead(j.project,j.id,j.receipt.files.result)
+         advanceEpoch(db,j.project)
+       }
        save(db,j);mark(db,j,'finish',{state,reason,generation:j.generation})
        db.audit(j.project,'native-copy',reason,j.digest)
      })
    }
    let source,pre,attempted=false
    const entryState=async()=>{
-      check(!(await aliveAt(j.entry)).length,'DIRTY_UNKNOWN · 源工程处于打开状态，请先核对')
+      check(!(await this.alive(j.entry)).length,'DIRTY_UNKNOWN · 源工程处于打开状态，请先核对')
       const c=await stableTree(j.entry)
       check(c.hash===j.tree.hash&&c.pathKey===j.tree.pathKey,'STALE_BASE · 源工程或依赖已改变，原批准不再有效')
       return c
    }
    try{
-     const probe=await nativeProbe()
+     const probe=await this.probe()
      check(probe.status==='ready'&&probe.version===j.version,'READ_ONLY · 客户端版本或模式改变')
      if(j.plan.route)check(probe.docs?.some(t=>t.name==='PCB_PrimitiveLine'&&t.ok),'READ_ONLY · 当前专业版缺少直线修改接口')
      const base=strictCopyRoot(db,j)
@@ -452,7 +523,7 @@ export class NativeJobs{
        }
        source=restored(db,j)
        pre=JSON.parse(db.get(j.witness))
-       check(!(await aliveAt(copy)).length,'SESSION_BUSY · 现场任务终态未知')
+       check(!(await this.alive(copy)).length,'SESSION_BUSY · 现场任务终态未知')
        audit('reconcile.readonly',{witness:j.witness})
      }
      step('reopening',{recover})
@@ -473,6 +544,10 @@ export class NativeJobs{
         j.receipt.raw={before:j.witness,after:db.put(Buffer.from(JSON.stringify(post)))}
      }else j.receipt=verifyCopy({before,after,base:j.tree,tree:final,plan:j.plan,pre,post})
      if(j.plan.route)j.receipt.raw={before:j.witness,after:db.put(Buffer.from(JSON.stringify(post)))}
+     if(j.scope.silk&&j.receipt.unknown?.length){
+        j.receipt.status='quarantine'
+        j.receipt.reason='重开后的检查范围不完整，保留隔离副本。'
+     }
      j.receipt.reopened=now()
      j.receipt.result=manifest(final)
      j.receipt.recovered=recover
@@ -486,7 +561,7 @@ export class NativeJobs{
      const reason=publicError(e)
      const unknown=/REQUEST_TIMEOUT|TIMEOUT|SAVE_UNKNOWN|LEASE_LOST|LEASE_EXPIRED|超时|结果未知|UNCERTAIN|SESSION_BUSY/i.test(e.message)
      const stale=/STALE_BASE|DIRTY_UNKNOWN/.test(reason)
-     if(unknown||recover&&/READ_ONLY/.test(reason)){
+     if(j.scope.silk&&j.state==='reopening'||unknown||recover&&/READ_ONLY/.test(reason)){
         settle('uncertain','冻结副本，等待对账。'+reason,false)
      }else settle(stale?'stale':attempted||j.copy?'quarantine':'blocked',reason)
    }

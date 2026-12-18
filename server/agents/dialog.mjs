@@ -1,6 +1,7 @@
 // Ordinary text uses the existing command, outbox, attempt and grant ledger.
 // Provider content stays on the identity-guarded attempt. No engineering role,
 // parser, board prompt, file name, draft sibling or approval is inferred here.
+import {workEpoch} from '../native/silk.mjs'
 import {toolScope,newTools} from './read-tools.mjs'
 import {previewSelection,projectSelection} from './attachments.mjs'
 import {check} from '../../core/sources.mjs'
@@ -35,9 +36,10 @@ export function dialogStatus(db,p,thread,enabled,capabilities={}){
   const pair=thread&&latest(db,p,thread)
   const j=pair?.j
   const active=!!j&&busy.has(j.state)
-  const same=ready&&j&&j.account===account&&j.dialog.profile===current&&dialogKey(p,pair.r)===j.input
+  const epoch=workEpoch(db,p.id)
+  const same=ready&&j&&(j.dialog.basis??null)===epoch&&j.account===account&&j.dialog.profile===current&&dialogKey(p,pair.r)===j.input
   const resumable=!!(same&&capabilities.resume!==false&&!j.tools&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
-  const session=ready?jsonHash(['dialog-v1',current,host.at,p.id,thread,threadStamp(p)]):null
+  const session=ready?jsonHash(['dialog-v1',current,host.at,p.id,thread,threadStamp(p),...(epoch?[epoch]:[])]):null
   return {enabled,ready,reason,session,alias:ready?host.alias:null,model:ready?host.model:null,
     effort:ready?host.reasoningEffort||null:null,version:ready?host.version:null,
     capabilities,control:same&&active?{item:j.requirement,attempt:j.id,epoch:j.epoch,turn:j.turn,instance:j.dialog.instance}:null,
@@ -77,7 +79,7 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
   const j={id:attempt,request,requirement:item,project:p.id,thread,provider:'codex',role:'dialog',epoch:1,
     created:at,account,input,baseline:base.id,state:'queued',accept:true,cost:null,context,contextHash:jsonHash(context),
     workspace:parent?.workspace||id(),remote:parent?.remote||null,parentTurn:parent?.turn||null,turn:null,timeout:150000,
-    dialog:{v:1,command:d.requestId,profile,session:s.session,requestedModel:s.model,effort:s.effort,host:s.version,
+    dialog:{v:1,basis:workEpoch(db,p.id),command:d.requestId,profile,session:s.session,requestedModel:s.model,effort:s.effort,host:s.version,
       previous:parent?.id||null,instance:id(),scope}}
   j.dialog.capabilities={...capabilities}
   if(waiting)j.followUps=waiting

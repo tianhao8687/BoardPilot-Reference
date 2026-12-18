@@ -1,19 +1,21 @@
 // Resolve a saved citation locally. Only the projection below can cross the
 // transport boundary. A provider's response never creates a clickable source.
 import {check} from '../../core/sources.mjs'
+import {checkedSilk} from '../native/silk.mjs'
 import {checkedPin,checkedQuote} from '../references.mjs'
 import {readThreads} from '../threads.mjs'
 import {jsonHash} from './facts.mjs'
 import {currentCodex} from './account-view.mjs'
 import {findAttempt,findReq} from './ledger.mjs'
 
-const denied='SCOPE_DENIED · 仅可附上这轮明确选择的引脚、固件行或报价字段。请重新查看预览。'
+const denied='SCOPE_DENIED · 仅可附上这轮明确选择的引脚、固件行、报价或丝印字段。请重新查看预览。'
 const stale='STALE_BASE · 资料或原消息已变化。仅保留当时的只读摘录，请重新取证。'
 const safe=v=>typeof v==='string'&&/^[\w.+-]{1,72}$/.test(v)&&!/token|password|bearer|secret|api[_-]?key|sk-|gh[pousr]_|github_pat_/i.test(v)
-const modes={pin:['net','line','both'],quote:['usage','stock','both']}
+const modes={silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
 
 export function resolveSelection(db,p,thread,ref,mode){
   check(ref&&Object.hasOwn(modes,ref.type)&&modes[ref.type].includes(mode)&&safe(ref.ref),denied)
+  if(ref.type==='silk')return checkedSilk(db,p,ref,thread)
   if(ref.type==='pin'){
     const value=checkedPin(db,p,ref,thread)
     const row=value.code.find(v=>v.line===ref.line)

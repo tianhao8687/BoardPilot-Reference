@@ -89,6 +89,7 @@ function Plan({v,events,busy,apply,pick}){
  const base={job:v.id,digest:v.digest,confirm:true}
  return <div className="ncPlan">
    <div className="dRow"><strong>{v.plan.inverseOf?'反向提案':'成组变更'}　{short(v.digest)}</strong><span className="dGrow"/><small role="status">{active&&<LoaderCircle size={14} className="dSpin"/>}{phases[v.state]}</small></div>
+   {v.plan.silk&&v.state==='review'&&<button className="dOutline" disabled={busy} onClick={()=>{if(window.confirm('回到原件并保留当前副本？旧模型会话不会继续。'))apply('silkSource',base)}}>返回原工作版本并保留副本</button>}
    {v.plan.route&&<RoutingPlan plan={v.plan} receipt={v.receipt} approved={active} busy={busy} recalc={v.state==='review'?()=>apply('routeFill',{job:v.id,confirm:true}):null}/>}
    {v.recovery&&<div className="dCaution">此记录已从备份恢复。{v.recoveredFrom&&<>已从联合包 {short(v.recoveredFrom.artifact)} 核对 {v.recoveredFrom.files} 份文件。</>}来源按原始快照核对，仅操作当前工作区副本。若原工程有变化，请重新导入。</div>}
    {v.plan.page&&<CircuitPlan plan={v.plan}/>}

@@ -2,12 +2,14 @@ import React,{useEffect,useState} from 'react'
 import {useApp} from './shared'
 import {useDesk} from './Studio'
 import {stamp} from './shared'
+import {Displacement} from './SilkPreview'
 import {NativeQuestion,FollowUp} from './LiveTurn'
 import './dialogTurn.css'
 
-const fields={pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
+const fields={silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
 function Fields({fact:f}){
   return <div className="bdFact">
+    {f.silk&&<span>{f.silk} · 顶层丝印 ({f.x}, {f.y}) mil · 画布零点，正向右和上</span>}
     {f.pad&&<span>{f.pad} · {f.net} · {f.port}</span>}
     {f.firmware&&<code>{f.firmware.file} 第 {f.firmware.line} 行　{f.firmware.text}</code>}
     {f.ref&&<span>{f.ref} · {f.boards} 块 · 报价第 {f.line} 行</span>}
@@ -22,7 +24,7 @@ function SendSources({c,choose}){
   const [askTools,allow]=useState(false)
   const tools=c.tools&&askTools
   const allowed=ui.refs.every(r=>fields[r.type]&&r.proof)
-  const selection=ui.refs.map(r=>({proof:r.proof,mode:options[r.proof]||(r.type==='pin'?'net':'usage')}))
+  const selection=ui.refs.map(r=>({proof:r.proof,mode:options[r.proof]||(r.type==='pin'?'net':r.type==='silk'?'position':'usage')}))
   const key=JSON.stringify([group.thread.id,c.session,c.previous,ui.draft,selection,p.seq,tools])
   useEffect(()=>{
     if(!allowed)return
@@ -38,7 +40,7 @@ function SendSources({c,choose}){
     load()
     return()=>{here=false}
   },[key,allowed])
-  if(!allowed)return <p>暂时只能附精确焊盘、对应的固件行和单条报价。请移除其他引用，或留在本机核对。</p>
+  if(!allowed)return <p>暂时只能附精确焊盘、对应的固件行、单条报价和顶层文字。请移除其他引用，或留在本机核对。</p>
   const v=preview?.key===key?preview:null
   return <div className="bdPreview" aria-label="本轮附带资料">
     {c.tools?<label className="bdCheck"><input type="checkbox" checked={!!tools} onChange={e=>allow(e.target.checked)}/>允许本轮自主查询</label>:
@@ -53,7 +55,7 @@ function SendSources({c,choose}){
       {v?.facts&&<Fields fact={v.facts[i]}/>}
     </div>)}
     {!v?<span>正在本机核对…</span>:v.error?<span role="alert">{v.error}</span>:<>
-      {tools?<span>只先发正文。可查本轮对象和报价时间。{v.tools.includes('estimate_material')?'可按明确板数试算。':''}不改工程、不下单。每次新开隔离会话。</span>:
+      {tools?<span>只先发正文。可查本轮对象。{v.tools.includes('propose_change')?'允许提出文字位移预览。':''}{v.tools.includes('estimate_material')?'可按明确板数试算。':''}不改工程、不下单。每次新开隔离会话。</span>:
         <><details><summary>查看实际发送字段</summary><code>{JSON.stringify(v.facts)}</code></details>
         <span>另附当前输入的正文。未授权读取其他内容。{v.fresh?'范围有变化，将使用新的空白会话。':''}</span></>}
       <button type="button" className="dPrimary" disabled={!ui.draft.trim()} onClick={()=>choose(c,v.fresh,{digest:v.digest,selection,...(tools?{tools:true}:{})})}>
@@ -106,13 +108,17 @@ export function DialogMenu({choose,close}){
 const states={queued:'未发送 · 等待派发',sending:'正在连接',running:'正在回答',stopping:'正在停止',interrupted:'已停止',
   failed:'发送或回答失败',cancelled:'已取消 · 未发送',paused:'已暂停 · 未发送',unknown:'结果待核对 · 未自动重发',
   rejected:'回执未通过核对',superseded:'已返回，未采纳',returned:'已回答'}
-const actions={find_objects:'查找获准对象',inspect_pin:'对照引脚',get_material:'查物料快照',estimate_material:'试算用量',denied:'已拦截'}
+const actions={propose_change:'提出丝印位移预览',find_objects:'查找获准对象',inspect_pin:'对照引脚',get_material:'查物料快照',estimate_material:'试算用量',denied:'已拦截'}
 function ToolEvidence({j,stale}){
+  const {showSilk}=useDesk()
   const calls=j.tools.calls
   const used=calls.filter(c=>c.index!=null&&c.output.status==='ok')
   return <section className="bdTools" aria-label="本机工具记录">
     <b>{stale?'旧版记录 · 请重新核对':used.length?'仅核对 '+j.links.map(x=>x.label).join('、'):'未获得可用的工程证据'}</b>
-    {used.map(({callKey,output:f})=>f.boardCount!=null?
+    {used.map(({callKey,output:f})=>f.preview?
+      <div key={callKey}><strong>{f.silk} · 仅预览，未生成副本</strong>
+        <Displacement preview={f}/>
+        <button type="button" className="ixLink" onClick={()=>showSilk({job:f.preview})}>查看提案记录</button></div>:f.boardCount!=null?
       <div key={callKey}>{f.boardCount} 块 · 需采购 {f.orderPieces} 颗，库存 {f.stockPieces} 颗，缺 {f.shortagePieces} 颗。仅试算，未计损耗。</div>:
       <div key={callKey}><Fields fact={f}/>{f.state==='conflict'&&<b className="ixRisk">引脚仍有冲突</b>}</div>)}
     <small>没有检查整板，不能据此放行或视作已解决。{!used.length?'可改为附上所选摘录。':''}</small>

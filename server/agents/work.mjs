@@ -106,7 +106,7 @@ function prepare(db,p,d,buddy) {
  const text=t.ui.draft.trim()
  check(text.length>0&&text.length<=2500,'请填写 1 至 2500 字的委托')
  assertThreadRefs(db,p,t.ui.refs,t.id)
- check(!t.ui.refs.some(r=>r.type==='quote'),'SCOPE_DENIED · 报价摘录仅供提问。请从原核算确认数量再准备计划。')
+ check(!t.ui.refs.some(r=>r.type==='quote'||r.type==='silk'),'SCOPE_DENIED · 报价和丝印摘录仅供提问。请从原核算确认数量再准备计划。')
  check(!t.ui.refs.some(r=>r.type==='pin'),'SCOPE_DENIED · 请从精确焊盘引用点“请复核”，仅授权这一脚。检查整条总线前需另行选择范围。')
  const scope=netScope(p,d.scope)
  const plan=requirements(p,text,t.ui.refs,t.ui.target)

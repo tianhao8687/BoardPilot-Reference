@@ -1,5 +1,6 @@
 // No NLP, file-system access or planning. Only opaque handles minted for this
 // execution may address the local evidence resolvers.
+import {silkPreview} from '../native/silk.mjs'
 import {randomBytes} from 'node:crypto'
 import {check,quote} from '../../core/sources.mjs'
 import {quoteTime,omitted} from '../../core/pricing.mjs'
@@ -11,7 +12,9 @@ const denied='SCOPE_DENIED · 超出本次只读范围或许可已结束。'
 const exact=(o,keys)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).every(k=>keys.includes(k))
 const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false})
 const handle={type:'string',minLength:16,maxLength:32}
+const axis={type:'number',minimum:-100,maximum:100}
 const schema={
+  propose_change:['仅为已选顶层文字预览相对平移，单位 mm。右为正 X，上为正 Y。没有写入或批准权限。',object({handle,dx:axis,dy:axis,unit:{type:'string',enum:['mm']}})],
   find_objects:['仅在本轮授权内查找对象。多个候选请让用户选清楚。',object({query:{type:'string',maxLength:72}},[])],
   inspect_pin:['核对一脚获准的板端或固件行。不得推断相邻焊盘。',object({handle})],
   get_material:['读取一条获准的物料用量或库存快照。',object({handle})],
@@ -19,6 +22,7 @@ const schema={
 }
 export function toolNames(refs,selection){
   const names=['find_objects']
+  if(refs.some(r=>r.type==='silk'))names.push('propose_change')
   if(refs.some(r=>r.type==='pin'))names.push('inspect_pin')
   if(refs.some(r=>r.type==='quote'))names.push('get_material')
   if(refs.some((r,i)=>r.type==='quote'&&selection[i].mode==='both'))names.push('estimate_material')
@@ -38,12 +42,13 @@ const fail=(reason,notice)=>({status:reason,notice,committed:false})
 const invalid=()=>fail('invalid_input','请明确总板数和板数单位。数量须为 1 至 1000000 的整数。')
 const out=()=>fail('outside_scope','对象或字段不在本轮许可内。请由用户补选，不能扩大到整板。')
 function nameOf(r,mode){
+  if(r.type==='silk')return r.ref+' · TOP_SILK'
   if(r.type==='quote')return r.ref+' · 报价第 '+r.line+' 行'
   return mode==='line'?'固件第 '+r.line+' 行':r.ref+'.'+r.number+' · '+r.net
 }
 function evaluate(db,p,j,name,args){
   const {sources,tools,thread}=j
-  if(!tools.names.includes(name)||!exact(args,['query','handle','boardCount','unit','loss']))return out()
+  if(!tools.names.includes(name)||!exact(args,['query','handle','boardCount','unit','loss','dx','dy']))return out()
   if(name==='find_objects'){
     if(!exact(args,['query'])||args.query!==undefined&&(typeof args.query!=='string'||!/^[\w+.\- ]{0,72}$/.test(args.query)))return out()
     const objects=sources.map(({ref,mode},i)=>({label:nameOf(ref,mode),kind:ref.type,fields:mode,handle:tools.handles[i]}))
@@ -51,7 +56,26 @@ function evaluate(db,p,j,name,args){
     return {status:objects.length?'ok':'outside_scope',objects,limited:true,committed:false}
   }
   const index=tools.handles.indexOf(args.handle)
-  if(index<0||!exact(args,name==='estimate_material'?['handle','boardCount','unit','loss']:['handle']))return out()
+  if(index<0)return out()
+  if(name==='propose_change'){
+    const {ref}=sources[index]
+    if(ref.type!=='silk'||!exact(args,['handle','dx','dy','unit']))return out()
+    if(tools.calls.filter(c=>c.name===name&&c.output.preview).length>=4)return fail('limited','一轮最多四个位置预览。')
+    const {dx,dy,unit}=args
+    let proposal
+    try{
+      proposal=silkPreview(db,p,thread,ref,{dx,dy,unit},{attempt:j.id,request:j.request,turn:j.turn})
+    }catch(e){
+      if(/^(INVALID_POSITION|OUT_OF_BOARD|EMPTY_MOVE)/.test(e.message))return fail('invalid_input','请核对相对位移、方向、毫米单位和板框。')
+      throw e
+    }
+    const {id,plan}=proposal
+    const {fromUM,requestedUM,toUM,errorUM,axes}=plan.silk
+    return {status:'ok',sourceId:'source-'+(index+1),limited:true,committed:false,preview:id,silk:ref.ref,
+      fromUM,requestedUM,toUM,errorUM,axes,layer:'TOP_SILK',affected:1,ancillary:plan.ops[0].ancillary,
+      notice:'仅预览一处文字，未生成副本。尚需核对丝印边界和间隙。'}
+  }
+  if(sources[index].ref.type==='silk'||!exact(args,name==='estimate_material'?['handle','boardCount','unit','loss']:['handle']))return out()
   const {ref,mode}=sources[index]
   if((name==='inspect_pin')!==(ref.type==='pin'))return out()
   const {value,fact}=resolveSelection(db,p,thread,ref,mode)

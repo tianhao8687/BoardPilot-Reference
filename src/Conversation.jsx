@@ -365,7 +365,7 @@ export function Conversation(){
 
 export function Composer(){
   const {p,planners,open,go,busy,toast,desk}=useApp()
-  const {ui,group,edit,send,pop,stage,composer,follow,flush,focusInput}=useDesk()
+  const {ui,group,edit,send,pop,showSilk,stage,composer,follow,flush,focusInput}=useDesk()
   const [menu,M]=useState(''),[waiting,W]=useState(false),[composing,C]=useState(false)
   const root=useRef(),sending=useRef(false)
   const {assignments:a}=useDesk()
@@ -397,7 +397,7 @@ export function Composer(){
   const protectedRequest=/codex|workbuddy|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
   const installed=planners.filter(x=>x.installed)
   const model=installed.find(x=>x.id===ui.model)
-  const outdated=r=>r.source&&r.source!==group.source||['pin','quote'].includes(r.type)&&(r.pointer?.stamp!==group.stamp||r.thread!==group.thread.id)
+  const outdated=r=>r.source&&r.source!==group.source||['pin','quote','silk'].includes(r.type)&&(r.pointer?.stamp!==group.stamp||r.thread!==group.thread.id)
   const missing=ui.refs.some(outdated)
   const active=p.tasks.find(t=>t.role==='model'&&t.state==='running')
   useEffect(()=>{
@@ -456,6 +456,7 @@ export function Composer(){
     {menu&&<div className="dPop" role="group">
       {menu==='add'&&<>
         <button onClick={()=>{M('');pop('add')}}><Link2 size={16}/>引用位号、网络、文件或样机</button>
+        {p.files.geometry&&<button onClick={()=>{M('');showSilk()}}><ScanLine size={16}/>移动丝印 · 先预览</button>}
         <button onClick={()=>{M('');open('import',{kind:'parts'})}}><Paperclip size={16}/>导入资料</button>
         <button onClick={()=>{M('');open('intake')}}><FileInput size={16}/>读取嘉立创工程</button>
         <button onClick={()=>{M('');open('dispatch',{goal:ui.draft})}}><ClipboardList size={16}/>手动派发任务</button>

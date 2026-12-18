@@ -12,6 +12,7 @@ import {useApp, short,stamp,Notice} from './shared'
 import {Studio,useDesk,Icon,PaneMessage,HeaderRow} from './Studio'
 import {useThreads} from './useThreads'
 import {Drawing} from './Drawing'
+import {SilkPreview} from './SilkPreview'
 import {Conversation,Composer} from './Conversation'
 import {Changes,Materials} from './StudioTools'
 import {Connections} from './Connections'
@@ -260,6 +261,7 @@ export function Workbench({fatal}) {
     if(force||!small)requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}))
   }
   function showConnect(){hidePopup();link(true)}
+  function showSilk(selection=null){T(selection);pop('silk')}
   function threadDialog(t){T(t);pop('rename')}
   async function choose(project,tid) {
     hidePopup()
@@ -293,6 +295,7 @@ export function Workbench({fatal}) {
   function follow(r,trigger){
     if(!r || !group)return
     if(r.source&&r.source!==group.source)return toast('此引用属于旧图纸，请在资料中重新核对。',true)
+    if(r.type==='silk')return showSilk({proof:r.proof})
     if(['pin','quote'].includes(r.type)){
       if(r.thread!==group.thread.id||r.projectId!==p.id||r.pointer?.stamp!==group.stamp||!r.proof)
         return toast('引用与当前对话或版本不符，请回到原消息重新核对。',true)
@@ -369,7 +372,7 @@ export function Workbench({fatal}) {
   if (!group||!ui)return <div className="loading">{store.error||fatal||'正在恢复本机对话…'}{(store.error||fatal)&&<button className="dLink" onClick={()=>location.reload()}>重连</button>}</div>
   const values={...store,inspection,assignments,small,smallPane,active:!tools,showReading,showRight,viewTab,command,locate,follow,
     newThread,choose,threadDialog,closeLeft,pop,composer,reader,focusInput,setSmallPane,adjust,adjustTo,showAdjust,source,setSource,
-    showConnect,connect,link,parallel,beside,hidePopup,showTools:app.showTools,enlarged}
+    showSilk,showConnect,connect,link,parallel,beside,hidePopup,showTools:app.showTools,enlarged}
   const thread=group.thread
   const n=(p.pending?1:0)+(p.parked?.length||0)
   return <Studio.Provider value={values}>
@@ -421,7 +424,7 @@ export function Workbench({fatal}) {
         </div>
         {connect&&<Connections/>}
       </div>
-      {overlay==='assignment'?<PlanDialog/>:['queue','records'].includes(overlay)?<WorkQueue records={overlay==='records'}/>:overlay&&<Finder key={overlay} kind={overlay} selected={selected}/>}
+      {overlay==='silk'?<SilkPreview key={p.id+thread.id+p.seq} selection={selected}/>:overlay==='assignment'?<PlanDialog/>:['queue','records'].includes(overlay)?<WorkQueue records={overlay==='records'}/>:overlay&&<Finder key={overlay} kind={overlay} selected={selected}/>}
     </div>
   </Studio.Provider>
 }
