@@ -1,8 +1,8 @@
-import {resolveEstimate} from './estimates.mjs'
+import {resolveEstimate,estimateText,sourceIssue,evidenceById,lastEvidence,verifyEstimate,annotateEstimates,correctedEstimate} from './estimates.mjs'
 import {requestedBus} from '../core/signal-scope.mjs'
-import {extractFacts} from './agents/facts.mjs'
+import {extractFacts,jsonHash} from './agents/facts.mjs'
 import {quoteTime}from'../core/pricing.mjs'
-import { engineeringText,requirements,coverage } from '../core/request.mjs'
+import { engineeringText,requirements,coverage,boardCount } from '../core/request.mjs'
 import { check, clean, trace, quote } from '../core/sources.mjs'
 import { id, now, finger } from './store.mjs'
 import { drawingKey, projectDocuments } from './drawing.mjs'
@@ -111,7 +111,9 @@ export function readThreads(db,p,d={}) {
   const owner=(p.pending&&pending?.proposal===p.pending.id&&all.find(t=>t.id===pending.thread&&!t.archived)?.id)||home?.id||tid
   const resolved=new Map(turns.filter(v=>v.choiceOf).map(v=>[v.choiceOf,v.id]))
   for(const t of turns)if(t.reply?.estimateQuestion&&resolved.has(t.id))t.resolution=resolved.get(t.id)
-  return {thread:current, all, turns, owner,stamp:stamp(p),source:drawingKey(db,p)}
+  const basis=stamp(p)
+  annotateEstimates(db,p,tid,turns,basis)
+  return {thread:current, all, turns, owner,stamp:basis,source:drawingKey(db,p)}
 }
 function canonicalRef(db,p,r,strict=false) {
   check(r && typeof r==='object' && r.projectId===p.id && r.revision===p.rev && r.variant===p.variant,'引用属于另一工程版本')
@@ -183,8 +185,8 @@ function saveUI(db,t,version,ui) {
   return {version:version+1,ui}
 }
 const typed = (s) => check(validText(s,4000) && s.trim(),'请输入要记录的内容')
-function answer(db,p,thread,source,refs,selected,choice=null) {
-  const estimate=resolveEstimate(db,p,thread,source,refs,stamp(p),choice)
+function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
+  const estimate=preset||resolveEstimate(db,p,thread,source,refs,stamp(p),choice)
   if(estimate?.question||estimate?.issue&&!estimate.missing){
     return {roles:['procurement'],components:[],evidence:[],estimateQuestion:estimate.question,
       estimateIssue:estimate.issue?{message:estimate.issue,ref:estimate.ref}:undefined}
@@ -244,6 +246,73 @@ export function recheckQuestion(db,p,thread,question){
   assertThreadRefs(db,p,refs)
   return append(db,p,thread,{kind:'check',text,refs,selected,recheckOf:question.id,reply:answer(db,p,thread,text,refs,selected)})
 }
+// Preview has no write side effects. An explicit adoption is a new, read-only
+// calculation in this conversation. It never changes the project's lot.
+export function trialEstimate(db,p,d,preview=false){
+  const {thread,origin,proof}=d
+  check(typeof thread==='string'&&typeof origin?.id==='string'&&['task','turn'].includes(origin.kind)&&
+    db.option('current')===p.id&&db.option('thread:'+p.id)===thread&&db.data.threads.openKind(p.id,thread),
+    'SCOPE_DENIED · 请回到原工程的对话。')
+  const n=boardCount(d.quantity),basis=stamp(p)
+  check(n&&['string','number'].includes(typeof d.quantity),'请输入 1 到 100 万之间的整数。')
+  const previous=evidenceById(db,p,thread,origin)
+  const offer=previous.offers.find(v=>!v.group&&jsonHash(v)===proof)
+  check(offer,'原批量或报价已变化，请重新打开依据。')
+  const issue=sourceIssue(db,p,thread,previous,offer,basis)
+  check(!issue,issue)
+  if(previous.turn?.reply?.calculation)verifyEstimate(db,p,thread,origin.id,basis)
+  const {ref,unit}=offer
+  const text=estimateText({ref,unit,quantity:n})
+  const calc=resolveEstimate(db,p,thread,text,[],basis,null,{previous})
+  check(calc?.calculation&&calc.calculation.quantity===n&&calc.calculation.prior?.id===origin.id,
+    calc?.issue||'无法确认原批量，请明确指定物料和单位。')
+  const token=jsonHash([p.id,thread,origin.kind,origin.id,proof,n,basis,calc.calculation.proof])
+  if(preview){
+    const latest=lastEvidence(db,p,thread)
+    const base=latest?.offers.length===1&&latest.offers[0]
+    let valid=base&&!sourceIssue(db,p,thread,latest,base,basis)
+    if(valid&&latest.turn?.reply?.calculation){
+      try{verifyEstimate(db,p,thread,latest.turn.id,basis)}catch{valid=false}
+    }
+    return {token,offer:calc.plan.supply.rows[0],base:valid?{ref:base.ref,quantity:base.quantity,unit:base.unit}:null}
+  }
+  check(d.confirm===true&&d.token===token,'请重新试算后确认采用。')
+  const old=db.data.threads.history(thread).map(v=>JSON.parse(v.body)).find(t=>t.adoption===token)
+  if(old){
+    verifyEstimate(db,p,thread,old.id,basis)
+    return old.id
+  }
+  const reply=answer(db,p,thread,text,[],ref,null,calc)
+  return append(db,p,thread,{kind:'check',text,adoption:token,refs:[],selected:ref,reply})
+}
+function fixEstimate(db,p,d){
+  const thread=d.thread
+  check(typeof d.turn==='string'&&db.option('current')===p.id&&db.option('thread:'+p.id)===thread&&
+    db.data.threads.openKind(p.id,thread),'SCOPE_DENIED · 请回到原对话。')
+  const turns=db.data.threads.history(thread).map(v=>JSON.parse(v.body))
+  const old=turns.find(t=>t.id===d.turn)
+  check(old?.reply?.calculation&&old.basis===stamp(p),'原核算的依据已变化。')
+  const done=turns.find(t=>t.correctionOf===old.id)
+  if(done)return done.id
+  const {text,refs,selected}=old
+  assertThreadRefs(db,p,refs)
+  const fresh=correctedEstimate(db,p,thread,old,stamp(p))
+  const reply=answer(db,p,thread,text,refs,selected,null,fresh)
+  return append(db,p,thread,{kind:'check',text,refs,selected,correctionOf:old.id,reply})
+}
+function clarification(db,p,t,text){
+  const last=db.data.threads.history(t.id).at(-1)
+  if(!last||t.ui.refs.length)return
+  const question=JSON.parse(last.body),option=question.reply?.estimateQuestion
+  if(!option?.pair)return
+  const value=text.replace(/[\s。！!？?]/g,'')
+  const index=/^(?:合起来|一起|合并|加上之前的|加到一起|合计|累计)(?:计算|算|核算)?$/.test(value)?0:
+    /^(?:只算这批|只算新一批|单独|单算|分开|独立)(?:计算|算|核算)?$/.test(value)?1:-1
+  if(index<0)return
+  check(question.basis===stamp(p),'原核算条件已变化。')
+  assertThreadRefs(db,p,question.refs)
+  return {id:question.id,reply:answer(db,p,t.id,question.text,question.refs,'',{index,token:option.token})}
+}
 export function editThread(db,p,d) {
   initial(db,p)
   if(d.op==='new') {
@@ -252,6 +321,11 @@ export function editThread(db,p,d) {
     return readThreads(db,p,{thread:tid,select:true})
   }
   const t=active(db,p.id,d.thread)
+  if(d.op==='previewEstimate')return trialEstimate(db,p,d,true)
+  if(d.op==='adoptEstimate'||d.op==='recalculateEstimate')return db.transaction(()=>{
+    const addedTurn=d.op==='adoptEstimate'?trialEstimate(db,p,d):fixEstimate(db,p,d)
+    return {...readThreads(db,p,{thread:t.id}),addedTurn}
+  })
   if(d.op==='resolveEstimate')return db.transaction(()=>{
     check(!t.archived&&typeof d.turn==='string'&&Number.isInteger(d.index)&&db.option('current')===p.id&&
       db.option('thread:'+p.id)===t.id,'SCOPE_DENIED · 请回到提问时的工程和对话。')
@@ -292,8 +366,9 @@ export function editThread(db,p,d) {
   const text=typed(t.ui.draft)
   if(d.op==='check')assertThreadRefs(db,p,t.ui.refs)
   return db.transaction(()=>{
-    const reply=d.op==='check'?answer(db,p,t.id,text,t.ui.refs,t.ui.target):null
-    const uid=append(db,p,t.id,{kind:d.op,text,refs:t.ui.refs,selected:t.ui.target,reply})
+    const picked=d.op==='check'?clarification(db,p,t,text):null
+    const reply=picked?.reply||(d.op==='check'?answer(db,p,t.id,text,t.ui.refs,t.ui.target):null)
+    const uid=append(db,p,t.id,{kind:d.op,text,choiceOf:picked?.id,refs:t.ui.refs,selected:t.ui.target,reply})
     if(t.title==='新对话')db.data.threads.rename(text.replace(/\s+/g,' ').slice(0,28),t.id)
     const next=saveUI(db,t,d.version,{...t.ui,draft:'',refs:[]})
     return {...next,turn:uid}

@@ -201,6 +201,8 @@ function resolveDetails(db,p,d,{thread,turn,task}){
         records:active.map(v=>csvRecord(text,v.line))}
     }
     return {title:key,file,hash,lot,part,demand,order,stock,gap,qty,source,availability,extra,moq,multiple,pack,nominal,
+      trial:known&&group&&!group.group&&(turn||task&&!task.inherited)?{
+        origin:turn?{kind:'turn',id:turn.id}:{kind:'task',id:d.attempt},proof:jsonHash(group),unit:group.unit,quantity:group.quantity}:undefined,
       estimate:estimate?{quantity:estimate.quantity,unit:estimate.unit,factor:group.factor,prior:estimate.prior,delta:estimate.delta,
         quotedAt:row.quotedAt,date:row.date,expiresAt:row.expiresAt,quoteId:row.quoteId}:undefined,
       pooled:!!group?.group,issue,validUntil:nextQuoteChange([fromFile]),record:d.record,...(known?csvRecord(text,d.record):{})}

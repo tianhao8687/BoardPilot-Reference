@@ -12,9 +12,10 @@ import {localModels,isPlanner,includePlanners,plannerInput,plannerEngine,validat
 import {attach}from'./bind.mjs'
 import {command,scopedRead,logRefusal}from'./permissions.mjs'
 import {check,clean,trace}from'../../core/sources.mjs'
-import {requirements}from'../../core/request.mjs'
+import {planWarning}from'../estimates.mjs'
+import {requirements,estimateIntent}from'../../core/request.mjs'
 import {id,now}from'../store.mjs'
-import {readThreads,assertThreadRefs}from'../threads.mjs'
+import {readThreads,assertThreadRefs,threadStamp,trialEstimate}from'../threads.mjs'
 import {extractFacts,verifyPins,snapshot,inputKey,jsonHash,inspectPins}from'./facts.mjs'
 import {install,successor,unique,acyclic,event,publicError,body,findItem,findReq,findAttempt,storeItem,storeAttempt}from'./ledger.mjs'
 import {probeCodex,CodexRun,verifyCodexAccount}from'./codex-run.mjs'
@@ -100,6 +101,10 @@ function prepare(db,p,d,buddy) {
  assertThreadRefs(db,p,t.ui.refs)
  const scope=netScope(p,d.scope)
  const plan=requirements(p,text,t.ui.refs,t.ui.target)
+ const intent=estimateIntent(text,t.ui.refs)
+ if(intent?.invalid||intent?.pieces||intent?.amounts.some(a=>a.operation!=='total')||
+   /每批数量须|请先在原对话|数量的单位|换算后超出/.test(plan.supply?.error||''))
+   throw Error('AMBIGUOUS_TARGET · 请在对话中先核对增减量与单位，再按确认的总批量生成计划。')
  if(!plan.requirements.length)throw Error('MISSING_INPUT · 暂时不能确定目标，请指定查料、引脚、布局或手册。')
  if(d.provider&&d.provider!=='auto'){
     check(['codex','local','workbuddy','human'].includes(d.provider),'UNSUPPORTED_PROVIDER · 未接入该执行者')
@@ -263,13 +268,18 @@ export class Work{
      if(d.op==='permissionDecision')return this.permission.decide(key,d)
      if(d.op==='newWorkflow')return this.workflow(cur,d,true)
      if(d.op==='commitInputs'||d.op==='commitQuestion')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
+     if(d.op==='planTrial'){
+       const turn=trialEstimate(db,cur,d)
+       const result=fromEstimate(db,cur,{thread:d.thread,turn,confirm:true},(row,req)=>initialize(db,cur,req,row,this.buddy))
+       return {...result,addedTurn:turn}
+     }
      if(d.op==='continueEstimate')return fromEstimate(db,cur,d,(row,req)=>initialize(db,cur,req,row,this.buddy))
      if(d.op==='revise')return deriveRequest(db,cur,d,(row,req)=>initialize(db,cur,req,row,this.buddy),stateKey)
      if(d.op==='plan')return prepare(db,cur,d,this.buddy)
      if(d.op==='start')return this.create(cur,d)
      return this.control(cur,d,fn=>{action=fn})
    })
-   if(!result.replay&&d.op!=='continueEstimate'){
+   if(!result.replay&&!['continueEstimate','planTrial'].includes(d.op)){
      if(action)await action()
      this.pump()
    }
@@ -289,6 +299,8 @@ export class Work{
    let nextChange=null
    for(const r of rows){
       const v=findReq(db,p.id,r.id),later=successor(db,p.id,r.id)
+      const issue=v.estimate&&planWarning(db,p,v,threadStamp(p))
+      if(issue)r.estimateWarning=issue
       const items=db.data.requirements.forRequest(r.id).map(body)
       const tasks=items.map(t=>{
         const row=db.data.attempts.byEpoch(t.id,t.epoch)
@@ -315,7 +327,7 @@ export class Work{
       const view=summary(db,p,{...v,items:items.map((t,i)=>({...t,restricted:tasks[i].restricted})),successor:later})
       if(view?.verified)for(const t of tasks)if(['layout','silk'].includes(t.role))t.copy=true
       const active=tasks.some(q=>q.state==='active'||livePhase(q.phase))
-      const complete=!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.assessment?.open)
+      const complete=!issue&&!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.assessment?.open)
       const group=active?'active':later?'history':complete?'closed':'attention'
       if(group!=='history')counts[group]++
       counts.all++
@@ -362,7 +374,8 @@ export class Work{
        return {...view,digest:t.context?jsonHash(t.context):null,state:stale?'stale':t.state,reason:stale?'基线或相关资料已变化，请重新预览':view.reason,
          reused:!stale&&changed&&t.state==='verified',attempts}
      })
-     const r={...req,successor:successor(db,p.id,req.id),items,complete:!req.plan.unknown.length&&items.length>0&&items.every(t=>t.state==='verified'&&!t.restricted&&
+     const estimateWarning=req.estimate&&planWarning(db,p,req,threadStamp(p))
+     const r={...req,estimateWarning,successor:successor(db,p.id,req.id),items,complete:!estimateWarning&&!req.plan.unknown.length&&items.length>0&&items.every(t=>t.state==='verified'&&!t.restricted&&
        !review(t).open)&&closedScope(req)}
      return {...r,summary:summary(db,p,r)}
    })
@@ -371,6 +384,8 @@ export class Work{
  }
  create(p,d){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
+   const issue=planWarning(db,p,req,threadStamp(p))
+   check(!issue,issue)
    check(!t.inherited,'SCOPE_DENIED · 已沿用核验事实，原委托保留完整历史')
    check(t.state!=='stale'&&t.input===stateKey(db,p,t,req),'STALE_BASE · 请先重新核对输入')
    const last=body(db.data.attempts.latestForItem(t.id))
@@ -432,6 +447,10 @@ export class Work{
    const t=findItem(db,p.id,d.item),req=findReq(db,p.id,t.request)
    check(Number.isInteger(d.epoch)&&d.epoch===t.epoch,'STALE_ATTEMPT · 这不是当前轮次，请刷新')
    const log=(kind,what={},run=d.attempt)=>event(db,p.id,t.request,run,kind,what)
+   if(req.estimate&&!['interrupt','withdraw','pause','reconcile'].includes(d.op)){
+     const issue=planWarning(db,p,req,threadStamp(p))
+     check(!issue,issue)
+   }
    if(d.op==='budget'){
      check(d.confirm===true&&t.budget===d.budget&&t.budget<10,'SCOPE_DENIED · 需按当前总轮数单独确认，最多 10 轮')
      t.budget++
@@ -586,7 +605,9 @@ export class Work{
          if(!claim.claimed)return null
          const j=claim.job
          const t=findItem(db,j.project,j.requirement),req=findReq(db,j.project,t.request)
-         const authorized=canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&stateKey(db,db.read(j.project),t,req)===j.input
+         const project=db.read(j.project)
+         const authorized=canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&
+           (!req.estimate||!planWarning(db,project,req,threadStamp(project)))&&stateKey(db,project,t,req)===j.input
          if(!authorized){
            j.state='cancelled';j.accept=false;j.ended=now()
            j.reason='STALE_BASE · 范围、许可或工程已变化，未发送'

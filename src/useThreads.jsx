@@ -94,6 +94,7 @@ export function useThreads(active) {
       if(b.error)throw Error(b.error)
       const ticket=++order.current
       const data=await request('thread',{op,thread:b.id,...opts})
+      if(data.addedTurn&&ticket===order.current)ownReply.current={thread:b.id,id:data.addedTurn}
       if(op==='resolveEstimate'&&ticket===order.current)ownReply.current={thread:b.id,id:data.turns.find(t=>t.choiceOf===opts.turn)?.id}
       if(alive.current && ticket===order.current)ingest(data)
       return data

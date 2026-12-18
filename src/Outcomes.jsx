@@ -107,6 +107,9 @@ function EstimateSummary({turn}){
     <div className="bpFindings">
       <StockLine fact={fact} turn={turn}/>
       <div className="bpEstimateMath">
+        {turn.adoption&&<b>已采用 {c.quantity} {c.unit}，后续追问从这里起算。</b>}
+        {turn.correctionOf&&<b>根据原话重算，旧委托未执行。</b>}
+        {!!c.step&&c.prior&&<b>{c.prior.quantity} {c.step>0?'加':'减'} {Math.abs(c.step)}，共 {c.quantity} {c.unit}。</b>}
         {c.prior&&<span>与上次 {c.prior.quantity} {c.prior.unit} 相比，{c.delta===0?'缺口不变':<>{c.delta>0?'多缺':'少缺'} {price(Math.abs(c.delta),'查看差额 '+Math.abs(c.delta)+' 颗的依据')} 颗</>}。</span>}
         {c.unit!=='块板'&&<span>{c.quantity} {c.unit}，折合 {offer.lot} 块板。</span>}
         <span>每板 {offer.use} 颗，库存 {price(row.stock,'查看库存 '+row.stock+' 颗的原行')} 颗。</span>
@@ -132,6 +135,7 @@ function EstimateChoice({turn}){
   }
   return <section className="bpOutcome" aria-label="确认核算条件">
     <b>{q.message}</b>
+    {q.pair&&<p>也可直接回复“合起来算”或“只算这批”。</p>}
     <div className="dActions">{q.labels.map((label,i)=>
       <button type="button" key={i} className="dOutline" disabled={busy} onClick={()=>choose(i)}>{label}</button>)}</div>
   </section>

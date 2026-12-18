@@ -186,6 +186,53 @@ export function InspectionDetail(){
   </section>
 }
 
+function Trial({r}){
+  const {p,api,toast}=useApp()
+  const {inspection,group,manage,assignments,ownReply,refresh}=useDesk()
+  const {origin,proof,unit,quantity}=r.trial
+  const [draft,write]=useState(String(quantity)),[result,show]=useState(null),[busy,lock]=useState(false)
+  const active=!!inspection.entry&&r.thread===group.thread.id
+  useEffect(()=>{
+    if(!active||!draft.trim())return
+    let live=true
+    const timer=setTimeout(()=>api('thread',p.id,p.seq,{thread:r.thread,op:'previewEstimate',origin,proof,quantity:draft})
+      .then(data=>{if(live)show({...data,draft})})
+      .catch(e=>{if(live)show({draft,error:e.message})}),180)
+    return ()=>{live=false;clearTimeout(timer)}
+  },[active,r,draft,p.id,p.seq])
+  if(!active)return null
+  const ready=draft===result?.draft?result:null
+  const offer=ready?.offer,row=offer?.rows[0],base=ready?.base
+  const label=offer?.quantity+' '+(unit==='块板'?'块':unit)
+  async function use(plan){
+    if(busy||!offer)return
+    lock(true)
+    try{
+      const args={origin,proof,quantity:draft,token:ready.token,confirm:true}
+      const data=plan?await assignments.act('planTrial',args):await manage('adoptEstimate',args)
+      if(!data?.addedTurn)return
+      if(plan){
+        ownReply.current={thread:r.thread,id:data.addedTurn}
+        await refresh()
+      }
+      inspection.dismiss(false)
+      toast(data.replay?'已找到同一笔计划，没有重复生成。':plan?'已采用 '+label+'，本机计划尚未执行。':'已采用 '+label+'，工程生产批量未改。')
+    }finally{lock(false)}
+  }
+  return <section className="ixTrial" aria-label="换批量试算">
+    <label>换批量试算 <input value={draft} inputMode="numeric" aria-label="试算批量" maxLength={24} disabled={busy}
+      onChange={e=>write(e.target.value)}/>{unit}</label>
+    <div role="status">
+      {ready?.error?<p className="dCaution">{ready.error}</p>:row?<>
+        <b>{offer.ref} {row.gap?'还缺 '+row.gap+' 颗':'账面缺口 0 颗'}</b>
+        <p>{offer.lot} 块板 × {offer.use} 颗{row.order!==row.demand?'，含损耗和起订量 '+row.order+' 颗':''} − 库存 {row.stock} 颗</p>
+        <p>仅试填。{base?'继续追问仍从 '+base.ref+' 的 '+base.quantity+' '+base.unit+' 起算。':'采用后可从这笔继续追问。'}工程批量不变。</p>
+      </>:draft?'正在核算…':'请输入数量'}</div>
+    {offer&&<div className="dActions">
+      <button type="button" className="dOutline" disabled={busy} onClick={()=>use(false)}>采用 {label}</button>
+      <button type="button" className="dLink" disabled={busy||!!assignments.busy} onClick={()=>use(true)}>按 {label}生成本机计划</button></div>}
+  </section>
+}
 function QuoteBasis({r}){
   const training=/练习|教学|示例/.test(r.source)
   return <>
@@ -245,6 +292,7 @@ export function ObjectDetail({r}){
         {v.truncated&&<small>长记录已截断，请核对完整原件。</small>}</div>)}
       {r.truncated&&<small>长记录已截断，请核对完整原件。</small>}
     </div>}
+    {r.kind==='price'&&r.trial&&!r.issue&&<Trial key={r.trial.origin.id+r.trial.proof} r={r}/>}
     {r.notice&&<p>{r.notice}</p>}
     <p className="dFine" title={r.hash}>仅查看本工程 · 内容摘要 {r.hash.slice(0,12)}</p>
   </section>

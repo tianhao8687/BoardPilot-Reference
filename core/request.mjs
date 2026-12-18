@@ -6,7 +6,7 @@ import { inspectMove } from './board.mjs'
 // Explicit quantities are separate estimates. Preserve original UTF-16 spans for review.
 const supplySignal=/供货|库存|采购|缺料|缺口|[料物]价|单价|替代|替换料|备料|报价|多少钱|物料|下单|批量|用量|料号|用料|缺几|需求量|套|块板|整拼/
 const refPattern=/(?<![a-z0-9_])([a-z]{1,7}\d+[a-z]?)(?![a-z0-9_])/ig
-const numberPattern=/(?<![A-Za-z0-9_.])([+−负\-]?\s*\d+(?:\.\d+)?)\s*(整拼|块板|单机|套|片|台|块|板|颗|个|张|箱|盘|件|批|只|pcs|sets?)?/gi
+const numberPattern=/(?<![A-Za-z0-9_.])([+−负\-]?\s*\d+(?:,\d+)*(?:\.\d+)?)\s*(整拼|块板|单机|套|片|台|块|板|颗|个|张|箱|盘|件|批|只|pcs|sets?)?/gi
 const unitSet=new Set(['套','块板','整拼','台','单机','块','板','片'])
 const unique=x=>[...new Set(x)]
 // Keep original offsets. Text inside a URL must never select a part, lot or provider.
@@ -16,7 +16,7 @@ export function normalize(source){
  let text='',map=[]
  for(let i=0;i<source.length;){
     const char=String.fromCodePoint(source.codePointAt(i))
-    const form=char.normalize('NFKC').replace(/[，、；]/g,m=>m==='；'?';':',')
+    const form=char.normalize('NFKC').replace(/、/g,';')
     text+=form
     for(let j=0;j<form.length;j++)map.push(i)
     i+=char.length
@@ -57,13 +57,33 @@ function normalizedUnits(unit){
 const refusal=(reason,trace={})=>({error:reason,rows:[],total:0,...trace})
 function quantities(text){
  const out=[]
+ if(/(?:^|[^a-z0-9])(?:\.\d+|\d+[.,][.,\s]+\d+|\d+\s+(?:,\s*)?\d+|\d+(?:,\d+)*\.(?!\d))\s*(?:套|台|块|片|板|整拼|颗)/i.test(text))
+   return [{n:NaN,index:0,unit:'块板',clause:0}]
  for(const m of text.matchAll(numberPattern)){
    const i=m.index,end=i+m[0].length,unit=m[2]||''
    if(/^(?:\s*(?:mm|毫米|mil|V\b|mA\b|h\b|小时|度|°|%|[Ωμ]))/i.test(text.slice(end)))continue
    if(/(?:^|[^\d])(?:Rev\.?|第)\s*$/i.test(text.slice(0,i))&&!unit)continue
-   out.push({n:Number(m[1].replace(/\s/g,'').replace(/[负−]/,'-')),index:i,unit,clause:clauseAt(text,i)})
+   const literal=m[1].replace(/\s/g,'').replace(/[负−]/,'-')
+   const valid=/^\+?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(literal)&&!/(?:[.+\-−]|(?:^|[^a-z\d])\d+[,，])\s*$/i.test(text.slice(0,i))&&
+     !/^[.,]\s*\d/.test(text.slice(end))&&!/(?:^|\s)\d+\s+$/.test(text.slice(0,i))
+   out.push({n:valid?Number(literal.replaceAll(',','')):NaN,index:i,unit,clause:clauseAt(text,i)})
  }
  return out
+}
+// Preserve the operation independently of how the user spelled the number.
+function relation(text,m){
+ const prefix=text.slice(0,m.index).trimEnd()
+ if(/(?:加|减|增加|减少|改|换|调整|增|降|提高|扩大|补)(?:到|至|成|为)|(?:合计|总共|一共|总量|改按|按总数|只算这批)$/.test(prefix.slice(-5)))return 'total'
+ if(/(?:减|减少|减去|减掉|少做|少生产|少算|少要|少备|缩减|少|扣除|去掉|取消掉)(?:了|做)?$/.test(prefix))return 'subtract'
+ if(/(?:加|增加|追加|加上|多做|多生产|多算|多要|多备|多|增|补做|增做|再做)(?:了|做)?$/.test(prefix))return 'add'
+ if(/(?:新|另|追加的)一?批/.test(prefix)&&!/单独|只算|独立|分开/.test(prefix))return 'ask'
+ return 'total'
+}
+export function boardCount(input){
+ const s=String(input).normalize('NFKC').trim()
+ if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(s))return null
+ const n=Number(s.replaceAll(',',''))
+ return Number.isSafeInteger(n)&&n>0&&n<=1000000?n:null
 }
 // A terse quantity is meaningful only within a verified conversation.
 // Reuse the same token rules as purchase(), including URL removal and units.
@@ -74,20 +94,21 @@ export function estimateIntent(source,refs=[]){
  const mentions=unique(Array.from(text.matchAll(refPattern),m=>m[0].toUpperCase()))
  const cited=unique(refs.filter(r=>r.type==='object'&&r.ref).map(r=>r.ref.toUpperCase()))
  const q=quantities(text)
- const next=/^(?:\s*(?:那么?|再|如果|改|换|还是|继续|接着|上(?:一|次)|这次|按原|同样|也算|只算))|呢\s*[?？。]*$/.test(text)
+ const relative=q.some(m=>relation(text,m)!=='total')
+ const next=relative||/^(?:\s*(?:(?:增|减|加|增大|增加|减少|降低)(?:到|至|为)|那么?|再|如果|改|换|还是|继续|接着|上(?:一|次)|这次|按原|同样|也算|只算))|呢\s*[?？。]*$/.test(text)
  if(!q.length&&!(next&&mentions.length))return null
  // A bare ref or number can continue a purchase. A question about a pin,
  // package, voltage or another attribute must still reach its own handler.
- if(!roleTerms.procurement.test(text)&&!q.some(x=>x.unit)){
-   const rest=text.replace(refPattern,'').replace(/那么?|如果|改成|改为|改按|换成|改|换|还是|或者|继续|接着|这次|上次|一样|同样|按原|批量|数量|试算|核算|再|也|只|算|按|和|或|呢|吗|吧|[+\-负−\d\s,.。?、]/g,'')
+ if(!relative&&!roleTerms.procurement.test(text)&&!q.some(x=>x.unit)){
+   const rest=text.replace(refPattern,'').replace(/那么?|如果|(?:增|减|加|增大|增加|减少|降低)(?:到|至|为)|改成|改为|改按|换成|改|换|还是|或者|继续|接着|这次|上次|一样|同样|按原|批量|数量|试算|核算|再|也|只|算|按|和|或|呢|吗|吧|[+\-负−\d\s,.。?、]/g,'')
    if(rest)return null
  }
  if(!next&&!roleTerms.procurement.test(text)&&!q.some(x=>x.unit)&&!cited.length)return null
- if(!next&&!roleTerms.procurement.test(text)&&!mentions.length&&!/^\s*(?:按|算|核算|试算|做)?\s*[+\-负−]?\s*[\d.]+\s*(?:套|块板|块|板|片|整拼|颗|台|单机)\s*[?？。]*$/.test(text))return null
+ if(!next&&!roleTerms.procurement.test(text)&&!mentions.length&&!/^\s*(?:按|算|核算|试算|做)?\s*[+\-负−]?\s*[\d.,]+\s*(?:套|块板|块|板|片|整拼|颗|台|单机)\s*[?？。]*$/.test(text))return null
  // Keep deliberately paired or combined requests in the full purchase parser.
  if((mentions.length>1||q.length>1)&&/分别|各自|两批|两种|分批|每批|合并|对比|比较|每种|各按/.test(text))return null
- if(q.length>1&&/(改为|改成|改按|最终按|更正为)/.test(text))q.splice(0,q.length-1)
- const amounts=q.map((a,i)=>({quantity:a.n,unit:a.unit||q[i+1]?.unit||''}))
+ if(q.length===2&&q.every(m=>Number.isSafeInteger(m.n))&&/(?:改为|改成|改按|最终按|更正为)\s*$/.test(text.slice(q[0].index,q[1].index)))q.shift()
+ const amounts=q.map((a,i)=>({quantity:a.n,unit:a.unit||q[i+1]?.unit||'',operation:relation(text,a)}))
  const invalid=amounts.some(a=>!Number.isSafeInteger(a.quantity)||a.quantity<1||a.quantity>1000000)
  const pieces=amounts.some(a=>a.unit&&!unitSet.has(a.unit))
  return {mentions,cited,amounts,next,invalid,pieces}
@@ -123,6 +144,7 @@ export function purchase(p,source,refs=[],selected=''){
     !specified.some(k=>!inventory.has(k))&&!roleTerms.layout.test(text)&&!roleTerms.signal.test(text))
     return refusal('引用 '+focus.join('、')+' 与正文 '+specified.join('、')+' 不一致，请先确认对象。',info)
  const qty=quantities(text)
+ if(qty.some(m=>relation(text,m)!=='total'))return refusal('请先在原对话核对增减后的总量，或明确要算的总批量。',info)
  if(!qty.length&&/数量|批量|几套|[一二三四五六七八九十百千万]+\s*(套|台|块板)/.test(text))return refusal('请确认数量和单位，未使用默认批量。',info)
  if(qty.some(m=>!Number.isSafeInteger(m.n)||m.n<1||m.n>1000000))return refusal('每批数量须为 1 到 100 万的整数。',info)
  if(qty.some((m,i)=>!m.unit)){

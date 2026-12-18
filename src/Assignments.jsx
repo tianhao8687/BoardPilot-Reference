@@ -522,7 +522,18 @@ function Brief({r}){
  </section>
 }
 export function Assignment({r,Purchase}){
- const {assignments:a,follow,edit,ui,focusInput,locate}=useDesk()
+ const {assignments:a,follow,edit,ui,focusInput,locate,group,manage}=useDesk()
+ if(r.estimateWarning){
+   const prior=group.turns.find(t=>t.id===r.estimate.turn)
+   return <article className="dTurn waAssignment" data-request={r.id}>
+     <div className="dRequest">{r.plan.source}</div>
+     <p className="dCaution">历史计划已拦截 · {r.estimateWarning}</p>
+     {prior?.correction&&<button className="dOutline" onClick={()=>manage('recalculateEstimate',{turn:prior.id})}>按原话重算为 {prior.correction.quantity} {prior.correction.unit}</button>}
+     <details className="bpRecords"><summary>查看原记录</summary>
+       <p>{prior?.text}</p>{r.items.map(t=><p key={t.id}>{t.title} · {t.attempts.length} 次运行记录 · {t.state}</p>)}
+     </details>
+   </article>
+ }
  return <article className="dTurn waAssignment" data-request={r.id}>
     {r.refs?.length>0&&<div className="dTurnRefs">{r.refs.map((v,i)=><button key={i} onClick={()=>follow(v)}><Link2 size={13}/>{v.label}</button>)}</div>}
     {r.revision&&<button className="dLink" onClick={()=>a.target(r.thread,r.revision.parent)}>回看原委托 · 沿用 {r.revision.carried.length} 项，重核 {r.revision.renewed.length} 项，待处理 {r.revision.remaining.length} 项</button>}
@@ -734,7 +745,8 @@ export function WorkQueue(){
       {value?.list.map(r=><div key={r.id} className="waQueueRow" data-queue={r.id}>
         <div className="dRow"><small>{r.title}　·　{stamp(r.at)}</small><span className="dGrow"/>{r.archived===1&&<small>已归档</small>}</div>
         <b>{r.original}</b>{r.successor&&<small>已接续 · 原委托保留历史</small>}
-        <QueueTasks {...{r,filter,locate,interrupt}} busy={busy||a.busy} peek={q=>showQuote({...q,seq:p.seq,project:p.id})}/>
+        {r.estimateWarning?<p className="dCaution">历史计划已拦截 · {r.estimateWarning}</p>:
+          <QueueTasks {...{r,filter,locate,interrupt}} busy={busy||a.busy} peek={q=>showQuote({...q,seq:p.seq,project:p.id})}/>}
         <button className="dLink" onClick={()=>locate(r,r.archived?r.tasks.find(v=>v.state!=='verified')?.id:null)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>
       </div>)}
       {(offset>0||value?.more)&&<div className="dActions">

@@ -2,7 +2,7 @@ import{review}from'../../core/findings.mjs'
 import{requirements,normalize}from'../../core/request.mjs'
 import{check}from'../../core/sources.mjs'
 import{readThreads,assertThreadRefs,threadStamp}from'../threads.mjs'
-import {verifyEstimate} from '../estimates.mjs'
+import {verifyEstimate,planWarning} from '../estimates.mjs'
 import{id,now}from'../store.mjs'
 import{body,findReq,findAttempt,event,storeItem,acyclic}from'./ledger.mjs'
 import{snapshot,jsonHash,verifyPins,inspectPins}from'./facts.mjs'
@@ -17,8 +17,8 @@ function withQuantity(old,lot){
  const v=q[0]
  check(Number.isInteger(v.index)&&v.index>=0&&v.unit,'MISSING_INPUT · 无法绑定原数量')
  const {text,map}=normalize(plan.source)
- const m=/^(\s*)(\+?\s*\d+)(?=\s*(?:整拼|块板|单机|套|片|台|块|板))/.exec(text.slice(v.index))
- check(m&&Number(m[2].replace(/\s+/g,''))===v.n,'AMBIGUOUS_TARGET · 未能唯一绑定原批量')
+ const m=/^(\s*)(\+?\s*\d+(?:,\d+)*)(?=\s*(?:整拼|块板|单机|套|片|台|块|板))/.exec(text.slice(v.index))
+ check(m&&Number(m[2].replace(/[\s,]+/g,''))===v.n,'AMBIGUOUS_TARGET · 未能唯一绑定原批量')
  return plan.source.slice(0,map[v.index+m[1].length])+lot+plan.source.slice(map[v.index+m[0].length])
 }
 // A read-only estimate becomes a new, local-only plan on explicit request.
@@ -27,9 +27,14 @@ export function fromEstimate(db,p,d,init){
  check(d.confirm===true&&typeof d.turn==='string'&&typeof d.thread==='string'&&
     db.option('current')===p.id&&db.option('thread:'+p.id)===d.thread&&db.data.threads.openKind(p.id,d.thread),
     'SCOPE_DENIED · 请回到本工程的原对话并确认批量。')
+ const basis=threadStamp(p)
+ const {plan,estimate}=verifyEstimate(db,p,d.thread,d.turn,basis)
  const existing=db.data.requests.byEstimate(p.id,d.thread,d.turn)
- if(existing)return {request:existing.id,replay:true}
- const {plan,estimate}=verifyEstimate(db,p,d.thread,d.turn,threadStamp(p))
+ if(existing){
+   const issue=planWarning(db,p,findReq(db,p.id,existing.id),basis)
+   check(!issue,issue)
+   return {request:existing.id,replay:true}
+ }
  acyclic(plan.requirements)
  const rid=id(),at=now(),base=snapshot(p)
  const request={id:rid,project:p.id,thread:d.thread,plan,estimate,scope:{nets:[],controller:''},
@@ -46,6 +51,8 @@ export function fromEstimate(db,p,d,init){
 const incomplete=['queued','sending','running','stopping','unknown','paused']
 export function deriveRequest(db,p,d,init,getKey,patch=null){
  const old=findReq(db,p.id,d.previous)
+ const issue=planWarning(db,p,old,threadStamp(p))
+ check(!issue,issue)
  check(!old.nativeOrder,'SCOPE_DENIED · 原生变更的范围已固定，须重新预览')
  const base=snapshot(p)
  check(d.thread===old.thread&&d.confirm===true&&['batch','refresh','refs'].includes(d.change),'SCOPE_DENIED · 只能接续本工程当前对话里的委托')

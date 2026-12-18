@@ -6,7 +6,7 @@ import{now}from'../store.mjs'
 const task=['item','attempt','epoch']
 const mapped=['raw','entry','read','scope','ref','lot']
 const ops={
- continueEstimate:['turn','confirm'],
+ continueEstimate:['turn','confirm'],planTrial:['origin','proof','quantity','token','confirm'],
  reviewQuestion:['previous','base','materials'],commitQuestion:['previous','base','materials','ticket','confirm'],
  reviewInputs:['previous','base','materials'],commitInputs:['previous','base','materials','ticket','confirm'],
  exportWorkflow:['request','confirm'],describeWorkflow:['raw'],mapWorkflow:mapped,newWorkflow:[...mapped,'ticket','rebind','confirm'],

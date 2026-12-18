@@ -17,7 +17,7 @@ const fail=(message,ref)=>({issue:message,ref})
 const distinct=rows=>Array.from(new Map(rows.map(r=>[jsonHash(r),r])).values())
 export const estimateText=({quantity,unit,ref})=>'按 '+quantity+' '+unit+'核算 '+ref+' 缺料。'
 
-function lastEvidence(db,p,thread){
+export function lastEvidence(db,p,thread){
   const turns=db.data.threads.history(thread)
   let previous=null
   for(let i=turns.length-1;i>=0;i--){
@@ -46,7 +46,7 @@ function workIssue(db,p,thread,source){
   if(t.state!=='verified'||t.input!==inputKey(p,t.role,r.scope,r.plan)||db.data.requests.successor(p.id,r.id)||
      jsonHash(t.result?.rows)!==jsonHash(r.plan.supply?.rows))return '原委托的核算条件已变化，请先按当前资料复核。'
 }
-function fileIssue(db,p,offer){
+export function fileIssue(db,p,offer){
   const row=offer?.rows?.[0]
   if(!row||!offer.file||!p.files.parts)return '请补充本版物料报价原件。'
   const current=p.parts.find(r=>r.ref===offer.ref&&r.line===row.line&&r.part===row.part)
@@ -60,7 +60,7 @@ function fileIssue(db,p,offer){
     original[k]!==current[k]||original[k]!==row[k]))return changed
   if(!Number.isSafeInteger(row.stock)||!Number.isSafeInteger(row.gap))return '请补充 '+offer.ref+' 的可用库存。'
 }
-function sourceIssue(db,p,thread,previous,offer,stamp){
+export function sourceIssue(db,p,thread,previous,offer,stamp){
   const t=previous.turn,c=t?.reply?.calculation
   if(t?.reply?.estimateIssue)return t.reply.estimateIssue.message
   if(t&&(t.projectId!==p.id||t.board!==p.board||t.revision!==p.rev||t.variant!==p.variant))return mismatch
@@ -96,23 +96,31 @@ function optionsFor(intent,previous){
         if(!m)return fail('请补充本次批量和单位。')
         const unit=m.unit||row?.unit
         if(!unitKind(unit))return fail('请写明数量单位，例如块板或套。')
-        const amount={quantity:m.quantity,unit:unit==='块'?'块板':unit}
-        const needsBase=!named.length||!amounts.length||!m.unit
+        const operation=m.operation||'total'
         const compare=row&&row.ref===ref&&unitKind(unit)===unitKind(row.unit)&&!row.group
-        options.push({ref,...amount,index:needsBase||compare?index:-1,needsBase,compare:!!compare,
-          label:labelFor(ref,compare?row:null,amount)})
+        if(operation!=='total'&&!compare)return fail(row?'请用与上一轮相同的物料和单位，或写明新的总批量。':'请先明确本次总批量，当前没有同一物料可用的基准。')
+        for(const op of operation==='ask'?['add','total']:[operation]){
+          const step=op==='total'?0:m.quantity*(op==='subtract'?-1:1)
+          const quantity=step?row.quantity+step:m.quantity
+          if(!Number.isSafeInteger(quantity)||quantity<1||quantity>1000000)return fail('合计数量须为 1 到 100 万的整数，请检查增减量。')
+          const amount={quantity,unit:unit==='块'?'块板':unit}
+          const needsBase=!!step||!named.length||!amounts.length||!m.unit
+          const label=operation==='ask'?(step?'合起来算 ':'只算这批 ')+quantity+' '+amount.unit+' · '+ref:labelFor(ref,compare?row:null,amount)
+          options.push({ref,...amount,index:needsBase||compare?index:-1,needsBase,compare:!!compare,step,label})
+        }
       }
     }
   }
   const choices=distinct(options)
   if(!choices.length||choices.length>24)return fail('请指定一个物料位号和一个批量。')
-  return {choices,message:conflict?'正文和主动引用不一致，请确认本次物料。':
+  const pair=amounts.length===1&&amounts[0].operation==='ask'&&refs.length===1&&choices.length===2
+  return {choices,pair,message:pair?'这 '+amounts[0].quantity+' '+choices[0].unit+' 要和之前的 '+prior[choices[0].index].quantity+' '+choices[0].unit+' 一起算吗？':conflict?'正文和主动引用不一致，请确认本次物料。':
     refs.length>1?'有多个物料，请确认这次算哪一个。':'有多个批量，请确认本次要算或对比的批次。'}
 }
-export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null){
+export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null,context=null){
   const intent=estimateIntent(text,refs)
   if(!intent)return null
-  const previous=lastEvidence(db,p,thread)
+  const previous=context?context.previous:lastEvidence(db,p,thread)
   // A first question can still use the viewer. Later quantities belong to
   // the verified calculation even if the user has been inspecting the PCB.
   if(!previous&&!intent.amounts.length)return null
@@ -124,7 +132,7 @@ export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null){
   let chosen=choices[0]
   if(choices.length>1){
     const token=jsonHash([origin,choices,stamp])
-    if(!selection)return {question:{message,token,labels:choices.map(x=>x.label)}}
+    if(!selection)return {question:{message,token,pair:options.pair,labels:choices.map(x=>x.label)}}
     check(token===selection.token&&Number.isInteger(selection.index)&&choices[selection.index],'核算条件已变化，请重新提问。')
     chosen=choices[selection.index]
   }else check(!selection,'核算对象发生变化，请重新提问。')
@@ -133,7 +141,10 @@ export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null){
   let compare=chosen.compare
   if(needsBase&&!before)return fail(noContext)
   if(before){
-    const issue=sourceIssue(db,p,thread,previous,before,stamp)
+    let issue=sourceIssue(db,p,thread,previous,before,stamp)
+    if(!issue&&previous.turn?.reply?.calculation&&!context?.checking){
+      try{verifyEstimate(db,p,thread,previous.turn.id,stamp)}catch{issue='上一笔核算的数量需要重新核对。请先重算或写明总批量。'}
+    }
     if(issue&&needsBase)return fail(issue,ref)
     if(issue)compare=false
   }
@@ -152,21 +163,103 @@ export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null){
   const calculation={ref,unit,quantity,scope:idOf(p),assembly:assembly(p,ref),proof:jsonHash(offer),
     file:offer.file,line:row.line,part:row.part,source:row.source,quoteId:row.quoteId,
     quotedAt:row.quotedAt,expiresAt:row.expiresAt,date:row.date,stock:row.stock,gap:row.gap,
-    prior,delta:prior?row.gap-prior.gap:null,continued:needsBase,
+    prior,delta:prior?row.gap-prior.gap:null,continued:needsBase,step:chosen.step,
+    origin:origin&&(prior||needsBase||selection)?{id:origin,kind:previous.turn?'turn':'task'}:null,
+    choice:selection?.index,words:jsonHash([text,refs]),
     work:needsBase&&before?.ref===ref?previous.source:undefined}
   return {calculation,plan}
 }
 
-export function verifyEstimate(db,p,thread,turn,stamp){
-  const t=body(db.data.threads.turn(turn,thread))
-  const c=t?.reply?.calculation,offer=t?.reply?.purchase?.rows?.[0]
-  check(t&&c&&offer&&!t.reply.purchase.error&&t.kind==='check'&&t.basis===stamp&&t.projectId===p.id&&
-    db.data.threads.openKind(p.id,thread),'STALE_BASE · 请回到原版次与对话，按最新资料重新核算。')
-  const issue=sourceIssue(db,p,thread,{turn:t,source:c.work},offer,stamp)
-  check(!issue,issue)
-  const plan=requirements(p,estimateText(c),[],'')
-  check(!plan.supply?.error&&plan.supply?.total===1&&plan.requirements.length===1&&
-    plan.requirements[0].role==='procurement'&&plan.requirements[0].provider==='local'&&
-    jsonHash(plan.supply.rows[0])===c.proof,'STALE_BASE · 当前条件与试算结果不一致。')
-  return {plan,estimate:{turn,proof:c.proof,prior:c.prior,ref:c.ref,quantity:c.quantity,unit:c.unit}}
+// Resolve an immutable source identifier. Never use the current highlight or
+// substitute the newest quote when auditing a historical quantity.
+export function evidenceById(db,p,thread,origin){
+  if(!origin)return null
+  if(origin.kind==='turn'){
+    const t=body(db.data.threads.turn(origin.id,thread))
+    check(t?.projectId===p.id,'原消息已不可用，请写明当前总批量。')
+    return {turn:t,offers:t.reply?.purchase?.rows||[],source:t.reply?.calculation?.work,at:t.at}
+  }
+  const j=body(db.data.attempts.inProject(p.id,origin.id))
+  check(origin.kind==='task'&&j?.thread===thread,'原核算不属于当前对话。')
+  const req=body(db.data.requests.inConversation(p.id,thread,j.request))
+  const task=body(db.data.requirements.inProject(j.requirement,p.id))
+  check(req&&task&&task.request===req.id,'原委托或物料依据已失效。')
+  return {req,task,offers:task.result?.rows||[],at:j.ended||j.at,source:{attempt:j.id,request:req.id,item:task.id}}
+}
+const invalidEstimate='原话、基准与记录的批量不符，已阻止继续执行。'
+const staleEstimate='STALE_BASE · 请回到原版次与对话，按最新资料重新核算。'
+const originOf=c=>c.origin||c.prior&&{id:c.prior.id,kind:c.prior.kind}
+function replay(db,p,thread,t,stamp){
+  const c=t.reply.calculation
+  const original=t.choiceOf?body(db.data.threads.turn(t.choiceOf,thread)):t
+  check(original?.projectId===p.id&&original.basis===stamp,staleEstimate)
+  if(c.words)check(c.words===jsonHash([original.text,original.refs]),invalidEstimate)
+  const anchor=originOf(c)
+  const previous=evidenceById(db,p,thread,anchor)
+  const context={previous,checking:true}
+  const run=choice=>resolveEstimate(db,p,thread,original.text,original.refs,stamp,choice,context)
+  let calc=run(null)
+  if(t.choiceOf&&calc?.question){
+    const index=c.choice??original.reply.estimateQuestion.labels.findIndex(label=>'已确认 '+label===t.text)
+    check(index>=0&&original.reply.estimateQuestion.labels[index]===calc.question.labels[index],invalidEstimate)
+    calc=run({index,token:calc.question.token})
+  }
+  return {calc,previous,original}
+}
+export function verifyEstimate(db,p,thread,turn,stamp,memo=new Map()){
+  const seen=new Set()
+  let key=turn,first
+  while(key){
+    check(!seen.has(key),invalidEstimate)
+    seen.add(key)
+    if(memo.has(key)){first??=memo.get(key);break}
+    const t=body(db.data.threads.turn(key,thread))
+    const c=t?.reply?.calculation,offer=t?.reply?.purchase?.rows?.[0]
+    check(t&&c&&offer&&!t.reply.purchase.error&&t.kind==='check'&&t.basis===stamp&&t.projectId===p.id&&
+      db.data.threads.openKind(p.id,thread),staleEstimate)
+    const issue=sourceIssue(db,p,thread,{turn:t,source:c.work},offer,stamp)
+    check(!issue,issue)
+    const {calc,previous}=replay(db,p,thread,t,stamp)
+    const fresh=calc?.calculation,plan=calc?.plan
+    check(fresh&&['ref','unit','quantity','proof','gap','stock','line','part','file','delta','scope','assembly'].every(k=>fresh[k]===c[k])&&
+      jsonHash(fresh.prior)===jsonHash(c.prior)&&(!c.words||fresh.step===c.step)&&
+      !plan.supply?.error&&plan.supply?.total===1&&plan.requirements.length===1&&
+      plan.requirements[0].role==='procurement'&&plan.requirements[0].provider==='local',invalidEstimate)
+    const record={plan,estimate:{turn:key,proof:c.proof,prior:c.prior,ref:c.ref,quantity:c.quantity,unit:c.unit}}
+    first??=record
+    if(previous?.turn?.reply?.calculation&&(c.prior||c.continued))key=previous.turn.id
+    else key=null
+  }
+  check(first,invalidEstimate)
+  memo.set(turn,first)
+  return first
+}
+export function correctedEstimate(db,p,thread,t,stamp){
+  const {calc,previous}=replay(db,p,thread,t,stamp)
+  check(calc?.calculation&&!t.choiceOf,'请写明新总量重新核算。')
+  if(previous?.turn?.reply?.calculation)verifyEstimate(db,p,thread,previous.turn.id,stamp)
+  return calc
+}
+export function planWarning(db,p,req,stamp){
+  if(!req.estimate)return ''
+  try{
+    const verified=verifyEstimate(db,p,req.thread,req.estimate.turn,stamp)
+    check(jsonHash(req.estimate)===jsonHash(verified.estimate)&&req.plan.source===verified.plan.source&&
+      jsonHash(req.plan.supply)===jsonHash(verified.plan.supply),invalidEstimate)
+    return ''
+  }catch(e){return e.message||invalidEstimate}
+}
+export function annotateEstimates(db,p,thread,turns,stamp){
+  const memo=new Map()
+  for(const t of turns){
+    if(!t.reply?.calculation||t.basis!==stamp)continue
+    try{verifyEstimate(db,p,thread,t.id,stamp,memo)}
+    catch(e){
+      t.estimateWarning=e.message||invalidEstimate
+      try{
+        const c=correctedEstimate(db,p,thread,t,stamp).calculation
+        t.correction={quantity:c.quantity,unit:c.unit,gap:c.gap,ref:c.ref}
+      }catch{}
+    }
+  }
 }

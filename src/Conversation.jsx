@@ -238,14 +238,19 @@ function ResultDetails({r,stale,children}){
 }
 function Turn({t}){
   const {p,open,go,nativeJob}=useApp()
-  const {group,follow,viewTab,locate}=useDesk()
+  const {group,follow,viewTab,locate,manage}=useDesk()
   const r=t.reply,stale=group.stamp!==t.basis
   const job=p.tasks.find(j=>j.id===t.runId)
   return <article className="dTurn" data-turn={t.id}>
     {t.refs?.length>0&&<div className="dTurnRefs">{t.refs.map((v,i)=><Citation key={i} turn={t} value={v}/>)}</div>}
     {t.text&&<div className="dRequest">{t.text.split(/((?:https?:\/\/|www\.)[^\s<>"'，；。！？、）】]+)/gi).map((v,i)=>i%2?<span key={i} title="普通外部网址，不作为工程引用">{v} ↗ <small>外部网址</small></span>:v)}</div>}
     {t.kind==='note'&&<div className="dFine dEnd">本机笔记 · {stamp(t.at)}</div>}
-    {r&&<div className="dProse">
+    {t.estimateWarning?<div className="dCaution" role="status">
+      <b>历史核算已暂停</b> · {t.estimateWarning}
+      <p>原记录为 {r.calculation.quantity} {r.calculation.unit}，仅供核查。</p>
+      {group.turns.some(v=>v.correctionOf===t.id)?'已另存重算结果。':t.correction&&
+        <button type="button" className="dOutline" onClick={()=>manage('recalculateEstimate',{turn:t.id})}>按原话重算为 {t.correction.quantity} {t.correction.unit}</button>}
+    </div>:r&&<div className="dProse">
       {stale?<p className="bpOutdated">历史核对结果，工程输入已变化。请重新核对。</p>:<LocalOutcome turn={t}/>}
       {!stale&&(r.needSignals||r.needQuote)&&<Materials r={{id:t.id,plan:{...r.plan,source:t.text,supply:r.purchase},turn:t}}/>}
       {!stale&&r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}

@@ -45,3 +45,9 @@
 .ixList>div,.ixRecord{border-bottom:1px solid var(--d-line);padding:8px 0}
 .ixList b{display:inline-block;min-width:90px;font-family:Consolas,monospace}
 .ixObject .dLink{margin-top:16px}
+
+.ixTrial{margin-block:14px 4px;padding-block:14px;border-top:1px solid var(--line,#dce2e6);display:grid;gap:9px;min-width:0}
+.ixTrial label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600}
+.ixTrial input{width:9ch;max-width:50%;padding:6px 9px;border-radius:7px;border:1px solid var(--line,#b7c7ca);font:inherit;font-variant-numeric:tabular-nums;background:transparent;color:inherit}
+.ixTrial .dActions{flex-wrap:wrap}
+.ixTrial [role=status] p{margin:3px 0}
