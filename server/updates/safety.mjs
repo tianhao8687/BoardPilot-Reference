@@ -52,7 +52,7 @@ export function safeToStop(store){
   ensure(!existsSync(join(store.root,'quote-desk.session.json')),'请先正常退出报价台，再点重试。')
 }
 // Work on a new directory only for schema changes. Never replace the user's source.
-export async function secureData(row,profile,{fault=(_step)=>{},free}={}){
+export async function secureData(row,profile,{fault=(_step)=>{},free,token=randomUUID()}={}){
   ensure([0,6].includes(row.schema),row.schema>6?'资料格式比程序新，拒绝降级写入':'没有可验证的资料转换路径')
   const root=row.path
   const unlock=claimWorkspace(root,{legacy:true})
@@ -61,7 +61,7 @@ export async function secureData(row,profile,{fault=(_step)=>{},free}={}){
     unlockQuotes=lockQuotes(root)
     ensure(sameLibrary(row,inspectLibrary(root)),'原资料库身份已变化，请重新确认')
     const before=inventory(root)
-    const token=randomUUID()
+    ensure(/^[a-f0-9-]{36}$/.test(token),'备份标识无效')
     const target=join(profile,'libraries',token)
     const backup=join(profile,'backups',token)
     const rescue=join(profile,'recovery',token)

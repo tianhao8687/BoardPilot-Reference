@@ -1,6 +1,6 @@
 {
   "name": "boardpilot-local-lab",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "private": true,
   "type": "module",
   "description": "BoardPilot 硬件 Agent 工作台 · 公开参考版",
@@ -35,7 +35,8 @@
     "ui:findings": "node tests/ux/findings.mjs",
     "ui:pads": "node tests/ux/pads.mjs",
     "verify:recovery": "node tests/updates/verify.mjs recovery",
-    "verify:storage": "node tests/storage/verify.mjs"
+    "verify:storage": "node tests/storage/verify.mjs",
+    "verify:postgres": "node tests/storage/postgres.mjs"
   },
   "dependencies": {
     "diff": "9.0.0",
@@ -43,6 +44,7 @@
     "jose": "6.3.1",
     "lucide-react": "1.93.0",
     "papaparse": "5.7.2",
+    "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

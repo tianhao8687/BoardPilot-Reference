@@ -17,7 +17,7 @@ export async function ask(app,p,text,op='check'){
   const {version}=await app.act('thread',p.id,p.seq,{thread:t.id,op:'save',ui:{draft:text},version:t.version})
   return app.act('thread',p.id,p.seq,{thread:t.id,op,version})
 }
-async function starter(){
+export async function starter(){
   const base=resolve('lab/runs/ux-teaching-v1')
   if(!existsSync(base)){
     const root=temp(),app=await sandbox(root)

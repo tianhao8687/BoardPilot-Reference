@@ -121,7 +121,8 @@ export function candidates({profile,dir,old=binding(profile),installations=envIn
 export async function discover({profile=profilePath(),dir=process.cwd(),explicit=process.env.BOARDPILOT_DATA,
   installations=envInstalls()}={}){
   const old=binding(profile)
-  const preferred=explicit?resolve(explicit):old?.path
+  const continued=explicit&&old?.predecessors?.some(item=>pathKey(item.path)===pathKey(explicit))
+  const preferred=explicit&&!continued?resolve(explicit):old?.path
   const fresh=path=>({path,fresh:true,id:randomUUID()})
   if(preferred){
     if(!old&&explicit&&(!existsSync(preferred)||!readdirSync(preferred).length))return fresh(preferred)

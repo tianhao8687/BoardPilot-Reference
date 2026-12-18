@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process'
-import {mkdirSync,readFileSync,writeFileSync,cpSync} from 'node:fs'
-import {join} from 'node:path'
+import {mkdirSync,readFileSync,writeFileSync,cpSync,existsSync} from 'node:fs'
+import {join,dirname} from 'node:path'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {chromium} from 'playwright-core'
@@ -46,8 +46,13 @@ export async function interaction(){
     cpSync(secondary.old,sibling,{recursive:true})
     cpSync(secondary.source,join(sibling,'data-v06'),{recursive:true})
   }
-  // The installer's dependency set is unchanged and the test deliberately avoids the npm cache.
-  cpSync(join(dir,'node_modules'),join(previous,'node_modules'),{recursive:true})
+  // Exercise the real lockfile transition. Never preinstall a new driver
+  // into the old release when testing an upgrade that adds dependencies.
+  if(older==='0.8.2'){
+    const cli=process.env.npm_execpath||join(dirname(process.execPath),'node_modules/npm/bin/npm-cli.js')
+    execFileSync(process.execPath,[cli,'ci','--offline','--ignore-scripts','--no-fund','--no-audit','--include=dev'],{cwd:previous,windowsHide:true})
+    check('P5','签名旧版按原锁文件独立离线安装，无 PostgreSQL 驱动',!existsSync(join(previous,'node_modules/pg')))
+  }else cpSync(join(dir,'node_modules'),join(previous,'node_modules'),{recursive:true})
   mkdirSync(join(previous,'dist'))
   writeFileSync(join(previous,'dist/app.js'),'STALE-JS')
   writeFileSync(join(previous,'dist/app.css'),'STALE-CSS')
@@ -181,6 +186,11 @@ export async function interaction(){
         !logs.writes.length&&before.message===after.message&&before.attempt===after.attempt&&after.state==='unknown'&&!after.openGrants)
       const live=await verifyRunning(root,Number(new URL(origin).port))
       check('A3','重启后的服务、JS 和 CSS 正是已准备的版本',sameBundle(live,bundle(state.program)))
+      if(older==='0.8.2'){
+        const lock=readJSON(join(state.program,'package-lock.json'))
+        check('P5','旧启动入口失败回退后成功升级，驱动按新版签名锁文件安装，未切换数据源',
+          !fallback.notice.ok&&state.path===root&&!state.engine&&readJSON(join(state.program,'node_modules/pg/package.json')).version===lock.packages['node_modules/pg'].version)
+      }
       write('button',{before,after,original,returned,top,live,mode:logs.button})
       await local.click()
       await modal.getByText('查看核对结果').click()

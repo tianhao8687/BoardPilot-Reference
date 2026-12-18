@@ -1,7 +1,9 @@
 import {fork} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {join,resolve} from 'node:path'
-import {existsSync} from 'node:fs'
+import {existsSync,unlinkSync} from 'node:fs'
+import {activeEngine,remember,marker} from '../storage/connection.mjs'
+import {prepareStorage} from '../storage/transfer.mjs'
 import {once} from 'node:events'
 import {reserve,verifyRunning} from '../instance.mjs'
 import {confirmLibrary,binding,saveBinding,discover,inspectLibrary,sameLibrary,profilePath,lockDirectory,lockQuotes} from './library.mjs'
@@ -87,6 +89,8 @@ export async function supervise({port,open,profile=profilePath(),dir=process.cwd
       const prior=row,priorInfo=info,priorProgram=program
       let session=next?.session||randomUUID(),notice=current?.notice?{...current.notice,history:true}:null
       const switching=!!next?.workspace
+      const priorEngine=activeEngine(profile,prior,current)
+      let engine=priorEngine,newMarker=false
       let position=next?.position,sourcePlan=null
       let plan=null,releaseQuote=null,phase='检查当前资料库',nextRow=row
       let changed=!!next||!row.fresh&&(!sameLibrary(current,row)||current.version!==info.version)
@@ -95,7 +99,7 @@ export async function supervise({port,open,profile=profilePath(),dir=process.cwd
         ensure(!stopping,'已取消启动')
         process.chdir(program)
         const id=nextRow.id||randomUUID()
-        if(plan)releaseQuote=lockQuotes(nextRow.path)
+        if(plan)releaseQuote=lockQuotes(engine?.files||nextRow.path)
         active=fork(join(program,'scripts/host.mjs'),[],{cwd:program,windowsHide:true,execArgv:[],
           env:{...process.env,BOARDPILOT_DATA:nextRow.path,BOARDPILOT_PROFILE:profile},
           stdio:['ignore','inherit','inherit','ipc']})
@@ -107,18 +111,26 @@ export async function supervise({port,open,profile=profilePath(),dir=process.cwd
           child.once('exit',code=>done({handoff,code}))
           child.once('error',err=>done({err}))
         })
-        child.send({type:'start',launcher:info.version,entry:dir,resume:plan&&switching?next.project:null,autoIndex:!process.env.BOARDPILOT_DATA||!!inherited,row:nextRow,session,profile,id,port,position,plan,notice})
+        child.send({type:'start',storageControl:true,engine,launcher:info.version,entry:dir,resume:plan&&switching?next.project:null,autoIndex:!process.env.BOARDPILOT_DATA||!!inherited,row:nextRow,session,profile,id,port,position,plan:engine?null:plan,notice})
         const check=await ready
         phase='核对正在运行的程序、资料和附件'
         ensure(sameBundle(check.runtime,info)&&check.root.id===id,'服务版本或资料库身份变化')
+        ensure(check.engine===engine?.token,'正在运行的数据源与核对结果不符。')
         const live=await verifyRunning(nextRow.path,port)
         ensure(sameBundle(live,info),'正在运行的前端与准备版本不一致')
         if(plan){
-          assertPreserved(plan.before,inventory(nextRow.path))
+          if(!engine)assertPreserved(plan.before,inventory(nextRow.path))
           fault('startup')
         }
-        const state={path:check.root.path,identity:check.root.identity,id,program,version:info.version,
+        const predecessors=plan?.mode==='returned'?
+          [...(current?.predecessors||[]),{identity:prior.identity,path:prior.path}]:
+          current?.id===id?current.predecessors:undefined
+        const state={engine:engine?.token,predecessors,path:check.root.path,identity:check.root.identity,id,program,version:info.version,
           managed:program!==dir||!!(inherited&&previous.managed&&program===previous.program),session,notice,backup:plan?.backup||sourcePlan?.backup||current?.backup||null}
+        if(next?.storage&&engine&&engine.token!==priorEngine?.token){
+          remember(profile,nextRow,engine)
+          newMarker=true
+        }
         saveBinding(profile,state)
         const opened=listen(child,'opened')
         child.send({type:'open'})
@@ -134,7 +146,7 @@ export async function supervise({port,open,profile=profilePath(),dir=process.cwd
       }
       let started
       try{
-        if(next&&!switching){
+        if(next&&!switching&&!next.storage){
           phase='核对更新包'
           verifyFolder(next.target.dir,next.target.version)
           ensure(compare(next.target.version,info.version)>0&&sameBundle(bundle(next.target.dir),next.target),'准备版本已变化，未切换')
@@ -147,15 +159,21 @@ export async function supervise({port,open,profile=profilePath(),dir=process.cwd
           console.log('正在备份并核对原资料。')
           if(switching){
             phase='备份当前工作区'
-            sourcePlan=await secureData(prior,profile,{fault})
+            sourcePlan=priorEngine?await prepareStorage({profile,row:prior,engine:priorEngine,fault}):await secureData(prior,profile,{fault})
             storeJournal({pending:true,session,row:prior,backup:sourcePlan.backup,rescue:sourcePlan.rescue,to:info.version})
             fault('leaving')
             phase='核对并备份所选工作区'
-            plan=await secureData(confirmLibrary(next.workspace),profile,{fault})
+            const selected=confirmLibrary(next.workspace)
+            engine=activeEngine(profile,selected,current)
+            plan=engine?await prepareStorage({profile,row:selected,engine,fault}):await secureData(selected,profile,{fault})
+          }else if(next?.storage||engine){
+            phase=next?.storage?'备份并核对存储切换':'备份并核对 PostgreSQL'
+            plan=await prepareStorage({profile,row:prior,engine,move:next?.storage,fault})
+            engine=plan.engine
           }else plan=await secureData(prior,profile,{fault})
           storeJournal({pending:true,session,row:prior,sourceBackup:sourcePlan?.backup,backup:plan.backup,rescue:plan.rescue,from:current?.version,to:info.version})
           nextRow=inspectLibrary(plan.root)
-          notice={ok:true,sourceBackup:sourcePlan?.backup,text:switching?'已接续项目，原草稿已保存。':'已更新到 v'+info.version+'，已接续上次工作。',at:new Date().toISOString(),mode:plan.mode,
+          notice={ok:true,sourceBackup:sourcePlan?.backup,text:plan.text||(switching?'已接续项目，原草稿已保存。':'已更新到 v'+info.version+'，已接续上次工作。'),at:new Date().toISOString(),mode:plan.mode,
             totals:plan.before.totals,warnings:plan.before.warnings,backup:plan.backup,position:!!position}
         }else if(interrupted){
           notice={ok:false,text:'上次切换中断。当前 v'+info.version+'，原资料仍可用。请重新检查更新。'}
@@ -169,13 +187,19 @@ export async function supervise({port,open,profile=profilePath(),dir=process.cwd
         console.error(phase+'失败。'+describe(e))
         const previousPlan=switching?sourcePlan:plan
         if(switching)position=next.saved
-        const path=recoveryPath(prior,previousPlan)
+        if(newMarker){
+          if(priorEngine)remember(profile,prior,priorEngine)
+          else if(readJSON(marker(prior.path)).token===engine.token)unlinkSync(marker(prior.path))
+        }
+        engine=priorEngine
+        const path=engine||next.storage?prior.path:recoveryPath(prior,previousPlan)
         nextRow=inspectLibrary(path)
         info=priorInfo
         program=priorProgram
         notice={ok:false,text:phase+'失败。'+describe(e)+' 已恢复 v'+info.version+'，'+
           (path===prior.path?'原资料已保留。':'使用已核验的恢复副本，原目录保留。')+' 可重试。',at:new Date().toISOString(),backup:previousPlan?.backup}
         plan=null
+        notice.text+=' 当前使用 '+(engine?'PostgreSQL':'SQLite')+'。'
         started=await launch()
       }
       const result=await started.result

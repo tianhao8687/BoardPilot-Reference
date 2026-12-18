@@ -14,7 +14,8 @@ import { setupThreads, readThreads, editThread, threadPlan, threadContext, recor
 import { check } from '../core/sources.mjs'
 import { createServer } from 'node:http'
 import { resolve, extname } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { readFileSync,existsSync } from 'node:fs'
+import {marker,openPostgres} from './storage/connection.mjs'
 import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { Controller } from './controller.mjs'
@@ -56,7 +57,9 @@ function startOwned(root,port,source,release,bound=null,control=null) {
     ['/app.js', '/app.css', '/logo.svg'].map((name) => [name, readFileSync('dist' + name)]),
   )
   const runtime={version:versionAt(process.cwd()),js:hash(assets.get('/app.js')),css:hash(assets.get('/app.css'))}
-  const app = new Controller(root)
+  const engine=control?.engine
+  check(engine||!existsSync(marker(root)),'工作区已绑定 PostgreSQL，请从启动工作台进入。')
+  const app=new Controller(engine?.files||root,!engine,engine?()=>openPostgres(engine):undefined)
   control?.attach(app.db)
   setupThreads(app.db)
   const desktop = new DesktopBridge(app.db)
@@ -68,7 +71,7 @@ function startOwned(root,port,source,release,bound=null,control=null) {
   let catalog = source || new Catalog()
   if (!source && process.env.BOARDPILOT_PAIR_QUOTES === '1') {
     try {
-      catalog = pairedCatalog(root)
+      catalog = pairedCatalog(app.db.root)
     } catch {
       catalog = new Catalog('')
       catalog.mark('unavailable', null, {
@@ -183,7 +186,7 @@ function startOwned(root,port,source,release,bound=null,control=null) {
       if (cmd === 'pairQuotes') {
         app.db.read(id)
         if (body.confirm !== true || source) throw Error('请明确确认切换报价来源')
-        const target = body.disconnect === true ? new Catalog() : pairedCatalog(root)
+        const target = body.disconnect === true ? new Catalog() : pairedCatalog(app.db.root)
         await target.init()
         catalog = target
         return end(200, view(id))

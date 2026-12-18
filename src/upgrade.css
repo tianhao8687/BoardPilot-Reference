@@ -15,3 +15,21 @@
  .bpUpdateActions button{min-height:40px}
 }
 .bpOpening{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(244,248,255,.9);color:#16458b;font:600 16px system-ui}
+
+.bpStorage{border-top:1px solid #dce4ee;margin-top:16px;padding-top:12px}
+.bpStorage summary,.bpStorage summary span,.bpStorageReview>b{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.bpStorage summary{cursor:pointer;color:#405871;list-style:none}
+.bpStorage summary b{color:#1c3550;font-weight:600}
+.bpStorage summary span{margin-left:auto;color:#155bd3}
+.bpStorage[open] summary span svg{transform:rotate(180deg)}
+.bpStorage[open] summary{margin-bottom:12px}
+.bpStorage code{word-break:break-all;font-size:12px}
+.bpStorageReview{padding:14px;background:#f2f7fb;border-radius:8px}
+.bpStorageReview>b{color:#20674c}
+.bpDbFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin:12px 0}
+.bpDbFields label{display:grid;gap:5px;min-width:0;font-weight:500}
+.bpDbFields input{min-width:0;width:100%;font-variant-numeric:tabular-nums}
+@media(max-width:540px){
+ .bpDbFields{grid-template-columns:1fr}
+ .bpStorage summary span{margin-left:0}
+}

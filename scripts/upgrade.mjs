@@ -85,6 +85,7 @@ function commit(folder, target) {
   check(!existsSync(target), '目标已被其他工作占用，未替换')
   renameSync(folder, target)
 }
+export {objects as manifestFiles,copyChecked}
 function copyChecked(from, to, row) {
   const src = entry(from, row.path)
   const target = join(to, row.path)

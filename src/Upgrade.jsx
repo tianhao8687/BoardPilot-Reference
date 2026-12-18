@@ -2,6 +2,7 @@ import React,{useState,useEffect,useRef} from 'react'
 import {RefreshCw,FolderOpen,ArrowUpCircle} from 'lucide-react'
 import {useApp,Button,bytes64} from './shared'
 import './upgrade.css'
+import {Storage} from './Storage'
 
 const format=v=>v?'v'+v:'未检查'
 const newer=(a,b)=>a&&a.localeCompare(b,'en',{numeric:true})>0
@@ -26,7 +27,7 @@ function Summary({notice}){
     <b>{notice.text}</b>
     {w&&<details><summary>查看核对结果</summary>
       <p>{w.projects} 个项目 · {w.threads} 段对话 · {w.messages} 条消息 · {w.drafts} 份草稿 · {w.attachments} 份附件与工作文件 · {w.requests} 份委托</p>
-      <p>已核对身份、内容、引用和偏好。{notice.mode==='converted'?'旧资料已在独立副本中转换。':'资料格式兼容，沿用原库。'}</p>
+      <p>已核对身份、内容、引用和偏好。{notice.mode==='converted'?'旧资料已在独立副本中转换。':notice.mode==='postgres'?'已核对 PostgreSQL 记录和独立工程文件。':notice.mode==='returned'?'新副本已包含切换前的工作。':'资料格式兼容，沿用原库。'}</p>
       {!notice.position&&<p>旧版未保存的临时视野、文字选区无法找回，已回到上次保存的位置。</p>}
       {!!x.expired&&<p>{x.expired} 条报价已过期。保留历史记录，采购前请更新。</p>}
       {!!x.drift&&<p>{x.drift} 个工程上次检测到外部原件变化。请核对已保存的版次，旧批准不可继续使用。</p>}
@@ -65,7 +66,8 @@ export function Upgrade(){
       const zip=op==='local'
       if(zip&&(!file||file.size>24*1024*1024))throw Error('请选择 24 MB 以内的正式版 ZIP 文件')
       let r=state
-      if(op!=='switch'||!r.prepared||newer(r.published,r.prepared)){
+      const storage=op==='storageMove'
+      if(!storage&&(op!=='switch'||!r.prepared||newer(r.published,r.prepared))){
         show(zip?'正在校验并准备本地包':op==='check'?'正在检查官方版本':'正在准备新版')
         // Reopening the dialog during file encoding must follow the same operation.
         const pending=(async()=>call(op==='switch'?'prepare':op,zip?{zip:await bytes64(file)}:{}))()
@@ -79,9 +81,9 @@ export function Upgrade(){
       show('正在保存最后的草稿')
       const point=await desk.current.checkpoint?.()
       if(!point)throw Error('尚未保存当前工作，已暂缓切换。请先处理保存冲突再重试。')
-      const {session}=await call('switch',{...point,versionTo:r.prepared})
+      const {session}=storage?await call(op,{...point,token:file}):await call('switch',{...point,versionTo:r.prepared})
       sent=true
-      show('正在备份资料并核对新版')
+      show(storage?'正在备份、核对资料并重启工作台':'正在备份资料并核对新版')
       await waitForSwitch(session)
     }catch(e){
       warn(e.message)
@@ -117,6 +119,7 @@ export function Upgrade(){
       </div>
       {state?.managed&&<small>{state.online?'仅在点击检查时访问 GitHub。':'离线模式。'} 本地包只在本机校验，准备完成前可关闭此窗口继续工作。</small>}
     </>}
+    {state?.managed&&state.storage&&!waiting&&!desk.current.reconnect&&<Storage storage={state.storage} backup={state.backup} call={call} commit={token=>run('storageMove',token)}/>}
     <input type="file" ref={picker} accept=".zip" aria-label="本地更新包" hidden onChange={e=>{
       const f=e.target.files[0];e.target.value='';if(f)run('local',f)
     }}/>

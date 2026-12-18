@@ -1,4 +1,6 @@
 import {join} from 'node:path'
+import {previewStorage,checkSource} from '../storage/transfer.mjs'
+import {displayEngine} from '../storage/connection.mjs'
 import {randomUUID} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {findRelease,download,compare,ensure,unpack,verifyFolder,prepare,writeRecord,readJSON,sameBundle,bundle} from './release.mjs'
@@ -19,8 +21,9 @@ export function validatePoint(store,project,seq,body){
   return {project,thread,version,point}
 }
 export class UpdateControl{
-  constructor({profile,id,plan,notice,session,position,onSwitch,entry,autoIndex,resume}){
-    this.indexOptions={profile,entry,autoIndex}
+  constructor({profile,id,plan,notice,session,position,onSwitch,entry,autoIndex,resume,engine,row}){
+    this.engine=engine
+    this.indexOptions={profile,entry,autoIndex,anchor:engine?row.path:null}
     this.resume=resume
     this.profile=profile
     this.id=id
@@ -46,7 +49,10 @@ export class UpdateControl{
       }catch{this.failure='上次准备的更新包不完整，请重新检查或选择本地包。'}
     }
   }
-  before(root){inspectBeforeOpening(root,this.plan)}
+  before(root){
+    if(this.engine)checkSource(this.engine)
+    else inspectBeforeOpening(root,this.plan)
+  }
   attach(store){
     attachIdentity(store,this.id)
     if(this.resume)ensure(store.list().some(p=>p.id===this.resume),'项目已改变，暂停打开。')
@@ -57,10 +63,15 @@ export class UpdateControl{
     this.position=null
     if(this.resume){this.store.set('current',this.resume);this.resume=null}
     this.index??=projectIndex(this.indexOptions,this.store)
-    return {runtime:this.runtime,continuation:position,updateNotice:this.notice,continuedProjects:this.index.projects,unavailable:this.index.unavailable}
+    return {runtime:this.runtime,storage:displayEngine(this.engine),continuation:position,updateNotice:this.notice,continuedProjects:this.index.projects,unavailable:this.index.unavailable}
   }
   status(){
-    return {running:this.runtime,published:this.published?.version,prepared:this.prepared?.version,online:online(),
+    const storage=displayEngine(this.engine)
+    if(this.engine){
+      try{this.store.option('boardpilot.library');storage.connected=true}
+      catch{storage.connected=false}
+    }
+    return {running:this.runtime,storage,backup:binding(this.profile)?.backup,published:this.published?.version,prepared:this.prepared?.version,online:online(),
       phase:this.phase,failure:this.failure,notice:this.notice,managed:true}
   }
   async handle(store,project,seq,body,quiet){
@@ -68,6 +79,24 @@ export class UpdateControl{
     if(op==='status')return this.status()
     ensure(!this.phase,'正在准备更新，请稍候')
     this.failure=''
+    if(op==='storagePreview'){
+      this.move=null
+      const {publicInfo,plan}=previewStorage(this,body)
+      this.move=plan
+      return publicInfo
+    }
+    if(op==='storageMove'){
+      const current=binding(this.profile)
+      ensure(current?.session===this.session&&current.id===this.id&&quiet(),'仍有写入或其他窗口在操作，请稍后重试。')
+      ensure(this.move&&body.token===this.move.token&&this.move.expires>Date.now(),'目标已改变或核对已过期，请重新验证。')
+      safeToStop(store)
+      const position=validatePoint(store,project,seq,body)
+      const session=randomUUID()
+      this.ready=false
+      this.next={storage:this.move,position,session}
+      this.move=null
+      return {session}
+    }
     if(op==='continueProject'){
       const current=binding(this.profile)
       ensure(current?.id===this.id&&current.session===this.session,'工程已切换，请重新连接。')

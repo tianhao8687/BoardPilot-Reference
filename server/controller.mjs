@@ -121,8 +121,8 @@ function assemblyChange(p, reason, source) {
   ;(p.fitLog ??= []).unshift(item)
 }
 export class Controller {
-  constructor(root, seed = true) {
-    this.db = new Store(root)
+  constructor(root, seed = true, open) {
+    this.db = new Store(root,open)
     this.links = new SelectionLink(this.db)
     this.nativeJobs = new NativeJobs(this.db)
     this.pool = new Scheduler(this.db)
