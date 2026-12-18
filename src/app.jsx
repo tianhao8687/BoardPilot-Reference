@@ -4,6 +4,7 @@ import { ctx, Button, Tag, Notice, short, Empty } from './shared'
 import { Board } from './Board'
 import { Plan, Signals, Parts, Bench } from './Engineering'
 import { Decisions, Delivery, Projects, TaskPage, Tools, Library } from './Work'
+import {FirstOpen} from './FirstOpen'
 import { Dialogs } from './Dialogs'
 import {
   Plus,
@@ -64,7 +65,7 @@ async function api(cmd, id, seq, body, threadId) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Pilot': nonce,...(cmd==='updates'&&body?.op==='local'?{'X-BoardPilot-Archive':'1'}:{}) },
     body: JSON.stringify({ cmd, id, seq, body, threadId }),
-    keepalive: cmd === 'thread' && body?.op === 'save' && JSON.stringify(body).length < 19000,
+    keepalive: (cmd === 'rememberPosition'||cmd === 'thread' && body?.op === 'save') && JSON.stringify(body).length < 19000,
   })
   if (!r.ok) throw Error((await r.json()).error || '本地服务异常')
   if (cmd === 'download') return r.blob()
@@ -117,6 +118,7 @@ function App() {
       if (ticket === serial.current) {
         if(!id){
           if(state.runtime&&state.runtime.version!==process.env.BOARDPILOT_VERSION)throw Error('界面与服务版本不一致，请从启动入口重新打开。')
+          if(state.welcome){D(state);F('');return}
           desk.current.continuation=state.continuation
           desk.current.continuedProjects=state.continuedProjects||[]
           if(state.unavailable)toast('部分历史项目暂时无法打开。请接回原磁盘或关闭其他占用程序后重启。',true)
@@ -338,6 +340,11 @@ function App() {
         {fatal && <Button onClick={() => location.reload()}>重新连接</Button>}
       </div>
     )
+  if(data.welcome)return <FirstOpen api={api} fatal={fatal} enter={async result=>{
+    desk.current.firstThread=result.thread
+    showTools(false)
+    await load()
+  }}/>
   const active = links.find((r) => r[0] === nav.page) || links[0],
     Content = active[3]
   const bar = notice && (

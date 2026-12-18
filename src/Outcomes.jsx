@@ -142,6 +142,8 @@ function EstimateChoice({turn}){
 }
 export function LocalOutcome({turn}){
   const r=turn.reply
+  if(r.usage)return <section className="bpOutcome" aria-label="核对结论"><b>{r.usage.ref} 每板实装 {r.usage.count} 颗</b>
+    <p>物料表第 {r.usage.line} 行。仅核对用量，库存和报价待确认。</p></section>
   if(r.estimateQuestion)return <EstimateChoice turn={turn}/>
   if(r.estimateIssue&&r.needQuote)return null
   if(r.estimateIssue)return <p role="status" className="dCaution">{r.estimateIssue.message}</p>

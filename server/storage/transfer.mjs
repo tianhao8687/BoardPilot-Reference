@@ -41,7 +41,7 @@ function inspectTarget(input){
   }finally{db?.close()}
 }
 export function previewStorage({store,engine,profile},{action,connection}){
-  ensure(action==='postgres'||engine&&['backup','sqlite'].includes(action),'请先核对当前存储方式。')
+  ensure(action==='postgres'||action==='backup'||engine&&action==='sqlite','请先核对当前存储方式。')
   const target=action==='postgres'?inspectTarget(connection):{}
   const token=randomUUID()
   const files=engine?checkSource(engine):manifestFiles(store.root)
@@ -132,7 +132,7 @@ export async function prepareStorage({profile,row,engine,move,fault=(_step)=>{}}
   location(profile,token)
   if(move){
     ensure(move.expires>Date.now(),'核对已过期，请重新验证。')
-    ensure(move.action==='postgres'||engine&&['sqlite','backup'].includes(move.action),'存储操作与当前使用的资料不一致。')
+    ensure(move.action==='postgres'||move.action==='backup'||engine&&move.action==='sqlite','存储操作与当前使用的资料不一致。')
     ensure(move.files===rowHash(manifestFiles(engine?.files||row.path)),'核对后附件已改变或缺失，请重新验证。')
     if(move.action==='postgres'){
       const check=new PgChannel(unlock(move.target))
@@ -158,6 +158,6 @@ export async function prepareStorage({profile,row,engine,move,fault=(_step)=>{}}
       const next=await restorePostgres({profile,...plan,library:row.id,move,fault})
       return {...plan,mode:'postgres',engine:next,root:row.path,text:'已复制并核对资料，当前正在使用 PostgreSQL。原数据已保留。'}
     }
-    return {...plan,engine,root:row.path,text:move?'已完成数据库和工程文件备份，仍在使用 PostgreSQL。':null}
+    return {...plan,engine,root:row.path,text:move?'已完成数据库和工程文件备份，仍在使用 '+(engine?'PostgreSQL':'SQLite')+'。':null}
   }finally{release?.()}
 }

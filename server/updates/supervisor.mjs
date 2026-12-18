@@ -1,3 +1,5 @@
+import {waitingRoom} from './waiting-room.mjs'
+import {rememberBackup} from './backup-view.mjs'
 import {fork} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {join,resolve} from 'node:path'
@@ -47,7 +49,24 @@ function selectProgram(dir,prior){
   }
   return dir
 }
-export async function supervise({port,open,profile=profilePath(),dir=process.cwd(),inherited,fault=(_step)=>{}}){
+export async function supervise(options){
+  const profile=resolve(options.profile||profilePath())
+  const dir=resolve(options.dir||process.cwd())
+  let opened=false
+  const open=()=>{if(!opened){opened=true;options.open()}}
+  for(;;){
+    try{return await launchWorkspace({...options,dir,profile,open})}
+    catch(e){
+      const previous=binding(profile)
+      if(!previous||options.inherited||e.code==='BP_PORT_MISMATCH'||!/原磁盘|资料库未连接|PostgreSQL|工作区身份|资料目录不完整|资料库身份与上次/.test(e.message)||
+          /占用|另一工作台/.test(e.message))throw e
+      console.error('没有切换资料，等待原连接恢复。')
+      const retry=await waitingRoom({profile,previous,open,port:options.port,reason:describe(e)})
+      if(!retry)return
+    }
+  }
+}
+async function launchWorkspace({port,open,profile=profilePath(),dir=process.cwd(),inherited,fault=(_step)=>{}}){
   profile=resolve(profile)
   dir=resolve(dir)
   const previous=binding(profile)
@@ -131,6 +150,7 @@ export async function supervise({port,open,profile=profilePath(),dir=process.cwd
           remember(profile,nextRow,engine)
           newMarker=true
         }
+        if(plan?.backup)rememberBackup(profile,state)
         saveBinding(profile,state)
         const opened=listen(child,'opened')
         child.send({type:'open'})

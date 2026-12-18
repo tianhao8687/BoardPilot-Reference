@@ -27,18 +27,18 @@ export function inspectLibrary(path,{preview=false}={}){
   ensure(existsSync(dbFile(path)),'原资料库未连接，未新建空库。请重新连接原磁盘后重试。')
   const disk=lstatSync(path,{bigint:true}),file=lstatSync(dbFile(path),{bigint:true})
   ensure(disk.isDirectory()&&file.isFile()&&file.nlink===1n,'请选择实际资料目录，不能使用链接')
-  const {schema,count,id,last,projects,activity,live}=libraryMetadata(dbFile(path),preview)
+  const {schema,count,id,last,projects,activity,live,welcome}=libraryMetadata(dbFile(path),preview)
   const name=String(last||basename(dirname(path))).replace(/[\x00-\x1f\x7f]/g,' ').slice(0,72)
   ensure(!id||typeof id==='string','资料库标识无效')
   const stat=statSync(dbFile(path))
   const modified=live&&existsSync(dbFile(path)+'-wal')?new Date(Math.max(stat.mtimeMs,statSync(dbFile(path)+'-wal').mtimeMs)):stat.mtime
   const identity=hash([pathKey(realpathSync.native(path)),disk.dev,disk.ino,file.dev,file.ino].join('/'))
-  return {path,id,count,name,identity,schema,projects,activity,used:modified.toLocaleString('zh-CN')}
+  return {path,id,count,name,identity,schema,projects,activity,welcome,used:modified.toLocaleString('zh-CN')}
 }
 export function sameLibrary(a,b){
   return !!a&&!!b&&a.identity===b.identity&&(!a.id||a.id===b.id)
 }
-const installPattern=/^BoardPilot(?:-Reference)?(?:-v?(\d+\.\d+\.\d+)|-main)?$/i
+const installPattern=/^BoardPilot(?:-Reference)?(?:-v?(\d+\.\d+\.\d+)|-main)?(?: \([1-9]\d{0,3}\))?$/i
 function installation(path,match){
   try{
     if(!lstatSync(path).isDirectory()||!['package.json','server/owner.mjs','server/store.mjs','server/start.mjs']
@@ -68,7 +68,7 @@ const recovery=p=>/(?:^|[\\/])(?:backups?|recovery|restore|rescue|备份|恢复�
   ['未启用.json','回滚后只读.json','legacy-manifest.json','恢复清单.json'].some(n=>existsSync(join(p,n)))
 function preview(path,{owned=false}={}){
   ensure(!recovery(path)||owned,'这是备份或恢复副本。请先恢复到独立资料目录，保留备份原件。')
-  ensure(existsSync(path),offline)
+  ensure(existsSync(path),offline+' 需要接回的位置为 '+path)
   ensure(lstatSync(path).isDirectory()&&pathKey(realpathSync.native(path))===pathKey(path),'请直接选择实际目录，不能使用链接。')
   ensure(existsSync(dbFile(path)),incomplete)
   if(!owned)available(path)
@@ -77,13 +77,13 @@ function preview(path,{owned=false}={}){
     throw Error(/busy|locked/i.test(e.message)?occupied:damaged)
   }
   ensure([0,6].includes(row.schema),row.schema>6?'资料格式比本程序新。请使用对应新版打开，未降级写入。':damaged)
-  ensure(row.count>0&&existsSync(join(path,'objects'))&&lstatSync(join(path,'objects')).isDirectory(),incomplete)
+  ensure((row.count>0||owned&&row.welcome)&&existsSync(join(path,'objects'))&&lstatSync(join(path,'objects')).isDirectory(),incomplete)
   return row
 }
 export function confirmLibrary(expected){
   ensure(expected?.path,'缺少已核对的项目位置，请重新启动。')
-  const row=preview(expected.path,{owned:expected.restored===true})
-  if(expected.restored)available(expected.path)
+  const row=preview(expected.path,{owned:expected.restored===true||expected.welcome===true})
+  if(expected.restored||expected.welcome)available(expected.path)
   ensure(sameLibrary(expected,row)&&row.id===expected.id&&row.schema===expected.schema&&row.count===expected.count,
     '项目所在的资料已改变，请重新启动后再试。')
   return row
@@ -113,7 +113,8 @@ export function candidates({profile,dir,old=binding(profile),installations=envIn
     try{
       if(!existsSync(path))continue
       if(!existsSync(dbFile(path))&&!readdirSync(path).length)continue
-      rows.push(preview(path))
+      const row=preview(path)
+      if(row.count)rows.push(row)
     }catch(e){issues.push({path,reason:/[\u4e00-\u9fa5]/.test(e.message.split(':')[0])?e.message:damaged})}
   }
   return {rows,issues}
@@ -129,6 +130,15 @@ export async function discover({profile=profilePath(),dir=process.cwd(),explicit
     const bound=old&&pathKey(old.path)===pathKey(preferred)
     const row=preview(preferred,{owned:bound})
     ensure(!bound||sameLibrary(old,row),'资料库身份与上次记录不同。请接回原磁盘，原数据已保留。')
+    if(bound&&row.welcome&&!row.count&&!explicit){
+      const other=candidates({profile,dir,old,installations,current:row})
+      if(other.issues.length)throw Error(other.issues[0].reason+' 已暂停首次打开。')
+      if(other.rows.length){
+        const valid=other.rows.sort((a,b)=>b.activity-a.activity)
+        ensure(valid.length===1||valid[0].activity>valid[1].activity,'无法安全接续，已保留全部工程。')
+        return valid[0]
+      }
+    }
     return {...row,restored:!!bound&&recovery(preferred)}
   }
   const {rows,issues}=candidates({profile,dir,old,installations})

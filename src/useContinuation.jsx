@@ -29,7 +29,7 @@ export function useContinuation(app,store,inspection,reader,composer){
     return ()=>{delete desk.checkpoint}
   })
   useLayoutEffect(()=>{
-    const data=desk.continuation
+    const data=desk.continuation||group?.savedPoint
     if(!group||!ui||!data)return
     delete desk.continuation
     if(data.project!==app.p.id||data.thread!==group.thread.id||data.version!==group.thread.version)return
@@ -68,4 +68,33 @@ export function useContinuation(app,store,inspection,reader,composer){
     requestAnimationFrame(restore)
     return stop
   },[group?.thread.id])
+  useLayoutEffect(()=>{
+    if(!group?.draftTicket)return
+    const field=composer.current,el=reader.current
+    let pending
+    const persist=()=>{
+      const saved=store.savedPosition()
+      if(!field||!el||!saved||saved.thread!==group.thread.id||desk.switching)return
+      const point={start:field.selectionStart,end:field.selectionEnd,direction:field.selectionDirection,
+        stamp:group.stamp,source:group.source,top:el.scrollTop,
+        view:inspection.entry?inspection.original():inspection.capture.current?.()}
+      app.api('rememberPosition',app.p.id,app.p.seq,{...saved,point}).catch(()=>{})
+    }
+    const later=()=>{clearTimeout(pending);pending=setTimeout(persist,520)}
+    desk.rememberView=later
+    window.addEventListener('pagehide',persist)
+    field?.addEventListener('select',later)
+    field?.addEventListener('keyup',later)
+    field?.addEventListener('pointerup',later)
+    el?.addEventListener('scroll',later)
+    return ()=>{
+      clearTimeout(pending)
+      delete desk.rememberView
+      window.removeEventListener('pagehide',persist)
+      field?.removeEventListener('select',later)
+      field?.removeEventListener('keyup',later)
+      field?.removeEventListener('pointerup',later)
+      el?.removeEventListener('scroll',later)
+    }
+  },[group?.thread.id,group?.stamp,group?.source,inspection.entry?.token])
 }

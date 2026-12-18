@@ -191,6 +191,12 @@ export function Workbench({fatal}) {
   const [parallel,setParallel]=useState(false)
   const inspection=useInspection(group,reader)
   useContinuation(app,store,inspection,reader,composer)
+  useEffect(()=>{
+    if(group&&desk.current.firstThread===group.thread.id){
+      delete desk.current.firstThread
+      focusInput()
+    }
+  },[group?.thread.id])
   const peek=inspection.entry
   const keepDrawing=!!peek&&ui?.pinned&&!small&&['pcb','sch'].includes(ui.tab)
   const showRight=!!peek||!parallel&&(!small?ui?.right||enlarged:smallPane==='drawing')
@@ -337,7 +343,10 @@ export function Workbench({fatal}) {
         </header>
         {parallel&&<div className="dPairBar"><span>并排阅读 · 用系统分屏排列两个窗口</span><button onClick={showConnect}>选区与同步</button><button onClick={()=>beside(false)}>恢复图纸</button></div>}
         {app.desktop?.drift&&<div className="dCaution">{app.desktop.unsaved?'专业版现场与磁盘有差异。':'专业版磁盘文件已改变。'} {app.desktop.diffs?.[0]} <button onClick={showConnect}>核对变更</button></div>}
-        {(fatal||store.error)&&<div className="dCaution">{fatal||store.error} {store.stage==='保存冲突'?<button onClick={store.recover}>下载草稿并读取新版</button>:<button onClick={()=>location.reload()}>重新连接</button>}</div>}
+        {['未保存','已保存在本机'].includes(store.stage)?<div className="dCaution" role="status">
+          {store.error} <button className="dLink" onClick={store.reconnect}>重新核对连接</button> <button className="dLink" onClick={()=>store.recover(true)}>另存草稿</button>
+        </div>:(fatal||store.error)&&<div className="dCaution">{fatal||store.error} {store.stage==='保存冲突'?<button onClick={store.recover}>下载草稿并读取新版</button>:<button onClick={()=>location.reload()}>重新连接</button>}</div>}
+        {(group.alternates?.length>0||group.draftWarning)&&<OtherDrafts group={group}/>}
         <div className={'dColumns'+(showRight?' hasRight':'')+(showReading?' hasReading':'')} ref={columns}>
           <div className="dReading" hidden={!showReading}>
             <Conversation key={thread.id}/>
@@ -363,4 +372,25 @@ export function Workbench({fatal}) {
       {overlay==='assignment'?<PlanDialog/>:overlay==='queue'?<WorkQueue/>:overlay&&<Finder kind={overlay} selected={selected}/>}
     </div>
   </Studio.Provider>
+}
+
+function OtherDrafts({group}){
+  function download(row){
+    const data=new Blob([row.draft],{type:'text/plain;charset=utf-8'})
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(data)
+    link.download='BoardPilot-另一份草稿.txt'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),1200)
+  }
+  return <details className="bpDraftCopies">
+    <summary>{group.alternates?.length===1?'另有一份草稿':group.alternates?.length?'另有 '+group.alternates.length+' 份草稿':'本机稿需要核对'} · 查看原文</summary>
+    {group.draftWarning&&<p>{group.draftWarning}</p>}
+    {group.alternates?.map((r,i)=><section key={i}>
+      <b>{r.source}</b> <small>{r.at&&new Date(r.at).toLocaleString()}</small>
+      <pre>{r.draft||'（未填写文字）'}</pre>
+      {r.refs?.map((ref,n)=><span key={n}>{ref.label} </span>)}
+      <button className="dLink" onClick={()=>download(r)}>另存这份草稿</button>
+    </section>)}
+  </details>
 }

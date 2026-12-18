@@ -4,6 +4,8 @@ import {displayEngine} from '../storage/connection.mjs'
 import {randomUUID} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {findRelease,download,compare,ensure,unpack,verifyFolder,prepare,writeRecord,readJSON,sameBundle,bundle} from './release.mjs'
+import {latestBackup,readBackup,renderBackup} from './backup-view.mjs'
+import {DraftVault} from './drafts.mjs'
 import {projectIndex} from './projects.mjs'
 import {attachIdentity,binding} from './library.mjs'
 import {inspectBeforeOpening,safeToStop} from './safety.mjs'
@@ -23,8 +25,10 @@ export function validatePoint(store,project,seq,body){
 export class UpdateControl{
   constructor({profile,id,plan,notice,session,position,onSwitch,entry,autoIndex,resume,engine,row}){
     this.engine=engine
+    this.drafts=new DraftVault({profile,id,session,engine})
     this.indexOptions={profile,entry,autoIndex,anchor:engine?row.path:null}
     this.resume=resume
+    this.empty=!!row?.fresh||!!row?.welcome
     this.profile=profile
     this.id=id
     this.plan=plan
@@ -55,6 +59,10 @@ export class UpdateControl{
   }
   attach(store){
     attachIdentity(store,this.id)
+    if(!store.list().length){
+      ensure(!this.engine&&this.empty,'原项目暂时无法打开，请核对原资料和完整备份。')
+      store.set('boardpilot.welcome',this.id)
+    }
     if(this.resume)ensure(store.list().some(p=>p.id===this.resume),'项目已改变，暂停打开。')
     this.store=store
   }
@@ -77,6 +85,14 @@ export class UpdateControl{
   async handle(store,project,seq,body,quiet){
     const {op}=body
     if(op==='status')return this.status()
+    if(op==='backupInfo'){
+      this.recent=latestBackup(this.profile)
+      return {at:this.recent?.at,receipt:this.recent?.receipt}
+    }
+    if(op==='viewBackup'){
+      ensure(this.recent&&body.receipt===this.recent.receipt,'请重新核对最新备份。')
+      return {html:renderBackup(await readBackup(this.profile,this.recent))}
+    }
     ensure(!this.phase,'正在准备更新，请稍候')
     this.failure=''
     if(op==='storagePreview'){

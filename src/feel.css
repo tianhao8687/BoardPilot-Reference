@@ -54,3 +54,8 @@
 @media(prefers-reduced-motion:reduce){
  .studio *,.bpFullTool *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+.bpDraftCopies {flex:none;padding:8px 18px;max-height:32vh;overflow:auto;background:#f3f7fe;color:#1f355e;border-bottom:1px solid #d7e2f0;font-size:13px}
+.bpDraftCopies summary{cursor:pointer;font-weight:600}
+.bpDraftCopies section{padding:9px 0;border-top:1px solid #e0e5ed}
+.bpDraftCopies pre{font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}

@@ -18,10 +18,13 @@ export function useThreads(active) {
       b={ui:t.ui,id:t.id,version:t.version,dirty:false,chain:Promise.resolve()}
       buffers.current.set(t.id,b)
     }
+    b.draftTicket=result.draftTicket
+    b.writer??=crypto.randomUUID()
     current.current=t.id
     desk.current.current={project:p.id,id:t.id}
     put(result)
-    stage(b.error?'保存冲突':b.dirty?'保存中':'已保存')
+    stage(b.local|| (b.error?'保存冲突':b.dirty?'保存中':'已保存'))
+    if(result.draftRestored)toast('已接回本机草稿，未发送。')
     fail(b.error||'')
   }
   async function refresh(thread,select=false,params={}) {
@@ -32,22 +35,59 @@ export function useThreads(active) {
       return data
     } catch(e){if(ticket===order.current)error(e)}
   }
+  async function reconnect(){
+    const b=entry()
+    if(!b?.local||b.dirty||b.sending||pending.current||b.retrying)return
+    b.retrying=true
+    try{
+      const before=b.ui
+      if(b.local==='未保存'){
+        b.dirty=true
+        await flush(b)
+        if(b.local==='未保存'||b.error||!b.local)return
+      }
+      const data=await request('recoverDraft',{thread:b.id,draftTicket:b.draftTicket})
+      if(!alive.current||b!==entry()||before!==b.ui||b.dirty||b.sending)return
+      if(data.thread.id!==b.id||data.draftTicket!==b.draftTicket)return
+      const preserved=x=>x.draft===b.ui.draft&&JSON.stringify(x.refs)===JSON.stringify(b.ui.refs)
+      if(!preserved(data.thread.ui)&&!data.alternates?.some(preserved))return
+      buffers.current.delete(b.id)
+      ingest(data)
+      if(data.alternates?.length)toast('两处都有新内容，两份草稿已保留。')
+    }catch{}finally{b.retrying=false}
+  }
+  useEffect(()=>{
+    if(saving!=='已保存在本机')return
+    const retry=setInterval(reconnect,4200)
+    return ()=>clearInterval(retry)
+  },[saving,group?.thread.id])
   function flush(b=entry()) {
     if(!b)return Promise.resolve()
     clearTimeout(b.timer)
-    if(!b.dirty || b.error)return b.chain
+    if(!b.dirty || b.error&&!b.local)return b.chain
     b.dirty=false
     const ui=b.ui
     b.chain=b.chain.then(async()=>{
-      if(b.error)return
+      if(b.error&&!b.local)return
       b.sending=true
       try{
-        const data=await request('thread',{op:'save',thread:b.id,version:b.version,ui})
+        const data=await request('thread',{op:'save',thread:b.id,version:b.version,ui,
+          ...b.draftTicket?{draftTicket:b.draftTicket,writer:b.writer}:{}})
+        if('localDraft' in data){
+          b.local=data.localDraft?'已保存在本机':'未保存'
+          b.error=data.localDraft?'正在等原连接恢复。文字已保存在本机，未发送。':data.reason+'，草稿未保存。请先另存。'
+          if(alive.current&&current.current===b.id&&!b.dirty&&b.ui===ui){stage(b.local);fail(b.error)}
+          return
+        }
+        b.local=null
+        b.error=null
+        if(alive.current&&current.current===b.id)fail('')
         b.version=data.version
         if(alive.current && current.current===b.id && !b.dirty && b.ui===ui)stage('已保存')
       }catch(e){
-        b.error=e.message
-        if(current.current===b.id&&alive.current){stage('保存冲突');fail(e.message)}
+        b.local=b.draftTicket?'未保存':null
+        b.error=b.local?'未确认保存，请先另存草稿。'+e.message:e.message
+        if(current.current===b.id&&alive.current){stage(b.local||'保存冲突');fail(b.error)}
       } finally {b.sending=false}
     })
     return b.chain
@@ -73,7 +113,7 @@ export function useThreads(active) {
     if(!delta)return
     b.ui={...b.ui,...delta}
     b.dirty=true
-    if(id===current.current){bump();if(!b.error&& !wait)stage('保存中')}
+    if(id===current.current){bump();if(!b.error||b.local)stage('保存中')}
     clearTimeout(b.timer)
     if(wait)b.timer=setTimeout(()=>flush(b),wait)
     else flush(b)
@@ -125,7 +165,7 @@ export function useThreads(active) {
       }
       return true
     }catch(e){
-      stage('保留草稿')
+      stage(b.local||'保留草稿')
       toast(e.message,true)
       if(alive.current&&e.message.includes('已变化'))await load(p.id)
       return false
@@ -142,13 +182,14 @@ export function useThreads(active) {
       return true
     }catch(e){error(e);return false}
   }
-  async function recover() {
+  async function recover(keep=false) {
     const b=entry()
     if (!b)return
     const draft=b.ui.draft
     const file=new Blob([JSON.stringify({project:p.id,thread:b.id,ui:b.ui},null,2)],{type:'application/json'})
     const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='BoardPilot-本机草稿.json';a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+    if(keep===true||b.local)return
     buffers.current.delete(b.id)
     await refresh(b.id)
     if(draft)toast('已下载本地草稿，并读取服务器上的最新内容')
@@ -187,5 +228,10 @@ export function useThreads(active) {
     } else refresh(current.current,!current.current)
   },[active,p.seq,nativeJob?.state,jumpTicket])
   return {group,ownReply,saveForSwitch,ui:entry()?.ui,stage:saving,error:fault,edit,cite,change,manage,send,flush,savedVersion,
-    refresh:()=>refresh(current.current), recover, getCurrent:()=>current.current, latestUi:()=>entry()?.ui}
+    savedPosition:()=>{
+      const b=entry()
+      if(!b?.draftTicket||b.dirty||b.sending||b.error||pending.current)return null
+      return {draftTicket:b.draftTicket,thread:b.id,version:b.version}
+    },
+    refresh:()=>refresh(current.current), recover,reconnect, getCurrent:()=>current.current, latestUi:()=>entry()?.ui}
 }

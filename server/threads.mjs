@@ -1,7 +1,7 @@
 import {resolveEstimate,estimateText,sourceIssue,evidenceById,lastEvidence,verifyEstimate,annotateEstimates,correctedEstimate} from './estimates.mjs'
 import {requestedBus} from '../core/signal-scope.mjs'
 import {extractFacts,jsonHash} from './agents/facts.mjs'
-import {quoteTime}from'../core/pricing.mjs'
+import {quoteTime,omitted}from'../core/pricing.mjs'
 import { engineeringText,requirements,coverage,boardCount } from '../core/request.mjs'
 import { check, clean, trace, quote } from '../core/sources.mjs'
 import { id, now, finger } from './store.mjs'
@@ -186,6 +186,15 @@ function saveUI(db,t,version,ui) {
 }
 const typed = (s) => check(validText(s,4000) && s.trim(),'请输入要记录的内容')
 function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
+  const usage=/^\s*([A-Z]{1,7}\d+[A-Z]?)\s*每板用量是多少[?？]?\s*$/i.exec(source)
+  if(usage){
+    const ref=usage[1].toUpperCase(),file=p.files.parts
+    const part=p.parts.find(r=>r.ref===ref)
+    if(file&&part&&Number.isSafeInteger(part.qty)){
+      const count=omitted(p,ref)?0:part.qty
+      return {roles:['procurement'],components:[],usage:{ref,count,line:part.line},evidence:[{kind:'parts',hash:file.hash,name:file.name}]}
+    }
+  }
   const estimate=preset||resolveEstimate(db,p,thread,source,refs,stamp(p),choice)
   if(estimate?.question||estimate?.issue&&!estimate.missing){
     return {roles:['procurement'],components:[],evidence:[],estimateQuestion:estimate.question,

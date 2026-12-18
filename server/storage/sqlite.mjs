@@ -85,7 +85,8 @@ export function libraryMetadata(file, preview) {
         activity = Math.max(activity, Date.parse(last) || 0)
       }
     }
-    return { schema, count, id, last, projects, activity, live }
+    const welcome = !count && !!id && opt('boardpilot.welcome') === id
+    return { schema, count, id, last, projects, activity, live, welcome }
   } finally {
     db.close()
   }
@@ -108,4 +109,21 @@ export function workspaceSnapshot(file) {
   } finally {
     db.close()
   }
+}
+
+// Read only a matching text draft from another validated installation. Leave
+// permissions, tasks, file references and all rows in their respective stores.
+export function historicalDraft(file, project, thread) {
+  const live = ['-wal', '-journal'].some(ext => existsSync(file + ext) && statSync(file + ext).size)
+  const db = readonly(live ? file : pathToFileURL(file).href + '?immutable=1')
+  try {
+    if (!hasTable(db, 'bp_threads')) return null
+    const row = db.prepare('SELECT t.ui,t.updated,p.json FROM bp_threads t JOIN projects p ON t.project=p.id WHERE p.id=? AND t.id=?').get(project.id, thread.id)
+    if (!row) return null
+    const older = JSON.parse(row.json)
+    if (['id', 'board', 'rev', 'variant', 'family'].some(k => project[k] !== older[k])) return null
+    const draft = JSON.parse(row.ui).draft
+    if (typeof draft !== 'string' || !draft.trim() || draft === thread.ui.draft) return null
+    return {draft, refs:[], at:row.updated, source:'同一对话的另一份草稿'}
+  } finally { db.close() }
 }

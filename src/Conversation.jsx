@@ -138,9 +138,25 @@ function LayoutResult(){
     <button className="dLink" onClick={()=>viewTab('changes')}>查看副本变更与检查记录 <ArrowRight size={15}/></button>
   </>
 }
+function SuggestedStart(){
+  const {p}=useApp(),{ui,edit,focusInput}=useDesk()
+  const part=p.parts.find(r=>r.ref===p.ref&&r.qty>0)||p.parts.find(r=>r.qty>0)
+  const selected=p.g?.parts?.find(r=>r.ref===p.g.ref)||p.g?.parts?.find(r=>r.ref)
+  const question=part&&p.files.parts?
+    (quoteTime(part).known&&Number.isSafeInteger(part.stock)&&p.lot>0?'按 '+p.lot+' 块板核算 '+part.ref+' 缺料':part.ref+' 每板用量是多少？'):
+    selected?selected.ref+' 在板上什么位置？':null
+  return <div className="dWelcome">
+    <img src="/logo.svg" width="30" height="30" alt=""/><h2>{p.name}</h2>
+    {question?<><p>可以从这份工程里的资料问起。</p>
+      <button className="dOutline" onClick={()=>{edit({draft:ui.draft+(ui.draft?'\n':'')+question});focusInput()}}>{question}</button>
+    </>:<p>写下装配要求，或添加工程资料后再核对。</p>}
+  </div>
+}
+
 function Intro(){
   const {p,analysis,go,open,toast}=useApp(),{group,showAdjust,viewTab,source}=useDesk()
   const kind=group.thread.kind
+  if(kind==='general'&&group.starter&&!group.turns.length)return <SuggestedStart/>
   if(kind==='general')return group.turns.length?null:<div className="dWelcome">
     <img src="/logo.svg" width="30" height="30" alt=""/><h2>{p.name}</h2><p>从当前板卡开始，引用一个器件、文件或测量记录。</p>
     <div className="dActions"><button className="dOutline" onClick={()=>open('intake')}>读入工程</button><button className="dOutline" onClick={()=>open('dispatch')}>分配任务</button></div></div>
@@ -447,7 +463,7 @@ export function Composer(){
       <button className="dSend" aria-label={protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
-  <div className="dUnder"><span><LockKeyhole size={12}/>{stage==='保存冲突'?'保存冲突':stage==='保存中'?'正在保存…':protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
+  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
     <span>{p.slot||p.board} / Rev.{p.rev} · {p.kit?'练习板':p.g?.readOnly?'只读':p.variant}</span></div>
   </div>
 }

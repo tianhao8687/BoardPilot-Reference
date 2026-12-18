@@ -184,8 +184,12 @@ function tickets(db) {
   if (!seen.has(db)) seen.set(db, new Map())
   return seen.get(db)
 }
+function currentInput(db,key,seq) {
+  return key===null&&seq===0?db.option('boardpilot.welcome')===db.option('boardpilot.library')&&
+    !!db.option('boardpilot.library')&&!db.list().length:db.read(key).seq===seq
+}
 export function inspectArchiveProject(db, key, seq, d) {
-  check(db.read(key).seq === seq, '工程已变化，请重新核对')
+  check(currentInput(db,key,seq), '工程已变化，请重新核对')
   const { preview } = readPackage(d.base64)
   const session = tickets(db)
   for (const [k, v] of session) if (v.until < Date.now()) session.delete(k)
@@ -211,7 +215,7 @@ export function commitArchiveProject(db, key, seq, d, attachLocal=null) {
       entry.until >= Date.now() &&
       entry.key === key &&
       entry.seq === seq &&
-      db.read(key).seq === seq,
+      currentInput(db,key,seq),
     '预览已变化或过期，请重新选择资料',
   )
   const { options, pack, enets } = readPackage(d.base64)
@@ -292,7 +296,7 @@ export function commitArchiveProject(db, key, seq, d, attachLocal=null) {
   )
   if(attachLocal)attachLocal(p)
   db.transaction(() => {
-    check(db.read(key).seq === seq, '来源工程已变化，请重新预览')
+    check(currentInput(db,key,seq), '来源工程已变化，请重新预览')
     db.save(
       p,
       'intake',

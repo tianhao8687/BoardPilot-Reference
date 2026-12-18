@@ -46,7 +46,7 @@ export function Drawing({hidden,pinned}){
       if(snap?.doc===spot.doc.id)remember(memo,memoryKey,snap)
     }
     let ticket
-    const later=()=>{cancelAnimationFrame(ticket);ticket=requestAnimationFrame(save)}
+    const later=()=>{cancelAnimationFrame(ticket);ticket=requestAnimationFrame(save);desk.current.rememberView?.()}
     // Capture before the browser hides a frame, when its true dimensions are still available.
     save()
     document.addEventListener('pointerdown',save,true)

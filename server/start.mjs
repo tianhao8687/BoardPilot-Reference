@@ -59,7 +59,7 @@ function startOwned(root,port,source,release,bound=null,control=null) {
   const runtime={version:versionAt(process.cwd()),js:hash(assets.get('/app.js')),css:hash(assets.get('/app.css'))}
   const engine=control?.engine
   check(engine||!existsSync(marker(root)),'工作区已绑定 PostgreSQL，请从启动工作台进入。')
-  const app=new Controller(engine?.files||root,!engine,engine?()=>openPostgres(engine):undefined)
+  const app=new Controller(engine?.files||root,!engine&&!control,engine?()=>openPostgres(engine):undefined)
   control?.attach(app.db)
   setupThreads(app.db)
   const desktop = new DesktopBridge(app.db)
@@ -152,9 +152,22 @@ function startOwned(root,port,source,release,bound=null,control=null) {
       if (cmd === 'launch') {
         await initial
         const continuation=control?.launch()
+        if(control?.empty&&!app.db.list().length)return end(200,{welcome:true,projects:[],runtime,...continuation})
         const state = {...view(),runtime,...continuation}
         if (state.entry === 'review') state.nav = { ...state.nav, page: 'decisions' }
         return end(200, state)
+      }
+      if(control?.empty&&cmd==='firstProject'){
+        check(!app.db.list().length&&app.db.option('boardpilot.welcome')===control.id,'已有工程，请重新打开工作台。')
+        check(['example','archive'].includes(body.op),'请先确认要打开的内容。')
+        const key=body.op==='example'?app.create({name:'便携记录仪 · 教学示例',rev:'B',kit:'K1',prepare:false}).id:
+          app.action(null,0,'commitArchive',body.archive)
+        const p=app.db.read(key)
+        const first=editThread(app.db,p,{op:'new',title:'开始核对'}).thread
+        editThread(app.db,p,{op:'save',thread:first.id,version:first.version,ui:{right:false}})
+        app.db.set('boardpilot.firstThread',first.id)
+        app.db.set('boardpilot.welcome',null)
+        return end(200,{project:key,thread:first.id})
       }
       if (cmd === 'inspectReference') return end(200,inspectReference(app.db,app.db.read(id),seq,body))
       if (cmd === 'state') return end(200, view(id))
@@ -170,14 +183,34 @@ function startOwned(root,port,source,release,bound=null,control=null) {
       if (cmd === 'fwBuild') return end(200,firmware.handle(id,seq,body))
       if (cmd === 'work') return end(200,await work.handle(id,seq,body))
       if (cmd === 'desktop') return end(200, await desktop.execute(id,seq,body))
+      if(control&&cmd==='rememberPosition')return end(200,control.drafts.remember(app.db,id,body))
+      if(control&&cmd==='recoverDraft'){
+        const p=control.drafts.reconnect(app.db,id,body)
+        return end(200,control.drafts.show(app.db,p,readThreads(app.db,p,{thread:body.thread}),control.index))
+      }
+      if(control&&cmd==='thread'&&body.op==='save'&&body.draftTicket){
+        control.drafts.check(body.draftTicket,id,body.thread)
+        try{
+          const p=app.db.read(id)
+          check(control.drafts.key(p,body.thread)===body.draftTicket,'草稿所属版次已改变。')
+          return end(200,editThread(app.db,p,body))
+        }catch(e){
+          if(!e.lost&&!/断开|另一窗口|事务状态|连接已|空间不足|SQLITE_FULL|disk is full|I\/O error/i.test(e.message))throw e
+          return end(200,control.drafts.save(id,body))
+        }
+      }
       if (['threads','thread','drawing','annotations','threadPlan'].includes(cmd)){
         const p=app.db.read(id)
-        if(cmd==='threads') return end(200,readThreads(app.db,p,body))
+        if(cmd==='threads'){
+          const group=readThreads(app.db,p,body)
+          return end(200,control?control.drafts.show(app.db,p,group,control.index):group)
+        }
         if(cmd==='drawing') return end(200,drawing(app.db,p))
         if(cmd==='annotations') return end(200,saveAnnotations(app.db,p,body))
         if(cmd==='threadPlan' || ['check','cite','resolveEstimate','previewEstimate','adoptEstimate','recalculateEstimate'].includes(body.op)) check(p.seq===seq,'工程已变化，请刷新再核对')
         if(cmd==='threadPlan') return end(200,threadPlan(app,p,body))
-        return end(200,editThread(app.db,p,body))
+        const result=editThread(app.db,p,body)
+        return end(200,control&&result.thread?.id?control.drafts.show(app.db,p,result,control.index):result)
       }
       if (cmd === 'reviewAction') {
         await reviewAction(app.db, id, seq, body)
