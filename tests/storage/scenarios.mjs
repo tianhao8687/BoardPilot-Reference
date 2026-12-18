@@ -82,7 +82,7 @@ export async function pair(oldVersion,previous,dbname,fn,opts={}){
       try{
         const older=callback=>running({profile,dir:old.dir},async origin=>{
           assert.notEqual(new URL(origin).port,'7426')
-          if(pg)await transition(origin,'postgres',pg.create(dbname))
+          if(pg&&(await current(origin)).state.storage.kind!=='postgres')await transition(origin,'postgres',pg.create(dbname))
           const v=await current(origin)
           assert(v.state.runtime.version===oldVersion&&v.state.storage.kind===kind)
           return callback(origin,v)

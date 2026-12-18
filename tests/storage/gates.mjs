@@ -254,8 +254,9 @@ export async function suite(prior,previous,dbname,extra={}){
    // Exercise failure on the direct upgrade path as well as the historic SQLite fixtures.
    const [major,minor,patch]=prior.split('.')
    if(ctx.pg&&version===[major,minor,Number(patch)+1].join('.'))await rollbackServer(ctx)
+   const prepared=await extra.prime?.(ctx)
    const prep=await ctx.older(async(origin,v)=>{
-     const earlier=await extra.before?.(v,ctx)
+     const earlier=await extra.before?.(v,ctx,prepared)
      const g=await seed(v,ctx)
      await upgrade(origin,v,ctx.zip,gate(3))
      return {earlier,g}

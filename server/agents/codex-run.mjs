@@ -183,6 +183,11 @@ export class CodexRun{
    if(kind==='turn/completed'&&x.turn?.id!==this.turn)return
    if(this.job.dialog&&kind==='model/rerouted')return this.finish('unknown','','模型发生变化，本轮已停用，请核对原记录。')
    try{
+    if(kind==='thread/tokenUsage/updated'&&this.job.dialog){
+       const totalTokens=x.tokenUsage?.last?.totalTokens
+       if(Number.isSafeInteger(totalTokens)&&totalTokens>=0)this.control.usage?.({turn:this.turn,remote:this.remote,totalTokens})
+       return
+    }
     if(kind==='turn/started'){this.announced=true;this.control.audit(kind,{id:this.turn},'started:'+this.turn)}
     if(kind==='item/started'&&!this.active){
        this.active=true

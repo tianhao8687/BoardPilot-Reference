@@ -8,7 +8,7 @@ export function policy(db,env=process.env){
  const opted=db.option('codex.text.enabled',env.BOARDPILOT_CODEX_CHAT==='preview')===true
  const enabled=allowed&&opted
  return {allowed,enabled,canProbe:enabled&&env.BOARDPILOT_CODEX_TOOLS==='preview',
-    resume:enabled&&(!env.BOARDPILOT_CODEX_RESUME||env.BOARDPILOT_CODEX_RESUME==='preview')}
+    resume:enabled&&env.BOARDPILOT_CODEX_RESUME==='preview'}
 }
 export function evaluateConnection({allowed,enabled,canProbe,host,account,tool,now=Date.now()}){
  const ordinary=!!(account&&host?.alias&&host?.account===account&&host?.version&&host.status==='ready')

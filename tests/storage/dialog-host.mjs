@@ -5,7 +5,7 @@ import {EventEmitter} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {setTimeout as pause} from 'node:timers/promises'
 import {readdirSync} from 'node:fs'
-import {resolve,join} from 'node:path'
+import {resolve,join,basename,dirname,sep} from 'node:path'
 import assert from 'node:assert/strict'
 import {Work} from '../../server/agents/work.mjs'
 import {CodexRun} from '../../server/agents/codex-run.mjs'
@@ -85,12 +85,13 @@ export const localHost=()=>{
      return {client:c,account:await c.account()}
    }
  }
- h.install=()=>{
-   const base=Work.prototype.dispatch
-   return mock.method(Work.prototype,'dispatch',async function(p,seq,d){
+ h.install=(Host=Work,parent=folder)=>{
+   assert.equal(dirname(parent),dirname(folder))
+   assert(/^upgrade-[\d.]+-\d+$/.test(basename(parent)))
+   const base=Host.prototype.dispatch
+   return mock.method(Host.prototype,'dispatch',async function(p,seq,d){
      if(h.service!==this){
-       assert(process.env.BOARDPILOT_OFFLINE==='1'&&resolve(this.db.root).startsWith(resolve(folder)+'\\')||
-         process.env.BOARDPILOT_OFFLINE==='1'&&resolve(this.db.root).startsWith(resolve(folder)+'/'))
+       assert(process.env.BOARDPILOT_OFFLINE==='1'&&resolve(this.db.root).startsWith(resolve(parent)+sep))
        h.service=this;h.db=this.db;h.login()
        this.factory=(j,c)=>new Offline(this.db,j,c)
        this.pinOffline=false
@@ -109,9 +110,9 @@ export const localHost=()=>{
  }
  return h
 }
-export async function serve(ctx,h,fn){
+export async function serve(ctx,h,fn,parent=folder,archive){
  const {root,pg,profile}=ctx
- assert(root===join(profile,'data-v06')&&profile.startsWith(folder))
+ assert(root===join(profile,'data-v06')&&resolve(profile).startsWith(resolve(parent)+sep))
  const engine=engineAt(profile)
  if(pg)assert(engine.target.port===pg.port&&engine.target.database===ctx.dbname)
  else assert(!engine)
@@ -119,10 +120,10 @@ export async function serve(ctx,h,fn){
     session:randomUUID(),entry:dir,autoIndex:false,onSwitch:()=>{throw Error('禁止切换')}})
  const port=await unusedPort()
  assert(port!==7426)
- const hook=h.install()
+ const hook=h.install(archive?.Work||Work,parent)
  let server
  try{
-    server=await launchLocal(root,port,control)
+    server=await (archive?.launchLocal||launchLocal)(root,port,control)
     control.ready=true
     const origin='http://127.0.0.1:'+port
     const v=await current(origin)

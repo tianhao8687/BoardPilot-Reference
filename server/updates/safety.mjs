@@ -12,11 +12,19 @@ const fingerprint=v=>hash(JSON.stringify(v))
 const optional=f=>existsSync(f)?statSync(f).size:0
 export function inventory(root){
   const report=inspect(root)
-  const {projects,threads,messages,options:settings,requests,attempts,grants}=workspaceSnapshot(dbFile(root))
+  const {projects,threads,messages,options:settings,requests,attempts,grants,sessions,links}=workspaceSnapshot(dbFile(root))
   const options=settings.filter(o=>/^(current$|thread:|nav:|annotations:|preference|settings|model)/.test(o.key)).sort((a,b)=>a.key.localeCompare(b.key))
   const projectIds=new Set(projects.map(p=>p.id))
   const owners=new Map(threads.map(t=>[t.id,t.project]))
   ensure(threads.every(t=>projectIds.has(t.project))&&messages.every(t=>owners.has(t.thread))&&requests.every(r=>owners.get(r.thread)===r.project),'对话或委托与工程关系不符')
+  const slots=new Map(sessions.map(s=>[s.slot,s]))
+  const ids=new Set(attempts.map(j=>j.id))
+  const requestsById=new Map(requests.map(r=>[r.id,r]))
+  ensure(sessions.every(s=>owners.get(s.thread)===s.project)&&links.every(t=>{
+    const s=slots.get(t.slot),r=requestsById.get(t.request)
+    return ids.has(t.attempt)&&r&&(t.ownership==='ambiguous'?!t.slot:s?.project===r.project&&s.thread===r.thread)
+  }),'会话、轮次和原对话的归属不一致，已停止。')
+  const sessionKeys=[...sessions.map(s=>fingerprint(s)),...links.map(({ownership,...t})=>fingerprint(t))]
   const drafts=threads.map(r=>[r.id,JSON.parse(r.ui)])
   const attachments=report.manifest.filter(r=>!r.path.startsWith('objects/')).map(r=>[r.path,r.hash])
   const bindings=projects.map(p=>[p.id,p.family,p.parent,p.slot,p.board,p.rev,p.variant,p.g,p.fw,p.files,p.parts,p.pcb,p.sch,p.observation,p.archive,p.copies,p.samples,p.logs,p.releases])
@@ -33,7 +41,7 @@ export function inventory(root){
     snapshots:projects.filter(p=>p.observation||p.native||Object.values(p.files||{}).some(f=>f?.hash)).length,
     authorizations:report.approved.length+grants.filter(t=>!t.withdrawn).length
   }
-  return {key:reportKey,warnings,totals:{projects:projects.length,threads:threads.length,messages:messages.length,
+  return {key:reportKey,sessionKeys,warnings,totals:{projects:projects.length,threads:threads.length,messages:messages.length,
     drafts:drafts.filter(([,u])=>u.draft).length,attachments:report.cover.attachments+attachments.length,requests:requests.length},
     objects:report.manifest.filter(t=>t.path.startsWith('objects/')).map(t=>t.hash),summary:report.content,
     bytes:report.manifest.reduce((sum,o)=>sum+o.size,0)+optional(dbFile(root))+optional(dbFile(root)+'-wal')}
@@ -41,6 +49,8 @@ export function inventory(root){
 export function assertPreserved(prior,current){
   const names={projects:'工程与版次',threads:'对话',messages:'消息',drafts:'草稿、引用和分栏',settings:'偏好与当前位置',requests:'委托',attempts:'任务',attachments:'附件与工作副本'}
   for(const k in names)ensure(prior.key[k]===current.key[k],names[k]+'的标识或内容不一致，未开放编辑')
+  const retained=new Set(current.sessionKeys)
+  ensure((prior.sessionKeys||[]).every(key=>retained.has(key)),'会话归属或记录丢失，未开放编辑。')
   const hashes=new Set(current.objects)
   ensure(prior.objects.every(h=>hashes.has(h)),'原件或历史对象丢失')
 }

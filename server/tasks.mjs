@@ -214,7 +214,7 @@ export class Scheduler {
     let stopped = false
     const child = ml
       ? null
-      : new Worker(new URL(import.meta.url), { workerData: input, env: {}, execArgv: [] })
+      : new Worker(new URL(import.meta.url), { workerData: { task: 'compute', input }, env: {}, execArgv: [] })
     let stopModel
     const close = () => {
       stopped = true
@@ -258,9 +258,9 @@ export class Scheduler {
     for (const fn of this.live.values()) fn()
   }
 }
-if (!isMainThread) {
+if (!isMainThread && workerData?.task === 'compute') {
   try {
-    parentPort.postMessage({ value: compute(workerData) })
+    parentPort.postMessage({ value: compute(workerData.input) })
   } catch (e) {
     parentPort.postMessage({ error: e.message })
   }

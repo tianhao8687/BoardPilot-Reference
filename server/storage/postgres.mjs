@@ -1,15 +1,34 @@
 import {PgChannel,pgError} from './pg-channel.mjs'
 import {statements} from './postgres-statements.mjs'
-import {columns,schema} from './postgres-schema.mjs'
+import {columns,schema,sessionSchema} from './postgres-schema.mjs'
 import {ensure,hash} from '../updates/release.mjs'
 
 const seqTables=['events','bp_events','bp_native_log']
 const columnList=names=>names.map(v=>'"'+v+'"').join(',')
 const noDDL=new Set(['installCore','installThreads','installLedger','installChecks','installFirmware','installNative','markCurrent'].map(k=>'schema.'+k))
 export const rowHash=rows=>hash(JSON.stringify(rows))
+// A pre-session database may be read for an offline backup before its
+// first v0.8.16 startup. Never create tables from a read-only inspection.
+function layout(channel){
+  const tables=new Map()
+  for(const {table_name,column_name} of channel.all("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='boardpilot' ORDER BY table_name,ordinal_position")){
+    if(!tables.has(table_name))tables.set(table_name,[])
+    tables.get(table_name).push(column_name)
+  }
+  for(const [name,actual] of tables){
+    const names=name==='bp_workspace'?['token','library','revision','source']:Object.hasOwn(columns,name)?[...columns[name],'_bp_order']:null
+    ensure(names&&JSON.stringify(names)===JSON.stringify(actual),'PostgreSQL 业务表或字段与当前版本不符，已停止。')
+  }
+  const legacy=!tables.has('bp_sessions')&&!tables.has('bp_session_turns')
+  for(const name of Object.keys(columns))ensure(tables.has(name)||legacy&&['bp_sessions','bp_session_turns'].includes(name),
+    'PostgreSQL 业务表不完整，未切换资料。')
+  return tables
+}
 export function postgresRows(channel){
+  const tables=layout(channel)
   const result={}
   for(const [table,names] of Object.entries(columns)){
+    if(!tables.has(table)){result[table]=[];continue}
     const data=channel.all('SELECT '+columnList(names)+' FROM '+table+' ORDER BY _bp_order')
     result[table]=data.map(row=>names.map(k=>row[k]))
   }
@@ -62,7 +81,7 @@ export function stageDatabase(channel,{token,library,stamp},rows,fault=(_s)=>{})
 export function applyRetirement(channel,before,after){
   compareRows(before,postgresRows(channel))
   const keys={projects:'id',options:'key',bp_requirements:'id',bp_attempts:'id',bp_outbox:'attempt',
-    bp_grants:'id',bp_commands:'id',bp_native_plans:'id',bp_fw_runs:'id',bp_tool_checks:'id'}
+    bp_session_turns:'attempt',bp_grants:'id',bp_commands:'id',bp_native_plans:'id',bp_fw_runs:'id',bp_tool_checks:'id'}
   for(const [table,names] of Object.entries(columns)){
     if(rowHash(before[table])===rowHash(after[table]))continue
     if(table==='bp_provider'&&!after[table].length){
@@ -110,6 +129,7 @@ export class Postgres {
   }
   perform(name,args){
     if(this.channel.lost)throw pgError('08006')
+    if(name==='schema.installLedger'&&!layout(this.channel).has('bp_sessions'))this.channel.query(sessionSchema)
     if(noDDL.has(name))return
     const def=statements[name]
     ensure(def,'未找到 PostgreSQL 业务操作')

@@ -15,6 +15,7 @@ export function sqliteRows(root){
     db.exec('BEGIN')
     const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(x=>x.name)
     ensure(tables.every(name=>Object.hasOwn(columns,name)),'源库包含未识别的表，已停止复制。请使用匹配的新版。')
+    ensure(tables.includes('bp_sessions')===tables.includes('bp_session_turns'),'会话表不完整，已停止复制。')
     const result={}
     for(const [table,cols] of Object.entries(columns)){
       result[table]=[]

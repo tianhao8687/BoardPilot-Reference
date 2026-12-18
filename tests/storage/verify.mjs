@@ -37,7 +37,18 @@ for (const k of ['DATA', 'PROFILE', 'INSTALLS', 'CATALOG_PORT', 'WB_GATEWAY', 'A
   delete process.env['BOARDPILOT_' + k]
 const text = (path) => readFileSync(path, 'utf8')
 const digest = (x) => hash(JSON.stringify(x))
+function directSQL(file,source) {
+  // prepare(attempt, control) on a registered execution adapter takes a job,
+  // never a statement. Keep checking SQL text, every DB receiver, and any
+  // other arguments (including dynamic queries on an object named adapter).
+  const s=file==='agents/work.mjs'?source.replace(/\badapter\?adapter\.prepare\(j,(?:control|\{\})\):/g,''):source
+  return /node:sqlite|\.prepare\(|\.sql\(|\.one\(|\.db\.exec\(|\b(?:PRAGMA|SELECT|INSERT INTO|DELETE FROM|CREATE TABLE|sqlite_master)\b/.test(s)
+}
 function boundary() {
+  check('G1','适配器准备运行不接收 SQL。直接数据库句柄、动态语句和 SQL 原文仍全部拦截',
+    !directSQL('agents/work.mjs','adapter?adapter.prepare(j,control):null')&&
+    ['db.prepare(j,control)','adapter?adapter.prepare(query,{}):null','store.one(q)','node:sqlite','const query="SELECT id"']
+      .every(s=>directSQL('agents/work.mjs',s)))
   const files = readdirSync('server', { recursive: true })
     .map((f) => f.replaceAll('\\', '/'))
     .filter((f) => f.endsWith('.mjs'))
@@ -47,12 +58,7 @@ function boundary() {
     if (f.startsWith('storage/')) continue
     const s = text(join('server', f))
     const host = ['owner.mjs', 'updates/library.mjs'].includes(f)
-    if (
-      !host &&
-      /node:sqlite|\.prepare\(|\.sql\(|\.one\(|\.db\.exec\(|\b(?:PRAGMA|SELECT|INSERT INTO|DELETE FROM|CREATE TABLE|sqlite_master)\b/.test(
-        s,
-      )
-    )
+    if (!host && directSQL(f,s))
       offenders.push(f)
     const calls = [...s.matchAll(/\.data\.(\w+\.\w+)\(/g)].map((m) => m[1])
     if (calls.length) list[f] = [...new Set(calls)].sort()

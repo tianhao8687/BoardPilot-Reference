@@ -5,6 +5,23 @@ export function repositories(driver, tx) {
     return driver.perform(name, args)
   }
   return {
+    sessions: {
+      insert(s) {
+        return query('sessions.insert',s.slot,s.project,s.thread,s.provider,s.participant,s.purpose,s.lane,
+          s.identity_key,s.profile_digest,s.scope_digest,s.route,s.generation,s.native_hash,s.opened)
+      },
+      link(j,slot,position,prior,ownership) {
+        return query('sessions.link',j.id,j.request,slot,position,prior,j.epoch,ownership)
+      },
+      unlinked:()=>query('sessions.history'),
+      generation:route=>query('sessions.generation',route).n,
+      bound:attempt=>query('sessions.bound',attempt),
+      latest:(project,thread,k)=>query('sessions.latest',project,thread,k.provider,k.participant,k.identity,k.lane,k.purpose),
+      newest:slot=>query('sessions.newest',slot)?.attempt,
+      native:key=>query('sessions.native',key)?.slot,
+      identify:(slot,key)=>query('sessions.identify',key,slot,key),
+      outline:(project,thread)=>query('sessions.outline',project,thread),
+    },
     agenda: {
       verifiedSignalProjects() {
         return query('agenda.verifiedSignalProjects')

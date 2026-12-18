@@ -539,7 +539,7 @@ export function Composer(){
     </div>}
     {hint&&!menu&&<div className="bpQuestionHint">
       <span>{c.version==='replay'?'模拟 · ':''}{hintError||((c.tools?'本轮可查 ':'可选资料 · ')+hint.label)}</span>
-      {!hintError&&<button type="button" disabled={waiting} className="dLink" onClick={()=>oneQuestion(c.tools?'tools':'attach')}>{c.tools?'允许并提问':'只附这一条'}</button>}
+      {!hintError&&(c.tools||c.capabilities?.attach!==false)&&<button type="button" disabled={waiting} className="dLink" onClick={()=>oneQuestion(c.tools?'tools':'attach')}>{c.tools?'允许并提问':'只附这一条'}</button>}
       <button type="button" disabled={waiting} className="dLink" onClick={()=>oneQuestion('text')}>仅发文字</button>
       {!c.tools&&<button type="button" disabled={waiting} className="dLink" onClick={()=>{permit(null);edit({model:''});focusInput()}}>本机核对</button>}
     </div>}

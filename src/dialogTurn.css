@@ -35,3 +35,8 @@
 .bpQuestionHint button:focus-visible,.dSpotButtons button:focus-visible,.dPop button:focus-visible{outline:2px solid #087c6d;outline-offset:1px}
 .dSpotButtons{flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:600px){.bpQuestionHint span{flex-basis:100%}.bpQuestionHint .dLink{min-height:36px}.dSpotButtons{gap:4px}}
+
+.bdTurn .bdReceipt{margin-block:6px 2px;overflow-wrap:anywhere;color:#465976;font-size:13px;line-height:1.6}
+.bdReceipt summary{cursor:pointer;width:fit-content;padding-block:4px;font-size:12px}
+.bdReceipt summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.bdReceipt[open] div,.bdReceipt[open] small{padding-left:14px;border-left:2px solid #dce4ef;display:block}

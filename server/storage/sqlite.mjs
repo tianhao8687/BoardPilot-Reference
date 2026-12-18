@@ -8,6 +8,7 @@ export class SQLite {
   kind = 'sqlite'
   constructor(root) {
     this.db = new DatabaseSync(join(root, 'boardpilot.sqlite'), { enableLoadExtension: false })
+    this.db.exec('PRAGMA busy_timeout=3500')
   }
   begin() {
     this.db.exec('BEGIN IMMEDIATE')
@@ -105,6 +106,8 @@ export function workspaceSnapshot(file) {
       requests: rows('bp_requests'),
       attempts: rows('bp_attempts'),
       grants: rows('bp_grants'),
+      sessions: rows('bp_sessions'),
+      links: rows('bp_session_turns'),
     }
   } finally {
     db.close()

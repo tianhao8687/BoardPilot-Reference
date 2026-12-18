@@ -1,0 +1,69 @@
+// Shared upgrade contract. Use a signed previous application and a fresh
+// copy of the backed-up library. No editor or external provider is used.
+import {join} from 'node:path'
+import {randomUUID} from 'node:crypto'
+import {check,refuse,logs,folder,running,version} from '../updates/helpers.mjs'
+import {fresh,save,records} from './scenarios.mjs'
+import {grants,outbox,select} from './gates.mjs'
+import {current,transition,engineAt} from './workbench.mjs'
+import {inventory,assertPreserved} from '../../server/updates/safety.mjs'
+import {restoreExport} from '../../scripts/upgrade.mjs'
+import {jsonHash} from '../../server/agents/facts.mjs'
+import {binding} from '../../server/updates/library.mjs'
+
+export function retained(F){
+  const rootOf=(v,pointer)=>({project:v.p.id,board:v.p.board,doc:v.p.g?.doc??null,revision:v.p.rev,
+    variant:v.p.variant,thread:v.group.thread.id,stamp:v.group.stamp,...pointer})
+  const examine=(v,pointer,pick=false)=>v.call('inspectReference',{...rootOf(v,pointer),...pick?{pick:true}:{}})
+  const copy=(v,op,fields)=>v.call('copy',{op,v:1,requestId:randomUUID(),...fields})
+  async function before(v,ctx){
+   const thread=await fresh(v,'上一版只读提案')
+   const draft='请核对这个位移，暂时不要写入。'
+   await save(v,draft)
+   const {objects}=await copy(v,'silkCatalog',{thread})
+   const ref=objects.find(o=>o.citation.ref==='BUS2').citation
+   const {proposal}=await copy(v,'silkPreview',{thread,ref,move:{dx:1,dy:0,unit:'mm'}})
+   const {job}=await copy(v,'detail',{job:proposal})
+   check(F,ctx.kind+' · 上版保留 BUS2 只读预览和独立草稿',job.scope.previewOnly&&job.state==='proposed')
+   return {thread,draft,proposal,digest:job.digest,tree:job.tree.hash}
+  }
+  async function previewRecord(v,s,label){
+   const original=v.group.thread.id
+   await select(v,s.thread)
+   const {job}=await copy(v,'detail',{job:s.proposal})
+   check(F,label+' · 引用同一份丝印，草稿和树摘要不变，旧预览无写入权',job.state==='revoked'&&job.digest===s.digest&&
+     job.tree.hash===s.tree&&job.scope.previewOnly&&!job.grant&&!job.copy&&v.group.thread.ui.draft===s.draft)
+   await refuse(F,label+' · 没有沿用旧版授权',()=>copy(v,'approve',{job:s.proposal,digest:s.digest,confirm:true}),/仅预览|SCOPE_DENIED|许可/)
+   await select(v,original)
+  }
+  async function restore(ctx,{earlier:s,g}){
+   const {kind,pg}=ctx,profile=join(folder,'prior-restored-'+kind),root=join(profile,'data-v06')
+   let backup,attempts
+   await ctx.latest(async(origin,v)=>{
+     attempts=ctx.rows('bp_attempts').length
+     await previewRecord(v,s,kind+' · 重开')
+     backup=(await transition(origin,'backup')).plan.backup
+   })
+   const b=inventory(join(backup,'v06'))
+   await restoreExport(backup,root)
+   const after=inventory(root)
+   assertPreserved(b,after)
+   await running({profile},async origin=>{
+     const dbname='prior_restored'
+     const v=pg?await transition(origin,'postgres',pg.create(dbname)):await current(origin)
+     await previewRecord(v,s,kind+' · 恢复')
+     await select(v,g.thread)
+     const rows=records(root,pg,dbname,'bp_attempts')
+     const t=v.group.thread,price=v.group.turns.find(x=>x.id===g.turn)?.reply.purchase.rows[0]
+     const pin=await examine(v,{...g.ref.pointer,expected:g.ref.proof})
+     const q=await examine(v,{kind:'price',turn:g.turn,key:price.ref,record:price.rows[0].line,hash:price.file,part:price.rows[0].part,lot:price.lot})
+     const state={kind,pg,root,dbname}
+     check(F,kind+' · 还原到隔离新库，旧消息、引脚与原行不变。无自动补发',v.state.runtime.version===version&&
+       v.state.storage.kind===kind&&binding(profile).path!==binding(ctx.profile).path&&
+       (!pg||engineAt(profile).target.database===dbname)&&t.ui.refs[0].proof===g.ref.proof&&pin.citation.number==='43'&&
+       pin.line===5&&q.line===2&&q.gap===160&&t.ui.draft===g.draft&&rows.length===attempts&&!grants(state)&&!outbox(state))
+     ;(logs.restored??=[]).push({kind,before:b.key,restored:after.key,attempts,grant:grants(state),queued:outbox(state),draft:jsonHash(t.ui.draft),tree:s.tree})
+   })
+  }
+  return {before,upgraded:(v,ctx,s)=>previewRecord(v,s,ctx.kind+' · 自动升级'),restore}
+}

@@ -1,5 +1,15 @@
 // Only this adapter owns SQL and schema installation. Values are always bound separately.
 export const statements = {
+  "sessions.insert": ["sql","INSERT INTO bp_sessions(slot,project,thread,provider,participant,purpose,lane,identity_key,profile_digest,scope_digest,route,generation,native_hash,opened) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"],
+  "sessions.link": ["sql","INSERT INTO bp_session_turns(attempt,request,slot,position_no,prior,epoch,ownership) VALUES(?,?,?,?,?,?,?)"],
+  "sessions.history": ["all","SELECT a.body,q.body AS task,r.body AS req FROM bp_attempts a JOIN bp_requirements q ON q.id=a.requirement JOIN bp_requests r ON r.id=q.request LEFT JOIN bp_session_turns t ON t.attempt=a.id WHERE t.attempt IS NULL AND q.role='dialog' ORDER BY a.rowid"],
+  "sessions.generation": ["one","SELECT coalesce(max(generation),0) AS n FROM bp_sessions WHERE route=?"],
+  "sessions.bound": ["one","SELECT t.*,s.*,a.state FROM bp_session_turns t LEFT JOIN bp_sessions s ON s.slot=t.slot JOIN bp_attempts a ON a.id=t.attempt WHERE t.attempt=?"],
+  "sessions.newest": ["one","SELECT t.attempt FROM bp_session_turns t WHERE t.slot=? ORDER BY t.position_no DESC LIMIT 1"],
+  "sessions.native": ["one","SELECT slot FROM bp_sessions WHERE native_hash=?"],
+  "sessions.identify": ["sql","UPDATE bp_sessions SET native_hash=? WHERE slot=? AND (native_hash IS NULL OR native_hash=?)"],
+  "sessions.latest": ["one","SELECT a.body,r.body AS req,t.slot,t.ownership,t.position_no,s.generation,s.purpose,s.scope_digest,s.profile_digest,s.native_hash FROM bp_session_turns t JOIN bp_sessions s ON s.slot=t.slot JOIN bp_attempts a ON a.id=t.attempt JOIN bp_requests r ON r.id=t.request WHERE s.project=? AND s.thread=? AND s.provider=? AND s.participant=? AND s.identity_key=? AND s.lane=? AND (s.purpose=? OR (s.purpose='tool' AND a.state IN ('queued','paused','sending','running','stopping','unknown'))) ORDER BY t.rowid DESC LIMIT 1"],
+  "sessions.outline": ["all","SELECT t.attempt,t.ownership,a.state,a.epoch FROM bp_session_turns t JOIN bp_attempts a ON a.id=t.attempt JOIN bp_requests r ON r.id=t.request WHERE r.project=? AND r.thread=? AND t.slot IS NULL ORDER BY t.rowid DESC"],
   'agenda.nativeDecisions': [
     'all',
     "SELECT a.project,a.id,a.state,a.updated,json_extract(a.body,'$.seq') AS seq,json_extract(a.body,'$.scope.order') AS request,json_extract(a.body,'$.digest') AS digest,json_extract(a.body,'$.grant.expires') AS expires FROM bp_native_plans a WHERE a.state IN ('uncertain','split','approved') OR (a.state='proposed' AND json_extract(a.body,'$.scope.order') IS NOT NULL)",
@@ -245,6 +255,18 @@ export const statements = {
     CREATE INDEX IF NOT EXISTS bp_request_child ON bp_requests(project,json_extract(body,'$.nativeOrder.previous'));
     CREATE TABLE IF NOT EXISTS bp_requirements(id TEXT PRIMARY KEY,request TEXT NOT NULL REFERENCES bp_requests(id),role TEXT,provider TEXT,epoch INTEGER,state TEXT,input TEXT,body TEXT,UNIQUE(request,role,provider));
     CREATE TABLE IF NOT EXISTS bp_attempts(id TEXT PRIMARY KEY,requirement TEXT REFERENCES bp_requirements(id),epoch INTEGER,provider TEXT,state TEXT,remote TEXT,turn TEXT,account TEXT,input TEXT,body TEXT,UNIQUE(requirement,epoch));
+    CREATE TABLE IF NOT EXISTS bp_sessions(
+      slot TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(id), thread TEXT NOT NULL REFERENCES bp_threads(id),
+      provider TEXT NOT NULL, participant TEXT NOT NULL, purpose TEXT NOT NULL CHECK(purpose IN ('main','private','joint','tool')),
+      lane TEXT NOT NULL, identity_key TEXT NOT NULL, profile_digest TEXT NOT NULL, scope_digest TEXT NOT NULL,
+      route TEXT NOT NULL, generation INTEGER NOT NULL CHECK(generation>0), native_hash TEXT UNIQUE, opened TEXT NOT NULL,
+      UNIQUE(route,generation));
+    CREATE INDEX IF NOT EXISTS bp_sessions_lookup ON bp_sessions(project,thread,provider,participant,identity_key,lane,purpose);
+    CREATE TABLE IF NOT EXISTS bp_session_turns(
+      attempt TEXT PRIMARY KEY REFERENCES bp_attempts(id), request TEXT NOT NULL REFERENCES bp_requests(id),
+      slot TEXT REFERENCES bp_sessions(slot), position_no INTEGER NOT NULL CHECK(position_no>0),
+      prior TEXT UNIQUE REFERENCES bp_attempts(id), epoch INTEGER NOT NULL, ownership TEXT NOT NULL CHECK(ownership IN ('bound','legacy','ambiguous','restored')),
+      UNIQUE(slot,position_no),CHECK((slot IS NULL AND ownership='ambiguous') OR (slot IS NOT NULL AND ownership<>'ambiguous')));
     CREATE UNIQUE INDEX IF NOT EXISTS bp_running_remote ON bp_attempts(provider,remote) WHERE remote IS NOT NULL AND state IN ('running','sending','stopping','unknown');
     CREATE TABLE IF NOT EXISTS bp_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,request TEXT,attempt TEXT,at TEXT,kind TEXT,eventKey TEXT,body TEXT,UNIQUE(attempt,eventKey));
     CREATE TABLE IF NOT EXISTS bp_commands(id TEXT PRIMARY KEY,project TEXT,op TEXT,hash TEXT,created TEXT,body TEXT);

@@ -23,7 +23,7 @@ function SendSources({c,choose}){
   const [options,set]=useState({}),[preview,show]=useState(null)
   const [askTools,allow]=useState(false)
   const tools=c.tools&&askTools
-  const allowed=ui.refs.every(r=>fields[r.type]&&r.proof)
+  const allowed=(c.capabilities?.attach!==false||tools)&&ui.refs.every(r=>fields[r.type]&&r.proof)
   const selection=ui.refs.map(r=>({proof:r.proof,mode:options[r.proof]||(r.type==='pin'?'net':r.type==='silk'?'position':'usage')}))
   const key=JSON.stringify([group.thread.id,c.session,c.previous,ui.draft,selection,p.seq,tools])
   useEffect(()=>{
@@ -40,6 +40,7 @@ function SendSources({c,choose}){
     load()
     return()=>{here=false}
   },[key,allowed])
+  if(c.capabilities?.attach===false&&!tools)return <p>此连接不接受附件。请移除引用后只发文字，或留在本机核对。</p>
   if(!allowed)return <p>暂时只能附精确焊盘、对应的固件行、单条报价和顶层文字。请移除其他引用，或留在本机核对。</p>
   const v=preview?.key===key?preview:null
   return <div className="bdPreview" aria-label="本轮附带资料">
@@ -135,6 +136,22 @@ function ToolEvidence({j,stale}){
     </details>}
   </section>
 }
+function SessionReceipt({j}){
+  const x=j.receipt
+  if(!x)return null
+  const local=['cancelled','paused','queued'].includes(x.state)&&!x.nativeStart
+  const note=j.restricted?'原账号受限。这里只保留本机状态。':x.origin==='ambiguous'?'旧记录无法唯一确认所属会话，仅保留查看。':
+    x.origin==='restored'?'备份中的历史记录。发送许可没有恢复。':
+    x.ack?'已核对原轮的回答和消息编号。':
+    x.state==='unknown'?'未收到可信的结束回执，可能已发送，不会自动重试。':
+    local?'尚未发出。':x.nativeStart?'已收到这一轮的启动回执。':'尚未确认对方收到消息。'
+  return <details className="bdReceipt">
+    <summary>核对记录</summary>
+    {!j.restricted&&x.generation&&<div>{({main:'主对话',private:'单独追问',joint:'协作',tool:'本轮查询'})[x.purpose]} · 第 {x.generation} 次会话 · 第 {x.position} 轮</div>}
+    <div>{note}</div>
+    <small>{j.dialog?.host==='replay'?'模拟 · 未调用真实模型':local||j.restricted?'仅本机记录':x.usage!=null?'本轮报告 '+x.usage+' 个 token':'用量未提供'}</small>
+  </details>
+}
 export function DialogTurn({r}){
   const {assignments:a,pop,edit,ui,focusInput,inspection}=useDesk()
   const t=r.items[0],j=t?.attempts?.find(x=>x.id===r.dialog.attempt)
@@ -163,11 +180,13 @@ export function DialogTurn({r}){
         {j.reason&&<p className="dFine">{j.reason}</p>}
         {state==='returned'&&<small>对话回答 · 未核验工程 · 未改板</small>}
       </>}
-      {state==='unknown'&&!j.restricted&&<p className="dFine">先核对原轮。无法继续时，可在输入框选择新会话，旧权限不会转交。</p>}
+      <SessionReceipt j={j}/>
+      {state==='unknown'&&!j.restricted&&j.controls?.inspect&&<p className="dFine">先核对原轮。无法继续时，可在输入框选择新会话，旧权限不会转交。</p>}
       <div className="dActions">
-        {active&&<button type="button" className="dOutline" disabled={!!a.busy} onClick={()=>action('interrupt')}>停止回答</button>}
+        {active&&!j.restricted&&!j.controls?.interrupt&&state!=='queued'&&<button type="button" className="dOutline" disabled={!!a.busy} onClick={()=>action('withdraw')}>仅停止接纳</button>}
+        {active&&!j.restricted&&(j.controls?.interrupt||state==='queued')&&<button type="button" className="dOutline" disabled={!!a.busy} onClick={()=>action('interrupt')}>停止回答</button>}
         {state==='stopping'&&<small>等待本轮结束回执，记录保留。</small>}
-        {state==='unknown'&&!j.restricted&&<button type="button" className="dOutline" disabled={!!a.busy} onClick={()=>action('reconcile')}>核对原任务</button>}
+        {state==='unknown'&&!j.restricted&&j.controls?.inspect&&<button type="button" className="dOutline" disabled={!!a.busy} onClick={()=>action('reconcile')}>核对原任务</button>}
         {(j.restricted||state==='failed')&&<button className="dLink" onClick={()=>pop('settings')}>查看连接</button>}
         {text&&['failed','cancelled','interrupted','rejected'].includes(state)&&<button type="button" className="dLink"
           onClick={()=>{edit({draft:ui.draft?ui.draft+'\n'+text:text});focusInput()}} disabled={ui.draft.length+text.length+(ui.draft?1:0)>4000}>取回原文到草稿</button>}

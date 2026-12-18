@@ -1,5 +1,15 @@
 // PostgreSQL operations use native parameters. No run-time SQL rewriting.
 export const statements={
+  "sessions.insert": ["sql","INSERT INTO bp_sessions(slot,project,thread,provider,participant,purpose,lane,identity_key,profile_digest,scope_digest,route,generation,native_hash,opened) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)"],
+  "sessions.link": ["sql","INSERT INTO bp_session_turns(attempt,request,slot,position_no,prior,epoch,ownership) VALUES($1,$2,$3,$4,$5,$6,$7)"],
+  "sessions.history": ["all","SELECT a.body,q.body AS task,r.body AS req FROM bp_attempts a JOIN bp_requirements q ON q.id=a.requirement JOIN bp_requests r ON r.id=q.request LEFT JOIN bp_session_turns t ON t.attempt=a.id WHERE t.attempt IS NULL AND q.role='dialog' ORDER BY a._bp_order"],
+  "sessions.generation": ["one","SELECT coalesce(max(generation),0) AS n FROM bp_sessions WHERE route=$1"],
+  "sessions.bound": ["one","SELECT t.*,s.*,a.state FROM bp_session_turns t LEFT JOIN bp_sessions s ON s.slot=t.slot JOIN bp_attempts a ON a.id=t.attempt WHERE t.attempt=$1"],
+  "sessions.newest": ["one","SELECT t.attempt FROM bp_session_turns t WHERE t.slot=$1 ORDER BY t.position_no DESC LIMIT 1"],
+  "sessions.native": ["one","SELECT slot FROM bp_sessions WHERE native_hash=$1"],
+  "sessions.identify": ["sql","UPDATE bp_sessions SET native_hash=$1 WHERE slot=$2 AND (native_hash IS NULL OR native_hash=$3)"],
+  "sessions.latest": ["one","SELECT a.body,r.body AS req,t.slot,t.ownership,t.position_no,s.generation,s.purpose,s.scope_digest,s.profile_digest,s.native_hash FROM bp_session_turns t JOIN bp_sessions s ON s.slot=t.slot JOIN bp_attempts a ON a.id=t.attempt JOIN bp_requests r ON r.id=t.request WHERE s.project=$1 AND s.thread=$2 AND s.provider=$3 AND s.participant=$4 AND s.identity_key=$5 AND s.lane=$6 AND (s.purpose=$7 OR (s.purpose='tool' AND a.state IN ('queued','paused','sending','running','stopping','unknown'))) ORDER BY t._bp_order DESC LIMIT 1"],
+  "sessions.outline": ["all","SELECT t.attempt,t.ownership,a.state,a.epoch FROM bp_session_turns t JOIN bp_attempts a ON a.id=t.attempt JOIN bp_requests r ON r.id=t.request WHERE r.project=$1 AND r.thread=$2 AND t.slot IS NULL ORDER BY t._bp_order DESC"],
   "agenda.nativeDecisions": [
     "all",
     "SELECT a.project,a.id,a.state,a.updated,(a.body::json #>> '{seq}')::integer AS seq,(a.body::json #>> '{scope,order}') AS request,(a.body::json #>> '{digest}') AS digest,(a.body::json #>> '{grant,expires}') AS expires FROM bp_native_plans a WHERE a.state IN ('uncertain','split','approved') OR (a.state='proposed' AND (a.body::json #>> '{scope,order}') IS NOT NULL) ORDER BY a._bp_order"

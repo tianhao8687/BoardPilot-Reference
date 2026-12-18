@@ -11,6 +11,8 @@ export const columns={
   bp_requests: ["id","project","thread","baseline","at","body"],
   bp_requirements: ["id","request","role","provider","epoch","state","input","body"],
   bp_attempts: ["id","requirement","epoch","provider","state","remote","turn","account","input","body"],
+  bp_sessions: ["slot","project","thread","provider","participant","purpose","lane","identity_key","profile_digest","scope_digest","route","generation","native_hash","opened"],
+  bp_session_turns: ["attempt","request","slot","position_no","prior","epoch","ownership"],
   bp_events: ["seq","project","request","attempt","at","kind","eventKey","body"],
   bp_commands: ["id","project","op","hash","created","body"],
   bp_outbox: ["attempt","status","at"],
@@ -25,6 +27,20 @@ export const columns={
   bp_upgrade_log: ["source","at","oldVersion","newVersion","coverage"],
   bp_legacy: ["kind","id","digest"],
 }
+export const sessionSchema=`
+CREATE TABLE IF NOT EXISTS bp_sessions(
+  slot TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(id), thread TEXT NOT NULL REFERENCES bp_threads(id),
+  provider TEXT NOT NULL, participant TEXT NOT NULL, purpose TEXT NOT NULL CHECK(purpose IN ('main','private','joint','tool')),
+  lane TEXT NOT NULL, identity_key TEXT NOT NULL, profile_digest TEXT NOT NULL, scope_digest TEXT NOT NULL,
+  route TEXT NOT NULL, generation INTEGER NOT NULL CHECK(generation>0), native_hash TEXT UNIQUE, opened TEXT NOT NULL, _bp_order BIGSERIAL UNIQUE,
+  UNIQUE(route,generation));
+CREATE INDEX IF NOT EXISTS bp_sessions_lookup ON bp_sessions(project,thread,provider,participant,identity_key,lane,purpose);
+CREATE TABLE IF NOT EXISTS bp_session_turns(
+  attempt TEXT PRIMARY KEY REFERENCES bp_attempts(id), request TEXT NOT NULL REFERENCES bp_requests(id),
+  slot TEXT REFERENCES bp_sessions(slot), position_no INTEGER NOT NULL CHECK(position_no>0),
+  prior TEXT UNIQUE REFERENCES bp_attempts(id), epoch INTEGER NOT NULL, ownership TEXT NOT NULL CHECK(ownership IN ('bound','legacy','ambiguous','restored')), _bp_order BIGSERIAL UNIQUE,
+  UNIQUE(slot,position_no),CHECK((slot IS NULL AND ownership='ambiguous') OR (slot IS NOT NULL AND ownership<>'ambiguous')));
+`
 export const schema=`
 CREATE TABLE projects(id TEXT PRIMARY KEY,seq INTEGER,json TEXT, _bp_order BIGSERIAL UNIQUE);
 CREATE TABLE events(seq BIGSERIAL PRIMARY KEY,project TEXT,time TEXT,kind TEXT,note TEXT,hash TEXT, _bp_order BIGSERIAL UNIQUE);
@@ -50,6 +66,7 @@ CREATE TABLE bp_native_heads(project TEXT PRIMARY KEY,job TEXT,hash TEXT, _bp_or
 CREATE TABLE bp_fw_runs(id TEXT PRIMARY KEY,project TEXT,created TEXT,state TEXT,body TEXT, _bp_order BIGSERIAL UNIQUE);
 CREATE TABLE bp_upgrade_log(source TEXT PRIMARY KEY, at TEXT, "oldVersion" INTEGER, "newVersion" INTEGER, coverage TEXT, _bp_order BIGSERIAL UNIQUE);
 CREATE TABLE bp_legacy(kind TEXT, id TEXT, digest TEXT, PRIMARY KEY(kind,id), _bp_order BIGSERIAL UNIQUE);
+${sessionSchema}
 CREATE UNIQUE INDEX bp_running_remote ON bp_attempts(provider,remote) WHERE remote IS NOT NULL AND state IN ('running','sending','stopping','unknown');
 CREATE INDEX bp_request_inbox ON bp_requests(project,thread);
 CREATE INDEX bp_threads_by_project ON bp_threads(project);

@@ -1,6 +1,7 @@
 // Ordinary text uses the existing command, outbox, attempt and grant ledger.
 // Provider content stays on the identity-guarded attempt. No engineering role,
 // parser, board prompt, file name, draft sibling or approval is inferred here.
+import {primary,sessionHead,attached,linkDialog} from './sessions.mjs'
 import {workEpoch} from '../native/silk.mjs'
 import {toolScope,newTools} from './read-tools.mjs'
 import {previewSelection,projectSelection} from './attachments.mjs'
@@ -17,43 +18,34 @@ const denied='SCOPE_DENIED · 仅允许明确选择的 Codex 收到本轮正文�
 export function dialogKey(p,r){
   return jsonHash([threadStamp(p),r.thread,r.dialog,r.id])
 }
-function latest(db,p,thread){
-  const count=db.data.requests.countInThread(p.id,thread).n
-  if(!count)return
-  const r=db.data.requests.inbox(p.id,thread,count).map(body).find(x=>x.dialog)
-  if(!r)return
-  const j=findAttempt(db,p.id,r.dialog.attempt)
-  check(j.dialog&&r.id===j.request&&j.thread===thread&&j.requirement===r.dialog.item,changed)
-  return {j,r}
-}
-export function dialogStatus(db,p,thread,enabled,capabilities={}){
+export function dialogStatus(db,p,thread,enabled,capabilities={},target=primary){
   const host=body(db.data.providers.profile('codex'))
   const account=currentCodex(db)
-  const ready=!!(enabled&&host?.alias&&account&&account===host.account&&host.model&&host.version)
+  const ready=!!(enabled&&capabilities.start!==false&&host?.alias&&account&&account===host.account&&host.model&&host.version)
   const reason=!enabled?'当前工作区未启用 Codex 外发。你可以继续在本机查资料。':
     host?.account&&!account?'Codex 账号凭证已过期或未确认，请重新检测连接。':
-    !ready?'尚未确认 Codex 账号、版本和模型，请重新检测连接。':''
+    !ready?host?.model&&account&&capabilities.start===false?'此连接只允许查看记录。':'尚未确认 Codex 账号、版本和模型，请重新检测连接。':''
   const current=ready?jsonHash([account,host.version,host.model,host.reasoningEffort||null]):null
-  const pair=thread&&latest(db,p,thread)
+  const pair=sessionHead(db,p,thread,account,target)
   const j=pair?.j
   const active=!!j&&busy.has(j.state)
   const epoch=workEpoch(db,p.id)
   const same=ready&&j&&(j.dialog.basis??null)===epoch&&j.account===account&&j.dialog.profile===current&&dialogKey(p,pair.r)===j.input
-  const resumable=!!(same&&capabilities.resume!==false&&!j.tools&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
-  const session=ready?jsonHash(['dialog-v1',current,host.at,p.id,thread,threadStamp(p),...(epoch?[epoch]:[])]):null
+  const resumable=!!(same&&pair.matches&&j.accept&&!j.recoveredAt&&capabilities.resume!==false&&!j.tools&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
+  const session=ready?jsonHash(['dialog-v2',target,current,host.at,p.id,thread,threadStamp(p),...(epoch?[epoch]:[])]):null
   return {enabled,ready,reason,session,alias:ready?host.alias:null,model:ready?host.model:null,
     effort:ready?host.reasoningEffort||null:null,version:ready?host.version:null,
     capabilities,control:same&&active?{item:j.requirement,attempt:j.id,epoch:j.epoch,turn:j.turn,instance:j.dialog.instance}:null,
     previous:j?.id||null,active,resumable,needsNew:!!j&&!active&&!resumable,
     lastScope:same?j.dialog.scope:null,mode:'text',status:j?.state||null,request:j?.request||null}
 }
-export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},waiting=null){
+export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},waiting=null,target=primary){
   const {thread,version,text}=d
-  check(d.consent===true&&d.provider==='codex'&&typeof d.fresh==='boolean',denied)
+  check(d.consent===true&&d.provider===target.provider&&target.provider==='codex'&&typeof d.fresh==='boolean',denied)
   check(typeof text==='string'&&text.trim().length&&text.length<=4000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text),denied)
   check(db.option('current')===p.id&&db.option('thread:'+p.id)===thread&&db.data.threads.openKind(p.id,thread),
      'SCOPE_DENIED · 请回到当前工程与原对话。')
-  const s=dialogStatus(db,p,thread,enabled,capabilities)
+  const s=dialogStatus(db,p,thread,enabled,capabilities,target)
   check(s.ready,'AUTH_REQUIRED · '+s.reason)
   check(s.session===d.session&&s.previous===d.previous&&s.alias===d.alias,changed)
   check(!s.active||s.status==='unknown'&&d.fresh&&d.separate===true,'CALL_UNKNOWN · 请等待原轮结束，或先核对原记录。')
@@ -64,6 +56,7 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
   check(selected?d.digest===selected.digest&&(!selected.fresh||d.fresh):!d.selection&&!d.digest,
     'SCOPE_DENIED · 原会话范围或待发送资料已改变，请重新预览。')
   check(d.tools===undefined||d.tools===true&&selected&&d.fresh&&toolsEnabled,'SCOPE_DENIED · 暂不能启动独立查询，请使用附带摘录。')
+  check(!selected||(d.tools?capabilities.tools!==false:capabilities.attach!==false),denied)
   const scope=d.tools?toolScope(selected.scope):selected?.scope||'text'
   check(!s.previous||d.fresh||s.lastScope===scope,'AUTH_REQUIRED · 范围变化，请新开空白会话。')
   const account=currentCodex(db),parent=s.resumable&&!d.fresh?findAttempt(db,p.id,s.previous):null
@@ -83,12 +76,14 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
     dialog:{v:1,basis:workEpoch(db,p.id),command:d.requestId,profile,session:s.session,requestedModel:s.model,effort:s.effort,host:s.version,
       previous:parent?.id||null,instance:id(),scope}}
   j.dialog.capabilities={...capabilities}
+  j.dialog.target={...target}
   if(waiting)j.followUps=waiting
   if(d.tools)j.tools=newTools(selected.refs,selected.selection)
   if(selected)j.sources=selected.refs.map((ref,i)=>({ref,mode:selected.selection[i].mode}))
   db.data.requests.create(request,p.id,thread,base.id,at,r)
   storeItem(db,{...row,id:item,project:p.id,request,epoch:1,budget:1,input})
   storeAttempt(db,j)
+  linkDialog(db,j,target,parent)
   db.data.grants.issue(id(),p.id,attempt,j.contextHash,new Date(Date.now()+300000).toISOString())
   db.data.queue.enqueue(attempt,'queued',at)
   if(!waiting){
@@ -100,7 +95,8 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
 }
 export function authorizedDialog(db,p,j,enabled){
   if(!enabled||!j.dialog||!j.accept||j.account!==currentCodex(db)||!db.data.threads.openKind(p.id,j.thread))return false
-  const s=dialogStatus(db,p,j.thread,enabled)
+  if(!attached(db,j))return false
+  const s=dialogStatus(db,p,j.thread,enabled,j.dialog.capabilities,j.dialog.target)
   if(j.sources){
     try{
       const selected=projectSelection(db,p,j.thread,j.sources.map(a=>a.ref),j.sources.map(a=>({proof:a.ref.proof,mode:a.mode})))

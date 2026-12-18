@@ -66,6 +66,9 @@ async function carry(origin,v,kind){
     await button(page,'带回草稿').click()
     const chips=page.locator('.dCitations')
     await button(chips,label43).waitFor()
+    // Saving the verified citation can outlast two animation frames. Wait for
+    // the confirmed return, then assert the original focus, selection and scroll.
+    await side.waitFor({state:'hidden'})
     await frame(page)
     check(B,kind+' · 引用第 43 脚后原稿、反向选区、焦点和滚动不变',
       await draft.inputValue()===phrase&&await draft.evaluate(e=>document.activeElement===e&&e.selectionStart===3&&e.selectionEnd===8&&e.selectionDirection==='backward')&&
@@ -74,6 +77,7 @@ async function carry(origin,v,kind){
     await pin(page,42,4)
     await button(page,'带回草稿').click()
     await button(chips,label42).waitFor()
+    await side.waitFor({state:'hidden'})
     await page.reload()
     for(const [name,no,line] of [[label43,43,5],[label42,42,4]]){
       await button(chips,name).click()
@@ -177,11 +181,21 @@ async function quantity(origin,v,kind,width){
     const scroll=()=>page.locator('.dScroll').evaluate(e=>e.scrollTop)
     await link.scrollIntoViewIfNeeded()
     const top=await scroll()
+    await draft.evaluate(el=>el.setSelectionRange(1,4,'backward'))
     await link.click()
     await row.waitFor()
     await button(page,'关闭并返回原句').click()
     await frame(page)
-    check(D,label+' · 库存一击到依据，一击返回同一句，原稿、焦点与滚动恢复',
+    // Pointer users resume typing. Keyboard readers retain the exact link.
+    await side.waitFor({state:'hidden'})
+    check(D,label+' · 库存一击到依据，鼠标返回草稿原选区与同一滚动位置',
+      await draft.evaluate(e=>e===document.activeElement&&e.selectionStart===1&&e.selectionEnd===4&&e.selectionDirection==='backward')&&
+      Math.abs(await scroll()-top)<3&&!await side.isVisible()&&await draft.inputValue()==='保留没发的内容')
+    await link.press('Enter')
+    await row.waitFor()
+    await page.keyboard.press('Escape')
+    await side.waitFor({state:'hidden'})
+    check(D,label+' · 库存一击到依据，一击返回同一句，原稿、键盘焦点与滚动恢复',
       await link.evaluate(e=>e===document.activeElement)&&Math.abs(await scroll()-top)<3&&
       !await side.isVisible()&&await draft.inputValue()==='保留没发的内容')
   })

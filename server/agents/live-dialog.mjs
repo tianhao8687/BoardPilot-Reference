@@ -4,20 +4,21 @@ import {check} from '../../core/sources.mjs'
 import {id,now} from '../store.mjs'
 import {readThreads} from '../threads.mjs'
 import {findAttempt,storeAttempt,event} from './ledger.mjs'
-import {authorizedDialog,startDialog,dialogStatus} from './dialog.mjs'
+import {allows} from './adapter.mjs'
+import {authorizedDialog,startDialog} from './dialog.mjs'
 import {currentCodex} from './account-view.mjs'
 import {jsonHash} from './facts.mjs'
 
 const stale='STALE_ATTEMPT · 这条消息或它所属的轮次已改变，请查看原消息。'
 const denied='SCOPE_DENIED · 范围、连接或许可已经变化。请在原对话重新确认。'
 const valid=value=>typeof value==='string'&&value.trim()&&value.length<=4000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value)
-const status=(w,p,thread)=>dialogStatus(w.db,p,thread,w.dialogEnabled,w.dialogCapabilities)
+const status=(w,p,j)=>w.dialogStatus(p,j.thread,j.dialog.target)
 const available=(w,p,j)=>j.state==='running'&&w.granted(j)&&w.executors.has(j.id)&&authorizedDialog(w.db,p,j,w.dialogEnabled)
 const held=new Set(['waiting','paused'])
 function owner(w,p,d){
   const db=w.db
   const j=findAttempt(db,p.id,d.attempt)
-  check(j.dialog&&j.thread===d.thread&&j.requirement===d.item&&j.epoch===d.epoch&&j.account===currentCodex(db)&&
+  check(j.dialog?.target&&j.thread===d.thread&&j.requirement===d.item&&j.epoch===d.epoch&&j.account===currentCodex(db)&&
     db.option('current')===p.id&&db.option('thread:'+p.id)===j.thread&&db.data.threads.openKind(p.id,j.thread),denied)
   return j
 }
@@ -28,7 +29,7 @@ export function pauseFollow(j){
   }
 }
 function promote(w,p,j,entry,manual){
-  const db=w.db,s=status(w,p,j.thread)
+  const db=w.db,s=status(w,p,j)
   const fresh=manual?.fresh===true
   check(entry&&held.has(entry.state)&&!s.active&&s.ready&&j.account===currentCodex(db),stale)
   if(manual){
@@ -36,13 +37,13 @@ function promote(w,p,j,entry,manual){
       (fresh||j.id===s.previous&&s.resumable&&j.dialog.scope==='text'),denied)
   }else{
     check(s.previous===j.id&&s.session===j.dialog.session&&s.resumable&&j.dialog.scope==='text'&&j.accept&&
-      entry.expires>Date.now()&&entry.state==='waiting'&&w.dialogCapabilities.resume===true&&
+      entry.expires>Date.now()&&entry.state==='waiting'&&allows(s.capabilities,j,'resume')&&
       readThreads(db,p,{thread:j.thread}).thread.ui.model==='codex',denied)
   }
   const later=j.followUps.filter(e=>e!==entry&&e.state==='waiting')
   const command=id()
-  const r=startDialog(db,p,{provider:'codex',thread:j.thread,version:0,text:entry.text,requestId:command,session:s.session,
-    previous:s.previous,alias:s.alias,consent:true,fresh},w.dialogEnabled,false,w.dialogCapabilities,later)
+  const r=startDialog(db,p,{provider:j.provider,thread:j.thread,version:0,text:entry.text,requestId:command,session:s.session,
+    previous:s.previous,alias:s.alias,consent:true,fresh},w.dialogEnabled,false,s.capabilities,later,j.dialog.target)
   entry.state='sent';entry.next=r.request;entry.revision++
   j.followUps=j.followUps.filter(e=>!later.includes(e))
   storeAttempt(db,j)
@@ -71,7 +72,7 @@ async function steer(w,p,j,entry,engine){
   const db=w.db
   let dispatched=false,confirmed=false
   try{
-    await engine.steer(entry.text,j.turn,()=>{
+    await w.adapter(j.provider).steer(engine,j,entry.text,()=>{
       const cur=findAttempt(db,p.id,j.id)
       check(!w.closed&&cur.dialog.instance===j.dialog.instance&&cur.turn===j.turn&&available(w,db.read(p.id),cur),stale)
       dispatched=true
@@ -116,7 +117,7 @@ export function followCommand(w,p,d,after){
   const handle=w.executors.get(j.id)?.engine
   check(d.instance===j.dialog.instance&&d.turn===j.turn&&w.granted(j)&&authorizedDialog(db,p,j,w.dialogEnabled),stale)
   if(d.op==='answerDialog'){
-    check(available(w,p,j)&&handle?.questions&&j.dialog.capabilities?.questions&&d.consent===true,denied)
+    check(available(w,p,j)&&handle?.questions&&allows(w.capabilities(j.provider),j,'questions')&&d.consent===true,denied)
     handle.questions.validate(d)
     after(async()=>{
       await handle.verifyIdentity()
@@ -131,12 +132,11 @@ export function followCommand(w,p,d,after){
   const t=readThreads(db,p,{thread:j.thread}).thread
   check(t.id===j.thread&&t.ui.model==='codex'&&!t.ui.refs.length&&t.ui.draft===d.text&&t.version===d.version,stale)
   const append=d.mode==='steer'
-  check(['queued','sending','running'].includes(j.state)&&(!append||j.turn&&j.dialog.capabilities?.steer&&
-    w.dialogCapabilities.steer&&available(w,p,j)&&handle?.steer),stale)
+  check(['queued','sending','running'].includes(j.state)&&(!append||j.turn&&allows(w.capabilities(j.provider),j,'steer')&&available(w,p,j)&&handle?.steer),stale)
   j.followUps??=[]
   check(j.followUps.length<48&&j.followUps.filter(e=>held.has(e.state)).length<12,'暂存已满，请先整理待发消息。')
   const entry={id:id(),command:d.requestId,text:d.text,at:now(),revision:1,mode:d.mode,
-    state:append?'sending':j.dialog.scope==='text'&&w.dialogCapabilities.resume?'waiting':'paused',expires:Date.now()+300000}
+    state:append?'sending':j.dialog.scope==='text'&&allows(w.capabilities(j.provider),j,'resume')?'waiting':'paused',expires:Date.now()+300000}
   j.followUps.push(entry)
   storeAttempt(db,j)
   check(db.data.threads.finishPlan(now(),'Codex 对话',j.thread,d.version).changes===1,stale)

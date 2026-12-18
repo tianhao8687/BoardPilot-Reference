@@ -105,6 +105,7 @@ export function retireExtra(db,at,updating=false){
     db.prepare('UPDATE bp_tool_checks SET state=?,body=? WHERE id=?').run(r.state,JSON.stringify(r),r.id)
  }
  // Keep identifiers for reconciliation. A recovered record is never a resume handle.
+ if(!updating&&has('bp_session_turns'))db.exec("UPDATE bp_session_turns SET ownership='restored' WHERE slot IS NOT NULL")
  if(!updating)for(const row of db.prepare('SELECT id,body FROM bp_attempts').all()){
     const j=json(row)
     j.accept=false;j.workspace=null;j.recoveredAt??=at

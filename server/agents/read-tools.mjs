@@ -119,6 +119,7 @@ export function callTool(db,job,binding,call,authorize){
       return old.output
     }
     check(j.tools.calls.length<32,denied)
+    event(db,j.project,j.request,j.id,'readTool.request',{callKey,turn:j.turn,input},'request:'+callKey)
     const output=evaluate(db,p,j,call.name,call.arguments)
     check(JSON.stringify(output).length<=10000,denied)
     const name=j.tools.names.includes(call.name)?call.name:'denied'
