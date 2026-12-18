@@ -1,7 +1,7 @@
 import { createDesk } from '../server/quote-desk.mjs'
 import { createInterface } from 'node:readline'
-import { resolve } from 'node:path'
-const desk = await createDesk(resolve(process.env.BOARDPILOT_DATA || 'data-v06'))
+import { discover } from '../server/updates/library.mjs'
+const desk = await createDesk((await discover()).path)
 const rl = createInterface({
   input: process.stdin,
   output: process.stdout,

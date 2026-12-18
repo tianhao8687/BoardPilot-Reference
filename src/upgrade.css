@@ -1,0 +1,16 @@
+.bpUpgrade{padding:0 0 15px;border-bottom:1px solid #dce4ee;margin-bottom:18px;overflow-wrap:anywhere;font-size:14px;line-height:1.65}
+.bpUpgrade p{margin:8px 0}
+.bpUpgrade small{font-size:12px;color:#4e617a}
+.bpVersions,.bpUpdateActions{display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px}
+.bpVersions{padding:12px 16px;background:#f4f7fb;border-radius:10px;border:1px solid #e4eaf2;color:#455d78}
+.bpVersions b{font-variant-numeric:tabular-nums;color:#1c3550}
+.bpVersions span:first-child b{color:#155bd3}
+.bpUpdateActions{margin:12px 0 4px;gap:8px}
+.bpUpdateReceipt{padding:12px 0 3px;line-height:1.55}
+.bpUpdateReceipt summary{cursor:pointer;color:#1755c3;font-size:13px}
+.bpUpgradeFault{color:#9c300c;background:#fff6eb;padding:8px 12px;border-radius:6px}
+@media(max-width:560px){
+ .bpVersions{display:grid;gap:3px}
+ .bpVersions span{display:flex;justify-content:space-between}
+ .bpUpdateActions button{min-height:40px}
+}

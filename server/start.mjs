@@ -1,3 +1,4 @@
+import {hash,versionAt,maxArchive} from './updates/release.mjs'
 import {inspectReference} from './references.mjs'
 import {reserve,fingerprint,probe} from './instance.mjs'
 import{lessonAction}from'./lessons/run.mjs'
@@ -33,27 +34,30 @@ export function start(root = resolve('data-v06'), port = 7426, source = null) {
   try{return startOwned(root,port,source,release)}
   catch(e){release();throw e}
 }
-export async function launchLocal(root,port){
+export async function launchLocal(root,port,control=null){
   const server=await reserve(root,port)
   if(!server)return null
   let release
   try{
     release=claimWorkspace(root)
-    return startOwned(root,port,null,release,server)
+    control?.before(root)
+    return startOwned(root,port,null,release,server,control)
   }catch(e){
     if(release)release()
     server.close()
     throw e
   }
 }
-function startOwned(root,port,source,release,bound=null) {
+function startOwned(root,port,source,release,bound=null,control=null) {
   const sign=fingerprint(root)
   const nonce = randomBytes(28).toString('hex')
   const html = readFileSync('dist/index.html', 'utf8').replace('SESSION_NONCE', nonce)
   const assets = new Map(
     ['/app.js', '/app.css', '/logo.svg'].map((name) => [name, readFileSync('dist' + name)]),
   )
+  const runtime={version:versionAt(process.cwd()),js:hash(assets.get('/app.js')),css:hash(assets.get('/app.css'))}
   const app = new Controller(root)
+  control?.attach(app.db)
   setupThreads(app.db)
   const desktop = new DesktopBridge(app.db)
   const work = new Work(app.db,desktop)
@@ -75,8 +79,11 @@ function startOwned(root,port,source,release,bound=null) {
   }
   const initial = catalog.init()
   const view = (id) => { const v = app.state(id); return { ...v, catalog: catalog.info, desktop: desktop.summary(v.p.id) } }
+  let requests=0
   const server = bound || createServer()
   server.on('request', async (req, res) => {
+    requests++
+    res.once('close',()=>{requests--})
     const allowed = '127.0.0.1:' + server.address().port
     const origin = 'http://' + allowed
     const end = (status, content, mime = 'application/json; charset=utf-8') => {
@@ -99,7 +106,9 @@ function startOwned(root,port,source,release,bound=null) {
       return end(403, { error: '只允许本地工作台' })
     try {
       const url = new URL(req.url, origin)
-      if (req.method === 'HEAD' && req.url === '/') return probe(req,res,sign)
+      if (req.method === 'HEAD' && req.url === '/') return probe(req,res,sign,runtime)
+      if(req.method==='GET'&&req.url==='/ready')return end(200,{version:runtime.version,ready:!control||control.ready,session:control?.session})
+      if(control&&!control.ready&&!['/app.js','/app.css','/logo.svg'].includes(url.pathname))return end(503,{error:'正在核对更新与资料库，请稍候'})
       if (req.method === 'GET' && url.pathname === '/viewer') {
         viewer ??= viewerPage()
         res.setHeader('Content-Security-Policy',viewer.csp)
@@ -123,13 +132,23 @@ function startOwned(root,port,source,release,bound=null) {
         data = []
       for await (const block of req) {
         length += block.length
-        if (length > 12000000) return end(413, { error: '请求过大' })
+        if (length > (control&&req.headers['x-boardpilot-archive']==='1'?maxArchive*1.34:12000000)) return end(413, { error: '请求过大' })
         data.push(block)
       }
       const { cmd, id, seq, body = {}, threadId } = JSON.parse(Buffer.concat(data).toString('utf8'))
+      if(control&&!control.ready)return end(503,{error:'更新期间暂停写入'})
+      if (cmd==='updates'){
+        if(!control)return end(200,{running:runtime,managed:false,online:false})
+        const state=await control.handle(app.db,id,seq,body,()=>requests===1&&!native.running.size&&!firmware.runs.size&&!work.executors.size&&!work.reconciling?.size)
+        if(control.next){
+          const next=control.next
+          res.once('finish',()=>control.onSwitch(next))
+        }
+        return end(200,state)
+      }
       if (cmd === 'launch') {
         await initial
-        const state = view()
+        const state = {...view(),runtime,...control?.launch()}
         if (state.entry === 'review') state.nav = { ...state.nav, page: 'decisions' }
         return end(200, state)
       }
@@ -248,13 +267,6 @@ function startOwned(root,port,source,release,bound=null) {
   return server
 }
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  try {
-    const port=Number(process.env.BOARDPILOT_PORT||7426)
-    const srv=await launchLocal(process.env.BOARDPILOT_DATA||resolve('data-v06'),port)
-    console.log((srv?'BoardPilot':'已运行的 BoardPilot')+' · http://127.0.0.1:'+port+'/')
-    if(srv)process.on('SIGINT',()=>srv.close())
-  } catch(e) {
-    console.error('启动失败 '+e.message)
-    process.exitCode=1
-  }
+  process.argv.push('--no-browser')
+  await import('../scripts/launch.mjs')
 }

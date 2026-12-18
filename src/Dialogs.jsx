@@ -1,3 +1,4 @@
+import {Upgrade} from './Upgrade'
 import { IntakeButton, IntakeDialog } from './Intake'
 import { FollowDialog } from './Agenda'
 import React, { useState, useEffect } from 'react'
@@ -870,7 +871,9 @@ export function Dialogs() {
       return <Search />
     case 'history':
       return (
-        <Modal title="操作记录" wide>
+        <Modal title="本地工作区" wide>
+          <Upgrade/>
+          <h3>操作记录</h3>
           <Table heads={['时间', '操作', '结果', '快照摘要']}>
             {events.map((e) => (
               <tr key={e.seq}>

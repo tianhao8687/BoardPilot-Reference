@@ -75,7 +75,7 @@ export function useInspection(group,reader){
       if(token===serial.current)display({...next,error:e.message.replace(/^[A-Z_]+ · /,'')})
     }
   }
-  return {entry,inspect,back,dismiss,capture,restore,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
+  return {entry,inspect,back,dismiss,capture,restore,original:()=>origin.current?.view,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
 }
 
 function ownerOf(turn,task){

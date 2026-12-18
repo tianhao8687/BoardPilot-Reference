@@ -1,0 +1,99 @@
+import {join} from 'node:path'
+import {randomUUID} from 'node:crypto'
+import {existsSync} from 'node:fs'
+import {findRelease,download,compare,ensure,unpack,verifyFolder,prepare,writeRecord,readJSON,sameBundle,bundle} from './release.mjs'
+import {attachIdentity,binding} from './library.mjs'
+import {inspectBeforeOpening,safeToStop} from './safety.mjs'
+
+const when=()=>new Date().toISOString()
+export const stageFile=profile=>join(profile,'prepared.json')
+const online=()=>process.env.BOARDPILOT_OFFLINE!=='1'
+export function validatePoint(store,project,seq,body){
+  const {thread,version,draft,point}=body
+  ensure(store.option('current')===project&&store.read(project).seq===seq&&store.option('thread:'+project)===thread,
+    '工程或对话已切换。请回到最后编辑的位置再试。')
+  const t=store.one('SELECT * FROM bp_threads WHERE id=? AND project=?',thread,project)
+  ensure(t&&!t.archived&&version===t.version&&JSON.parse(t.ui).draft===draft,'草稿未保存或另一窗口有新修改，已暂停切换。')
+  ensure(point&&JSON.stringify(point).length<180000&&Number.isFinite(point.top)&&point.top>=0,'当前位置无法保存')
+  return {project,thread,version,point}
+}
+export class UpdateControl{
+  constructor({profile,id,plan,notice,session,position,onSwitch}){
+    this.profile=profile
+    this.id=id
+    this.plan=plan
+    this.ready=false
+    this.session=session
+    this.position=position
+    this.notice=notice
+    this.onSwitch=onSwitch
+    this.runtime=bundle()
+    this.published=null
+    this.prepared=null
+    this.phase=''
+    this.failure=''
+    if(existsSync(stageFile(profile))){
+      try{
+        const target=readJSON(stageFile(profile))
+        if(compare(target.version,this.runtime.version)>0){
+          verifyFolder(target.dir,target.version)
+          ensure(sameBundle(target,bundle(target.dir)),'已准备程序的界面已变化')
+          this.prepared=target
+        }
+      }catch{this.failure='上次准备的更新包不完整，请重新检查或选择本地包。'}
+    }
+  }
+  before(root){inspectBeforeOpening(root,this.plan)}
+  attach(store){attachIdentity(store,this.id)}
+  launch(){
+    const position=this.position
+    this.position=null
+    return {runtime:this.runtime,continuation:position,updateNotice:this.notice}
+  }
+  status(){
+    return {running:this.runtime,published:this.published?.version,prepared:this.prepared?.version,online:online(),
+      phase:this.phase,failure:this.failure,notice:this.notice,managed:true}
+  }
+  async handle(store,project,seq,body,quiet){
+    const {op}=body
+    if(op==='status')return this.status()
+    ensure(!this.phase,'正在准备更新，请稍候')
+    this.failure=''
+    if(op==='switch'){
+      const target=this.prepared
+      ensure(target&&body.versionTo===target.version,'请先准备并核验目标版本')
+      verifyFolder(target.dir,target.version)
+      ensure(sameBundle(target,bundle(target.dir)),'准备后的版本发生变化，请重新准备')
+      const b=binding(this.profile)
+      ensure(b?.id===this.id&&quiet(),'仍有其他写入或窗口在操作，请稍后重试。')
+      safeToStop(store)
+      const position=validatePoint(store,project,seq,body)
+      const session=randomUUID()
+      this.ready=false
+      this.next={target,position,session}
+      return {session,version:target.version}
+    }
+    try{
+      if(op==='check'){
+        ensure(online(),'当前是离线模式，请选择本地更新包')
+        this.phase='正在检查发布版本'
+        this.published=await findRelease()
+      }else if(op==='local'||op==='prepare'){
+        const local=op==='local'
+        ensure(local||online()&&this.published&&compare(this.published.version,this.runtime.version)>0,'请先检查可用的新版')
+        this.phase=local?'正在核验本地包':'正在下载新版'
+        const bytes=local?Buffer.from(body.zip,'base64'):await download(this.published)
+        const next=unpack(bytes,join(this.profile,'programs'),this.runtime.version,local?null:this.published.version)
+        this.phase='正在验证新版能否启动，可继续编辑'
+        const built=await prepare(next.dir,!online()||local)
+        verifyFolder(next.dir,next.version)
+        this.prepared={...next,...built,at:when()}
+        writeRecord(stageFile(this.profile),this.prepared)
+      }else throw Error('不支持的更新请求')
+    }catch(e){
+      this.failure=(/[\u4e00-\u9fa5]/.test(e.message)&&!e.message.includes('\n')?e.message:
+        op==='check'?'更新源暂时不可达':'下载或验证未完成，请重试')+'。当前版本和原资料仍可用。'
+    }finally{this.phase=''}
+    return this.status()
+  }
+}

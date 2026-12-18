@@ -52,6 +52,14 @@ export function useThreads(active) {
     })
     return b.chain
   }
+  async function saveForSwitch(){
+    if(pending.current||!entry())return null
+    const t=current.current
+    const entries=[...buffers.current.values()]
+    await Promise.all(entries.map(b=>flush(b)))
+    if(t!==current.current||pending.current||entries.some(b=>b.error||b.dirty||b.sending))return null
+    return {thread:t,version:entry().version,draft:entry().ui.draft}
+  }
   async function savedVersion(){
     const b=entry()
     if(!b)return null
@@ -176,6 +184,6 @@ export function useThreads(active) {
       })
     } else refresh(current.current,!current.current)
   },[active,p.seq,nativeJob?.state,jumpTicket])
-  return {group,ownReply,ui:entry()?.ui,stage:saving,error:fault,edit,cite,change,manage,send,flush,savedVersion,
+  return {group,ownReply,saveForSwitch,ui:entry()?.ui,stage:saving,error:fault,edit,cite,change,manage,send,flush,savedVersion,
     refresh:()=>refresh(current.current), recover, getCurrent:()=>current.current, latestUi:()=>entry()?.ui}
 }

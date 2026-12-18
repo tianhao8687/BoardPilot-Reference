@@ -28,7 +28,7 @@ const check = (v, s) => {
 }
 const dbname = 'boardpilot.sqlite'
 const dirs = ['objects', 'staged', 'review', 'quarantine']
-const workDirs = ['desktop', 'native', 'native-copies', 'native-recovered', 'firmware-copies', 'firmware-work', 'native-reads', 'joint-reviews']
+const workDirs = ['desktop', 'native', 'native-copies', 'native-recovered', 'firmware-copies', 'firmware-work', 'native-reads', 'joint-reviews', 'attachments', 'working-copies', 'samples']
 const dbpath = (root) => join(root, dbname)
 const write = (file, d) =>
   writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(d, null, 2) + '\n', {
@@ -516,13 +516,13 @@ function saveReadable(temp, d) {
     parts.push('', '【' + tag + '】', ...(lines.length ? lines : ['无新增内容']))
   write(join(temp, '打开阅读.txt'), '\ufeff' + parts.join('\r\n'))
 }
-function freezeGrants(root, rebind = null) {
+function freezeGrants(root, rebind = null, updating = false) {
   const store = new Store(root)
   try {
     for (const item of store.list()) {
       const p = store.read(item.id)
       if (p.pending?.state !== 'approved') continue
-      p.history.unshift({ ...p.pending, state: 'obsolete', why: '恢复归档不继承批准', retired: now() })
+      p.history.unshift({ ...p.pending, state: 'obsolete', why: updating ? '更新后请重新核对授权' : '恢复归档不继承批准', retired: now() })
       p.pending = {
         ...p.pending,
         id: randomUUID(),
@@ -530,7 +530,7 @@ function freezeGrants(root, rebind = null) {
         state: 'pending',
         epoch: (p.pending.epoch || 0) + 1,
       }
-      store.save(p, 'restore', '恢复归档，撤销旧批准')
+      store.save(p, updating?'upgrade':'restore', '撤销旧批准，请重新核对')
     }
   } finally {
     store.close()
@@ -548,7 +548,7 @@ function freezeGrants(root, rebind = null) {
       const j = JSON.parse(r.body)
       j.accept = false
       j.state = ['queued', 'paused'].includes(j.state) ? 'cancelled' : 'unknown'
-      j.reason = j.state === 'unknown' ? '回滚前未决，需原渠道对账，未重新派发' : '回滚，已撤销未发授权'
+      j.reason = j.state === 'unknown' ? '未决，需原渠道对账，未重新派发' : '已撤销未发授权'
       db.prepare('UPDATE bp_attempts SET state=?,body=? WHERE id=?').run(j.state, JSON.stringify(j), r.id)
       db.prepare("UPDATE bp_outbox SET status='closed' WHERE attempt=?").run(r.id)
       const row = db
@@ -562,7 +562,7 @@ function freezeGrants(root, rebind = null) {
         )
       }
     }
-    retireExtra(db,at)
+    retireExtra(db,at,updating)
     db.prepare('UPDATE bp_grants SET withdrawn=coalesce(withdrawn,?)').run(at)
     if (db.prepare("SELECT name FROM sqlite_master WHERE name='bp_native_plans'").get()) {
       for (const r of db
@@ -575,12 +575,12 @@ function freezeGrants(root, rebind = null) {
         if (v.grant) v.grant.withdrawn = at
         db.prepare('UPDATE bp_native_plans SET state=?,body=?,updated=? WHERE id=?').run(
           state,
-          JSON.stringify({ ...v, state, reason: '回滚前中止，请先复核副本' }),
+          JSON.stringify({ ...v, state, reason: '旧授权中止，请先复核副本' }),
           at,
           r.id,
         )
       }
-      for (const r of db.prepare('SELECT * FROM bp_native_plans').all()) {
+      if(!updating)for (const r of db.prepare('SELECT * FROM bp_native_plans').all()) {
         const j=JSON.parse(r.body)
         delete j.secret
         requireLocalCopy(j,root,db)
@@ -674,11 +674,19 @@ export async function rollback(upgraded, archive, recovered, exportPath) {
     release()
   }
 }
+// The updater must hold both writer locks throughout backup and validation.
+export function pauseForUpdate(root) {
+  return freezeGrants(root,null,true)
+}
 export async function backupCurrent(source, exportPath) {
+  check(existsSync(dbpath(source)), '未找到原资料库')
+  const release=claimWorkspace(source)
+  try{return await backupOwned(source,exportPath)}finally{release()}
+}
+export async function backupOwned(source, exportPath) {
   const [root,output]=separate(source,exportPath)
   check(existsSync(dbpath(root))&&!existsSync(output),'备份须指定已存在的库和全新输出目录')
-  const release=claimWorkspace(root)
-  try{
+  {
     const report=inspect(root)
     check(report.schema===6,'仅支持 0.6 库，请先完成旧版迁移')
     const temp=tmpFor(output),copy=join(temp,'v06')
@@ -704,7 +712,7 @@ export async function backupCurrent(source, exportPath) {
     equal(inspect(root),report)
     commit(temp,output)
     return info
-  }finally{release()}
+  }
 }
 export async function restoreExport(dir, target) {
   const [source, out] = separate(dir, target)

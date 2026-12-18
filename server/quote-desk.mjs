@@ -1,3 +1,4 @@
+import {lockQuotes} from './updates/library.mjs'
 // A separate operator process. No HTTP route can publish, select or grant a file.
 import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -68,6 +69,10 @@ export async function createDesk(root) {
     !existsSync(file),
     '该目录已有报价台会话。请先正常退出。若已异常退出，关闭旧报价台后把 quote-desk.session.json 另存再重开。',
   )
+  const releaseQuoteLock=lockQuotes(root)
+  try{return await openDesk(root,file,releaseQuoteLock)}catch(e){releaseQuoteLock();throw e}
+}
+async function openDesk(root,file,releaseQuoteLock){
   const secret = randomBytes(32).toString('hex')
   let preview,
     allow = null
@@ -148,7 +153,10 @@ export async function createDesk(root) {
     server.close()
     throw e
   }
+  let closed=false
   function close() {
+    if(closed)return
+    closed=true
     withdraw('关闭服务')
     server.close()
     server.closeAllConnections()
@@ -158,6 +166,7 @@ export async function createDesk(root) {
       readFileSync(file, 'utf8') === JSON.stringify(token)
     )
       unlinkSync(file)
+    releaseQuoteLock()
   }
   return {
     select,

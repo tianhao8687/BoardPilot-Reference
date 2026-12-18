@@ -1,3 +1,4 @@
+import {useContinuation} from './useContinuation'
 import './feel.css'
 import {useInspection,InspectionHeader,InspectionDetail} from './Inspection'
 import {useAssignments,Providers,PlanDialog,WorkQueue}from'./Assignments'
@@ -77,7 +78,7 @@ function LeftSide(){
     <div className="dSideBottom">
       <button onClick={()=>pop('tools')}><LayoutGrid size={16}/>工程工具</button>
       <button onClick={()=>pop('settings')}><SlidersHorizontal size={16}/>连接与资料</button>
-      <button className="dLocal" onClick={()=>open('history')}><i className="good"/>本地工作区 <span className="dGrow"/><History size={14}/></button>
+      <button className="dLocal" aria-label="本地工作区" onClick={()=>open('history')}><i className="good"/>本地工作区 <span className="dGrow"/><small>v{process.env.BOARDPILOT_VERSION}</small></button>
     </div>
   </aside>
 }
@@ -189,6 +190,7 @@ export function Workbench({fatal}) {
   const showLeft=compact?drawer:left
   const [parallel,setParallel]=useState(false)
   const inspection=useInspection(group,reader)
+  useContinuation(app,store,inspection,reader,composer)
   const peek=inspection.entry
   const keepDrawing=!!peek&&ui?.pinned&&!small&&['pcb','sch'].includes(ui.tab)
   const showRight=!!peek||!parallel&&(!small?ui?.right||enlarged:smallPane==='drawing')

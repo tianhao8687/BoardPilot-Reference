@@ -28,9 +28,10 @@ export function Drawing({hidden,pinned}){
   const memoryKey=JSON.stringify([p.id,p.board,p.rev,p.variant,group.thread.id,requested,persisted.tab,persisted.sheet,persisted.target])
   const capture=()=>captureView(frame.current,controller.current,p.g?.parts)
   useLayoutEffect(()=>{
+    desk.current.finishAnnotations=async()=>{await noteQueue.current;return !noteError&&!controller.current?.conflict}
     inspection.capture.current=capture
-    return ()=>{inspection.capture.current=null}
-  },[p,inspection.capture])
+    return ()=>{inspection.capture.current=null;delete desk.current.finishAnnotations}
+  },[p,inspection.capture,noteError])
   useLayoutEffect(()=>{
     if(!boot||!visible||peek||!spot||busy||error)return
     // Layout effects for the next conversation can run before its drawing opens.

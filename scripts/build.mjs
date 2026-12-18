@@ -1,3 +1,4 @@
+import {bundle,writeRecord,versionAt} from '../server/updates/release.mjs'
 import { build } from 'esbuild'
 import { copyFileSync, mkdirSync } from 'node:fs'
 mkdirSync('dist', { recursive: true })
@@ -10,6 +11,7 @@ await build({
   jsx: 'automatic',
   logLevel: 'info',
   legalComments: 'external',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.BOARDPILOT_VERSION': JSON.stringify(versionAt(process.cwd())), 'process.env.NODE_ENV': '"production"' },
 })
 for (const item of ['index.html', 'logo.svg']) copyFileSync('src/' + item, 'dist/' + item)
+writeRecord('dist/boardpilot.json',bundle())

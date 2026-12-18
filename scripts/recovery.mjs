@@ -84,9 +84,9 @@ export const extraSections=d=>[
  ['经验与撤回',d.lessons.map(v=>[v.title,v.events.map(e=>e.action).join(' → '),v.attachment].join('　'))]
 ]
 const pathKey=name=>sha(process.platform==='win32'?resolve(name).toLowerCase():resolve(name))
-export function retireExtra(db,at){
+export function retireExtra(db,at,updating=false){
  const has=t=>db.prepare('SELECT name FROM sqlite_master WHERE type=? AND name=?').get('table',t)
- if(has('options'))for(const option of db.prepare("SELECT key,json FROM options WHERE key LIKE 'pilot-reviews:%'").all()){
+ if(!updating&&has('options'))for(const option of db.prepare("SELECT key,json FROM options WHERE key LIKE 'pilot-reviews:%'").all()){
     const rows=archivePilots(JSON.parse(option.json),option.key.slice('pilot-reviews:'.length),at)
     db.prepare('UPDATE options SET json=? WHERE key=?').run(JSON.stringify(rows),option.key)
  }
@@ -103,13 +103,13 @@ export function retireExtra(db,at){
     db.prepare('UPDATE bp_tool_checks SET state=?,body=? WHERE id=?').run(r.state,JSON.stringify(r),r.id)
  }
  // Keep identifiers for reconciliation. A recovered record is never a resume handle.
- for(const row of db.prepare('SELECT id,body FROM bp_attempts').all()){
+ if(!updating)for(const row of db.prepare('SELECT id,body FROM bp_attempts').all()){
     const j=json(row)
     j.accept=false;j.workspace=null;j.recoveredAt??=at
     db.prepare('UPDATE bp_attempts SET body=? WHERE id=?').run(JSON.stringify(j),j.id)
  }
  if(has('bp_provider'))db.exec('DELETE FROM bp_provider')
- if(has('bp_commands')){
+ if(!updating&&has('bp_commands')){
     // Preserve the command ID as a tombstone. A delayed old client sees a clear refusal.
     db.prepare("UPDATE bp_commands SET body=?").run(JSON.stringify({retiredOnRestore:true,at}))
  }

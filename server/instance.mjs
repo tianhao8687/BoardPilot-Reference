@@ -5,6 +5,7 @@ import {lstatSync,readFileSync,readdirSync,realpathSync,statSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
+import {bundle,sameBundle,hash} from './updates/release.mjs'
 
 function directory(dir){
  const full=realpathSync.native(dir)
@@ -37,17 +38,22 @@ export function fingerprint(data){
  const keys=[digest(work),digest(work+release),digest(work+release+JSON.stringify(config))]
  return nonce=>keys.map(k=>createHmac('sha256',k).update(nonce).digest('hex'))
 }
-export function probe(req,res,sign){
+export function probe(req,res,sign,runtime){
  const value=req.headers['x-boardpilot-probe']
  if(!/^[a-f0-9]{48}$/.test(value||'')){
    res.writeHead(400)
  }else{
+   if(runtime){
+     res.setHeader('X-BoardPilot-Version',runtime.version)
+     res.setHeader('X-BoardPilot-JS',runtime.js)
+     res.setHeader('X-BoardPilot-CSS',runtime.css)
+   }
    res.writeHead(204,{'X-BoardPilot-Match':sign(value).join('.')})
  }
  res.end()
 }
-async function verifyRunning(data,port){
- let message='端口已被其他服务或旧版本占用。'
+export async function verifyRunning(data,port){
+ let message='端口已被其他服务或旧版本占用。运行版本待确认。'
  try{
    const origin='http://127.0.0.1:'+port
    const nonce=randomBytes(24).toString('hex')
@@ -55,16 +61,30 @@ async function verifyRunning(data,port){
      headers:{origin,'x-boardpilot-probe':nonce}})
    const value=r.headers.get('x-boardpilot-match')
    if(r.status===204&&/^[a-f0-9]{64}(?:\.[a-f0-9]{64}){2}$/.test(value||'')){
-      message='端口上是另一份安装或资料目录。'
+      message='端口上是另一份安装或资料目录。'+(r.headers.has('x-boardpilot-version')?'':'运行版本待确认。')
       const expected=fingerprint(data)(nonce)
       const seen=value.split('.')
       const diff=expected.findIndex((x,i)=>x!==seen[i])
-      if(diff===-1)return
-      if(diff===1)message='运行中的工作台与当前代码版本不同。'
+      if(diff===-1){
+        const running={version:r.headers.get('x-boardpilot-version'),css:r.headers.get('x-boardpilot-css'),js:r.headers.get('x-boardpilot-js')}
+        message=running.version?'运行中的脚本、样式或服务版本与已准备版本不同。':'运行版本待确认，请先保存并正常关闭旧工作台。'
+        if(sameBundle(running,bundle())){
+          await checkAssets(origin,running)
+          return running
+        }
+      }
+      if(diff===1)message='运行中的工作台与当前代码版本不同。'+(r.headers.get('x-boardpilot-version')?'正在运行 v'+r.headers.get('x-boardpilot-version')+'。':'运行版本待确认。')
       if(diff===2)message='运行中的工作台连接模式或模型测试设置不同。'
    }
  }catch{}
  throw Object.assign(Error(message+'未切换工程。请保留原窗口，使用独立目录和端口，或在保存后关闭原服务再启动。'),{code:'BP_PORT_MISMATCH'})
+}
+
+export async function checkAssets(origin,runtime){
+ for(const ext of ['js','css']){
+   const file=await fetch(origin+'/app.'+ext,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6000)})
+   if(!file.ok||hash(new Uint8Array(await file.arrayBuffer()))!==runtime[ext])throw Error('运行中的网页脚本或样式不符，未开放编辑')
+ }
 }
 
 // Bind first. An occupied port must never open or migrate the requested database.

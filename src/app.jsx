@@ -61,7 +61,7 @@ const nonce = document.querySelector('meta[name="session"]').content
 async function api(cmd, id, seq, body, threadId) {
   const r = await fetch('/api', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Pilot': nonce },
+    headers: { 'Content-Type': 'application/json', 'X-Pilot': nonce,...(cmd==='updates'&&body?.op==='local'?{'X-BoardPilot-Archive':'1'}:{}) },
     body: JSON.stringify({ cmd, id, seq, body, threadId }),
     keepalive: cmd === 'thread' && body?.op === 'save' && JSON.stringify(body).length < 19000,
   })
@@ -95,6 +95,7 @@ function App() {
     O({ key, ...options })
   }
   function close() {
+    if(desk.current.switching)return
     O(null)
     T(null)
   }
@@ -114,6 +115,15 @@ function App() {
       const state = await api(id ? 'state' : 'launch', id)
       if (ticket === serial.current) {
         if(!id){
+          if(state.runtime&&state.runtime.version!==process.env.BOARDPILOT_VERSION)throw Error('界面与服务版本不一致，请从启动入口重新打开。')
+          desk.current.continuation=state.continuation
+          if(state.updateNotice&&!state.updateNotice.history){
+            const key='boardpilot.seen.'+state.updateNotice.at
+            if(!sessionStorage.getItem(key)){
+              toast(state.updateNotice.text,!state.updateNotice.ok)
+              sessionStorage.setItem(key,'1')
+            }
+          }
           // Resolve historical tool bookmarks by page only. Never replay commands or approvals.
           const query=new URLSearchParams(location.search)
           const named=query.get('page')||location.hash.replace(/^#\/?/,'')
@@ -126,7 +136,7 @@ function App() {
               state.nav={...state.nav,page}
               showTools(true)
             }
-          }else if(state.entry==='review')showTools(true)
+          }else if(state.entry==='review'&&!state.continuation)showTools(true)
         }
         D(state)
         F('')
