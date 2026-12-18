@@ -1,6 +1,7 @@
-import {AssignmentOutcome,Concern,taskStatus,focusTask} from './Outcomes'
+import {review,progress,livePhase} from '../core/findings.mjs'
+import {AssignmentOutcome,Concern,taskStatus,focusTask,StockLines,Findings,usePriceClock} from './Outcomes'
 import {requirements,engineeringText} from '../core/request.mjs'
-import {PinLink,EvidenceLink} from './Inspection'
+import {PinLink,EvidenceLink,ObjectDetail} from './Inspection'
 import {Materials} from './Materials'
 import {requestedBus} from '../core/signal-scope.mjs'
 import{ImportTemplate,ExportTemplate}from'./Portable'
@@ -30,7 +31,7 @@ export function useAssignments(store,active){
      const session=state.providers.map(v=>[v.provider,v.status,v.alias].join('/')).join('|')
      if(ctx.session&&ctx.session!==session)ctx.events=[]
      ctx.session=session
-     const attention=state.list.flatMap(r=>r.items.filter(t=>t.role==='signal'||t.native||t.attempts[0]?.state==='unknown')
+     const attention=state.list.flatMap(r=>r.items.filter(t=>t.role==='signal'||t.role==='procurement'||t.native||t.attempts[0]?.state==='unknown')
         .map(t=>[r.id,r.successor,t.id,t.epoch,t.state,t.attempts[0]?.state,t.result?.proof].join('/'))).join('|')
      if(ctx.attention!==undefined&&ctx.attention!==attention)refreshAgenda()
      ctx.attention=attention
@@ -395,7 +396,9 @@ function Requirement({t,Purchase,archived}){
  const {assignments:a}=useDesk()
  const [open,O]=useState(''),[note,N]=useState('caution')
  const j=t.attempts[0]
- const fresh=t.state!=='stale'&&!archived
+ usePriceClock(t.role==='procurement'?t.result?.rows||[]:[])
+ const outcome=review(t)
+ const fresh=t.state!=='stale'&&!archived&&!t.restricted&&!j?.restricted
  const live=j&&['queued','stopping','sending','running','unknown','paused'].includes(j.state)
  const active=j&&['queued','sending','running','stopping'].includes(j.state)
  const last=j&&a.events.filter(e=>e.attempt===j.id).at(-1)
@@ -410,16 +413,16 @@ function Requirement({t,Purchase,archived}){
  }
  function flip(k){O(k===open?'':k)}
  const pinRows=t.role==='signal'?(result?.evidence||result?.checks):null
- const conflicts=pinRows?.filter(row=>row.state==='conflict').length
- const jLabel=archived?'历史记录':!fresh?'已失效':conflicts?'已核对 · '+conflicts+' 处冲突':t.adopted||t.inherited?.adopted?'已采纳':status[live?j.state:t.state]
+ const conflicts=outcome.conflicts
+ const jLabel=archived?'历史记录':t.restricted||j?.restricted?'无权查看':!fresh?'已失效':outcome.stock.length&&outcome.checked?'已核对':conflicts?'已核对 · '+conflicts+' 处冲突':t.adopted||t.inherited?.adopted?'已采纳':status[live?j.state:t.state]
  const prior=j?.provider==='codex'&&!j.binding&&j.turn&&j.remote&&!t.transfers?.some(k=>k.prior===j.id)
  return <section className="waItem" tabIndex={-1} data-item={t.id} aria-label={t.title} data-state={t.state} data-attempt={j?.state}>
     <div className="dRow">
-      {active?<LoaderCircle className="dSpin" size={16}/>:t.state==='verified'&&!conflicts&&fresh?<CircleCheck className="waGreen" size={16}/>:<Clock size={15}/>}
+      {active?<LoaderCircle className="dSpin" size={16}/>:t.state==='verified'&&!outcome.open&&fresh?<CircleCheck className="waGreen" size={16}/>:<Clock size={15}/>}
       <b>{t.title}</b><span className="dFine">{names[t.provider]}</span><span className="dGrow"/>
-      <span className={conflicts?'waAlert':!fresh?'dFine':t.state==='verified'?'waGreen':['blocked','stale'].includes(t.state)?'waAlert':'dFine'}>{conflicts&&fresh?<PinLink rows={pinRows} task={t}/>:jLabel}</span>
+      <span className={outcome.open?'waAlert':!fresh?'dFine':t.state==='verified'?'waGreen':['blocked','stale'].includes(t.state)?'waAlert':'dFine'}>{conflicts&&fresh?<PinLink rows={pinRows} task={t}/>:jLabel}</span>
     </div>
-    {fresh&&<Concern t={t}/>}
+    {!archived&&(fresh||outcome.stock.length>0)&&<Concern t={t}/>}
     {(t.reason||j?.reason)&&<div className="dFine">{t.reason||j.reason}</div>}
     {t.inherited&&<small>沿用原核验 {short(t.inherited.proof)}　{t.inherited.adopted?'原记录已采纳':'未授予写入权'}　原运行 {short(t.inherited.attempt)}</small>}
     {t.reused&&<div className="dFine">依赖资料未变，保留以上复算结果。</div>}
@@ -508,8 +511,7 @@ function Brief({r}){
        {receipt.positions.map(t=><div key={t.id}><b>{t.name}</b><span>{mm(t.from.x)} → {mm(t.readback.x)} mm</span><small>偏差 {t.error} µm</small></div>)}
        <div><b>新增问题</b><span>规则 {receipt.drc.added}　飞线 {receipt.rats.added}</span><small>副本 {short(receipt.result)}</small></div>
     </div>:<div className="waAlert">{v.note}</div>}
-    {v.supply.slice(0,4).map((t,i)=><div key={i} className="waBill"><b>{t.ref} · {t.lot} {t.unit}</b>　需 {t.demand??'未知'}，库存 {t.stock??'未知'}，缺口 {t.gap??'未知'}　{t.exercise?<b className="waAlert">离线练习</b>:t.expired?'报价过期':'本机资料'}</div>)}
-    {v.supply.length>4&&<small>其余 {v.supply.length-4} 条见下方采购明细</small>}
+    {!r.successor&&<Findings items={r.items}/>}
     {(v.open.length>0||v.conflicts>0)&&<div className="waAlert">{[v.conflicts?v.conflicts+' 处引脚冲突未处理':'',...v.open.map(t=>names[t.provider]+' · '+t.title+' 未完成')].filter(Boolean).join('　')}</div>}
     <small>{v.verified?'原件、网络、安装孔与物料核对未变。':''}本单未改固件、未下单，未获生产许可。</small>
     <div className="dActions">
@@ -565,13 +567,71 @@ export function Assignment({r,Purchase}){
 
 const category={attention:'待我确认',active:'进行中',all:'全部',closed:'已核验'}
 function labelFor(t){
- if(t.phase==='unknown')return '先对账'
- if(t.state==='stale')return '已失效'
- if(t.conflicts)return t.conflicts+' 处冲突'
- if(t.copy)return '已核验副本'
  if(t.phase==='stopping')return '等待停止回执'
+ if(t.phase==='unknown')return '状态未知 · 先对账'
+ if(['failed','rejected'].includes(t.phase))return status[t.phase]
+ if(t.restricted)return '无权查看'
+ if(t.state==='stale')return '已失效 · 待复核'
+ if(t.conflicts)return '已核对 · '+t.conflicts+' 处冲突'
+ if(t.copy)return '已核验副本'
+ if(t.assessment?.checked&&t.role==='procurement')return t.assessment.open?'已核对 · 待处理':'已核对'
  if(t.state==='planned'&&['codex','workbuddy'].includes(t.provider))return '待授权'
  return status[t.state==='active'?t.phase:t.state]||status[t.state]||'需核对'
+}
+function QueueQuote({request,close}){
+ const {api,p}=useApp(),{group}=useDesk()
+ const dialog=useRef(),[value,V]=useState(),[error,E]=useState('')
+ const {r,t,f,trigger}=request
+ useLayoutEffect(()=>{
+   let keep=true
+   const el=dialog.current
+   el.showModal()
+   const pointer={project:p.id,board:p.board,doc:p.g?.doc??null,revision:p.rev,variant:p.variant,stamp:group.stamp,
+      thread:r.thread,item:t.id,attempt:t.attempt,epoch:t.epoch,input:t.input,kind:'price',key:f.offer.ref,
+      hash:f.offer.file,lot:f.lot,part:f.row.part,record:f.row.line}
+   api('inspectReference',p.id,p.seq,pointer).then(data=>{
+      if(!keep)return
+      if(data.kind!=='price'||data.project!==p.id||data.thread!==r.thread||data.stamp!==group.stamp||data.gap!==f.gap)
+        return E('报价条件已变，请刷新待办后复核。')
+      V(data)
+   }).catch(err=>{if(keep)E(err.message)})
+   return()=>{keep=false;el.close();if(trigger.isConnected)trigger.focus({preventScroll:true})}
+ },[])
+ return <dialog ref={dialog} className="deskDialog waDialog bpQueueQuote" aria-label="缺口与报价原行"
+   onCancel={e=>{e.preventDefault();close()}}><div>
+   <button type="button" className="ixBack" aria-label="返回待处理" onClick={close}>← 返回待处理</button>
+   <p>{r.original}</p>
+   {error?<div role="alert">{error}</div>:value?<ObjectDetail r={value}/>:<p role="status">正在核对报价原行…</p>}
+ </div></dialog>
+}
+function QueueTasks({r,filter,busy,locate,peek,interrupt}){
+ const urgent=t=>t.assessment?.open||livePhase(t.phase)||['unknown','failed','rejected'].includes(t.phase)||
+    ['failed','checking','blocked','stale'].includes(t.state)||t.state==='planned'&&['codex','workbuddy'].includes(t.provider)
+ const primary=r.tasks.filter(urgent)
+ const fold=filter==='attention'&&primary.length>0
+ const render=t=>{
+   const open=urgent(t)
+   const stock=t.assessment?.stock||[]
+   const facts=stock.map(f=>f.validUntil&&Date.now()>=f.validUntil?{label:'报价时间已变，待复核',open:true}:f)
+   const stop=livePhase(t.phase)&&t.phase!=='stopping'&&!r.archived&&!r.successor
+   return <React.Fragment key={t.id}>
+     {facts.length>0&&<div className="bpQueueStock"><StockLines task={t} facts={facts}
+       peek={(trigger,t,f)=>peek({trigger,t,f,r})}/></div>}
+     <button type="button" className="dRow" disabled={!!busy} data-queue-item={t.id} onClick={()=>locate(r,t.id)}>
+       <span>{t.title}</span><small>{names[t.provider]}</small><span className="dGrow"/>
+       <span className={open?'waAlert':t.copy||t.state==='verified'?'waGreen':''}>{labelFor(t)}</span>
+       <ArrowRight size={14}/>
+     </button>
+     {stop&&<button type="button" className="dOutline" disabled={!!busy} onClick={()=>interrupt(r,t)}>
+       <Square size={13}/>{['paused','queued'].includes(t.phase)?'取消派发':['codex','workbuddy'].includes(t.provider)?'停止本地接纳':'中断任务'}</button>}
+   </React.Fragment>
+ }
+ return <>
+   {!r.successor&&<div className="bpQueueCount">{progress(r.tasks.map(t=>t.assessment))}</div>}
+   <div className="waTaskLines">{(fold?primary:r.tasks).map(render)}</div>
+   {fold&&primary.length<r.tasks.length&&<details className="bpRecords"><summary>其他 {r.tasks.length-primary.length} 项任务</summary>
+     <div className="waTaskLines">{r.tasks.filter(t=>!urgent(t)).map(render)}</div></details>}
+ </>
 }
 export function WorkQueue(){
  const {assignments:a,pop,choose,manage,savedVersion}=useDesk()
@@ -580,6 +640,13 @@ export function WorkQueue(){
  const [filter,F]=useState(initial?.filter||'attention'),[search,S]=useState(initial?.search||''),[offset,O]=useState(initial?.offset||0)
  const [value,V]=useState(),[problem,P]=useState(''),[refresh,R]=useState(0)
  const restore=useRef(initial?.scroll||0)
+ const [peek,showQuote]=useState(null)
+ useEffect(()=>{V(undefined);showQuote(null)},[p.id,p.seq])
+ async function interrupt(r,t){
+   const done=await a.act('interrupt',{thread:r.thread,item:t.id,attempt:t.attempt,epoch:t.epoch})
+   if(!done)P('未收到中断回执，请打开原委托核对。')
+   R(n=>n+1)
+ }
  const close=()=>{delete desk.current.batchReturn;pop('')}
  function save(){
    desk.current.inbox={project:p.id,filter,search,offset,scroll:modal.current?.firstElementChild?.scrollTop||0}
@@ -601,11 +668,17 @@ export function WorkQueue(){
    async function read(){
      try{
        const r=await a.remote('inbox',{filter,search,offset})
-       if(active){V(r);P('');if(r.counts.active)timer=setTimeout(read,2400)}
+       if(active){
+         V(r);P('')
+         const delay=Math.min(r.counts.active?2400:Infinity,r.nextChange?Math.max(30,r.nextChange-Date.now()+25):Infinity)
+         if(Number.isFinite(delay))timer=setTimeout(read,Math.min(delay,2147483647))
+       }
      }catch(e){if(active)P(e.message)}
    }
    timer=setTimeout(read,search?180:0)
-   return()=>{active=false;clearTimeout(timer)}
+   const notice=e=>{if(e.key==='boardpilot.access.changed'){V(undefined);showQuote(null);R(n=>n+1)}}
+   window.addEventListener('storage',notice)
+   return()=>{active=false;clearTimeout(timer);window.removeEventListener('storage',notice)}
  },[p.id,p.seq,filter,search,offset,refresh])
  function clear(){V(undefined);restore.current=0;O(0)}
  async function locate(r,item){
@@ -643,7 +716,8 @@ export function WorkQueue(){
    <div><HeaderRow title="待处理" close={()=>{save();close()}}/>
     <div className="waForm">
       <div className="waFilters" role="group" aria-label="待办状态">{Object.entries(category).map(([k,name])=>
-        <button key={k} aria-pressed={k===filter} onClick={()=>{if(k!==filter){clear();F(k)}}}>{name}</button>)}
+        <button key={k} aria-pressed={k===filter} onClick={()=>{if(k!==filter){clear();F(k)}}}>{name}
+          {k==='active'&&value?.counts.active>0&&<span aria-hidden="true"> ({value.counts.active})</span>}</button>)}
         <span className="dGrow"/><Icon icon={RefreshCw} label="刷新待办" onClick={()=>{refreshAgenda();R(n=>n+1)}}/>
       </div>
       <input type="search" aria-label="搜索委托" placeholder="搜索原话、对话标题、执行者或任务编号" value={search} onChange={e=>{clear();S(e.target.value)}}/>
@@ -660,12 +734,7 @@ export function WorkQueue(){
       {value?.list.map(r=><div key={r.id} className="waQueueRow" data-queue={r.id}>
         <div className="dRow"><small>{r.title}　·　{stamp(r.at)}</small><span className="dGrow"/>{r.archived===1&&<small>已归档</small>}</div>
         <b>{r.original}</b>{r.successor&&<small>已接续 · 原委托保留历史</small>}
-        <div className="waTaskLines">{r.tasks.map(t=><button className="dRow" key={t.id} disabled={!!busy}
-          data-queue-item={t.id} onClick={()=>locate(r,t.id)}>
-          <span>{t.title}</span><small>{names[t.provider]}</small><span className="dGrow"/>
-          <span className={t.conflicts||t.phase==='unknown'?'waAlert':t.copy||t.state==='verified'?'waGreen':t.state==='stale'||t.state==='blocked'?'waAlert':''}>{labelFor(t)}</span>
-          <ArrowRight size={14}/>
-        </button>)}</div>
+        <QueueTasks {...{r,filter,locate,interrupt}} busy={busy||a.busy} peek={q=>showQuote({...q,seq:p.seq,project:p.id})}/>
         <button className="dLink" onClick={()=>locate(r,r.archived?r.tasks.find(v=>v.state!=='verified')?.id:null)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>
       </div>)}
       {(offset>0||value?.more)&&<div className="dActions">
@@ -682,5 +751,6 @@ export function WorkQueue(){
       <ImportTemplate key={p.id+p.seq} close={close}/>
     </div>
    </div>
+   {peek&&peek.seq===p.seq&&peek.project===p.id&&<QueueQuote request={peek} close={()=>showQuote(null)}/>}
  </dialog>
 }

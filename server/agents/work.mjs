@@ -1,3 +1,4 @@
+import {review,livePhase} from '../../core/findings.mjs'
 import {readSource} from '../references.mjs'
 import{busInputs,stageInputs,commitInputs}from'./materials.mjs'
 import {currentCodex,canSeeJob,publicAttempt,localOnly,identityNote,visibleEvent} from './account-view.mjs'
@@ -283,36 +284,48 @@ export class Work{
    const search=typeof d.search==='string'?d.search.trim().slice(0,80).toLowerCase():''
    const rows=db.all("SELECT r.id,r.thread,r.at,json_extract(r.body,'$.plan.source') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=? ORDER BY r.rowid DESC",p.id)
    const counts={all:0,active:0,attention:0,closed:0},services=available(db,this.buddy)
-   const list=[]
+   const list=[],identity=currentCodex(db),current=snapshot(p)
+   let nextChange=null
    for(const r of rows){
-      const tasks=db.all('SELECT q.id,q.role,q.state,q.epoch,q.provider,json_extract(q.body,\'$.title\') AS title,a.state AS phase, a.id AS attempt FROM bp_requirements q LEFT JOIN bp_attempts a ON q.id=a.requirement AND q.epoch=a.epoch WHERE q.request=? ORDER BY q.rowid',r.id)
-      if(search&&![r.title,r.original,r.id,...tasks.flatMap(a=>[a.provider,a.title,a.attempt])].some(x=>x?.toLowerCase().includes(search)))continue
-      const v=findReq(db,p.id,r.id)
-      const rows=db.all('SELECT body FROM bp_requirements WHERE request=?',r.id).map(body)
-      const stale=rows.filter(i=>i.input!==stateKey(db,p,i,v)).map(i=>i.id)
-      const later=successor(db,p.id,r.id)
-      for(const q of tasks){
-         if(stale.includes(q.id))q.state='stale'
-         else if(!q.attempt&&['codex','workbuddy'].includes(q.provider)){
-            const entry={...q}
-            refreshAvailability(entry,v,services,this.buddy)
-            q.state=entry.state
-         }
-      }
-      const items=rows.map(i=>({...i,state:tasks.find(q=>q.id===i.id)?.state}))
-      const view=summary(db,p,{...v,items,successor:later})
-      for(const task of tasks){
-        const t=items.find(i=>i.id===task.id)
-        if(view?.verified&&['layout','silk'].includes(task.role))task.copy=true
-        if(task.role==='signal'&&['verified','checking'].includes(task.state))task.conflicts=(t?.result?.evidence||t?.result?.checks||[]).filter(row=>row.state==='conflict').length
-      }
-      const active=tasks.some(q=>q.state==='active'||['sending','queued','running','stopping'].includes(q.phase))
-      const complete=!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.conflicts)
-      const group=active?'active':complete?'closed':'attention'
-      counts[group]++;counts.all++
+      const v=findReq(db,p.id,r.id),later=successor(db,p.id,r.id)
+      const items=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',r.id).map(body)
+      const tasks=items.map(t=>{
+        const row=db.one('SELECT body FROM bp_attempts WHERE requirement=? AND epoch=?',t.id,t.epoch)
+        const attempt=row?body(row):null
+        const source=t.inherited?findAttempt(db,p.id,t.inherited.attempt):attempt
+        const restricted=!!source&&!canSeeJob(source,identity,this.buddy)
+        if(!attempt)refreshAvailability(t,v,services,this.buddy)
+        if(t.input!==stateKey(db,p,t,v)||v.baseline.id!==current.id&&['layout','silk'].includes(t.role))t.state='stale'
+        const {id,role,state,epoch,provider,title}=t
+        const task={id,role,state,epoch,provider,title,phase:attempt?.state,attempt:attempt?.id,restricted}
+        if(later)return task
+        const result=review({...t,restricted,attempts:attempt?[attempt]:[]})
+        for(const fact of result.stock){
+          if(fact.validUntil&&(!nextChange||fact.validUntil<nextChange))nextChange=fact.validUntil
+        }
+        if(result.stock.some(f=>f.row)&&source&&!restricted){
+          task.input=t.input
+          task.attempt=source.id
+        }
+        return {...task,assessment:result,conflicts:result.conflicts}
+      })
+      if(search&&![r.title,r.original,r.id,...tasks.flatMap(a=>[a.provider,a.title,a.attempt,
+        ...(a.assessment?.stock.flatMap(f=>[f.label,...(f.refs||[])])||[])])].some(x=>x?.toLowerCase().includes(search)))continue
+      const view=summary(db,p,{...v,items:items.map((t,i)=>({...t,restricted:tasks[i].restricted})),successor:later})
+      if(view?.verified)for(const t of tasks)if(['layout','silk'].includes(t.role))t.copy=true
+      const active=tasks.some(q=>q.state==='active'||livePhase(q.phase))
+      const complete=!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.assessment?.open)
+      const group=active?'active':later?'history':complete?'closed':'attention'
+      if(group!=='history')counts[group]++
+      counts.all++
       if(!Object.hasOwn(counts,d.filter)||d.filter==='all'||group===d.filter)list.push({...r,tasks,group,successor:later})
    }
-   return {list:list.slice(offset,offset+30),more:offset+30<list.length,offset,counts}
+   if(d.filter==='attention')list.sort((a,b)=>priority(b)-priority(a))
+   function priority(r){
+     return r.tasks.some(t=>t.assessment?.open||['unknown','failed','rejected'].includes(t.phase))?2:
+       r.tasks.some(t=>['blocked','stale','checking'].includes(t.state))?1:0
+   }
+   return {list:list.slice(offset,offset+30),more:offset+30<list.length,offset,counts,nextChange}
  }
  list(p,d){
    const db=this.db
@@ -349,7 +362,7 @@ export class Work{
          reused:!stale&&changed&&t.state==='verified',attempts}
      })
      const r={...req,successor:successor(db,p.id,req.id),items,complete:!req.plan.unknown.length&&items.length>0&&items.every(t=>t.state==='verified'&&!t.restricted&&
-       !(t.role==='signal'&&(t.result?.checks||t.result?.evidence||[]).some(row=>row.state==='conflict')))&&closedScope(req)}
+       !review(t).open)&&closedScope(req)}
      return {...r,summary:summary(db,p,r)}
    })
    const events=db.all('SELECT e.* FROM bp_events e JOIN bp_requests r ON r.id=e.request WHERE e.project=? AND r.thread=? AND e.seq>? ORDER BY seq LIMIT 400',p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
@@ -436,7 +449,7 @@ export class Work{
      check(t.input===stateKey(db,p,t,req),'STALE_BASE · 资料已经变化')
      const note=publicError(clean(d.reason,'转交原因',240))
      const rows=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',req.id).map(body)
-     const remaining=rows.filter(v=>v.id===t.id||v.state!=='verified'||v.input!==stateKey(db,p,v,req)).map(v=>v.key)
+     const remaining=rows.filter(v=>v.id===t.id||v.state!=='verified'||review(v).open||v.input!==stateKey(db,p,v,req)).map(v=>v.key)
      const summary={id:id(),from:t.provider,to:d.provider,at:now(),note,original:publicError(req.plan.source,2500),remaining,
        refusal:t.reason?publicError(t.reason):null,evidence:req.refs.map(v=>({type:v.type,docId:publicError(v.docId||''),objectId:v.objectId,hash:v.fileHash})),
        epoch:t.epoch,request:req.id,material:t.context?jsonHash(t.context):null,adoption:false,grant:false,scope:'local',

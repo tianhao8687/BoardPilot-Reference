@@ -2,11 +2,11 @@
 
 在同一个工程里安排任务、对照嘉立创原理图和 PCB、复核引脚和备料，把经过确认的变更交给下一步。
 
-**v0.7.6 公开参考版**。独立项目。内置公开设计和教学数据，适合本机评审，不可直接投产。
+**v0.7.7 公开参考版**。独立项目。内置公开设计和教学数据，适合本机评审，不可直接投产。
 
 ![真实运行截图。左侧选中 Qwiic 工程，中间核对 J2 与 BUS2 的位移和 C8 缺料，右侧为 PCB](docs/img/workbench.png)
 
-本版更新　[**更新后接着工作**](docs/v0.7.6.md)　从「本地工作区」查看运行版本、选择更新包、更新并重启。
+本版更新　[**区分核算进度和缺料问题**](docs/v0.7.7.md)　核算完成后仍能在「待处理」找到缺料。点缺口数字查看算式和来源行。
 
 ## 快速启动
 
@@ -57,6 +57,7 @@ npm run start:offline
 | npm run examples | K3 至 K6 的固件差异、报价、复测和交接输出 |
 | npm run check:names | 校验前后端文件中的语法、未声明变量和部分参数错误 |
 | npm run verify:upgrade | [更新与资料继承 A1–A8](docs/v0.7.6.md)。需要 Chrome 和完整 Git 历史 |
+| npm run ui:findings | 核算、待处理、报价原行及三种视图 |
 | npm run ui:feel | [返回、视野、窄屏和乱序响应](docs/v0.7.5.md)。需要 Chrome，追加 -- desktop 可单独检查桌面 |
 | npm run ui:workbench | GH07。需安装 Chrome，在新工作区执行上述委托、重启和截图 |
 | npm run ui:inputs | 桌面补资料。追加 -- --phone 可用 390 像素视窗复核 |

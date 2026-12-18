@@ -25,3 +25,21 @@
 .bpOutdated{color:var(--d-help)}
 .bpRecords .waHeading{margin-top:8px}
 .bpRecords .dRow{flex-wrap:wrap}
+.bpStock{min-width:0;line-height:1.6;overflow-wrap:anywhere}
+.bpStock.bpNeeds{color:#8d420c}
+.bpStock .ixLink{font-size:inherit}
+.bpStock .bpSources .ixLink{font-size:12px}
+.bpCount span,.bpQueueCount{color:#405471;font-weight:500;font-size:13px}
+.bpQueueStock{font-size:16px;font-weight:600}
+.bpQueueStock .ixLink{font-weight:700}
+.waQueueRow .bpRecords{margin:0}
+.bpQueueQuote .ixDetail{padding:8px 0;max-height:none;overflow:visible}
+.bpQueueQuote p{overflow-wrap:anywhere}
+.bpQueueQuote .ixCode pre{max-width:100%;overflow:auto}
+@media(max-width:570px){
+ .bpCount{gap:2px 8px}
+ .bpCount span{flex-basis:100%}
+ .bpFindings{font-size:15px;padding-left:9px;gap:6px}
+ .bpQueueStock .ixLink{min-width:40px;min-height:38px}
+ .bpStock .bpCaption{display:block;margin:0}
+}

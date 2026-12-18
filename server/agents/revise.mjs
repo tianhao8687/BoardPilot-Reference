@@ -1,9 +1,10 @@
+import{review}from'../../core/findings.mjs'
 import{requirements,normalize}from'../../core/request.mjs'
 import{check}from'../../core/sources.mjs'
 import{readThreads,assertThreadRefs}from'../threads.mjs'
 import{id,now}from'../store.mjs'
 import{body,findReq,findAttempt,event,storeItem,acyclic}from'./ledger.mjs'
-import{snapshot,jsonHash,verifyPins}from'./facts.mjs'
+import{snapshot,jsonHash,verifyPins,inspectPins}from'./facts.mjs'
 import{selectQuestion}from'./question.mjs'
 
 // Never edit the caller's original request. The exact operation and preserved evidence are auditable.
@@ -63,19 +64,26 @@ export function deriveRequest(db,p,d,init,getKey,patch=null){
     const run=prior.inherited?.attempt?findAttempt(db,p.id,prior.inherited.attempt):body(db.one('SELECT body FROM bp_attempts WHERE requirement=? ORDER BY epoch DESC LIMIT 1',prior.id))
     if(run&&incomplete.includes(run.state)&&unchanged)throw Error('THREAD_BUSY · 原要求有未决运行，请先确认结束、取消或完成对账')
     const parent={request:old.id,item:prior.id,attempt:run?.id||null,provider:prior.provider,state:prior.state,unchanged}
+    if(prior.role==='procurement'&&prior.provider==='local'){
+       parent.shortage=review(prior).stock.some(f=>f.gap>0)||!!(prior.parent?.shortage&&!prior.result)
+    }
     t.parent=parent
     let valid=false
-    if(unchanged&&prior.state==='verified'&&run?.state==='returned'&&run.accept&&run.project===p.id&&run.thread===d.thread&&run.input===t.input){
+    const localCheck=t.role==='signal'&&t.provider==='local'&&prior.state==='checking'
+    if(unchanged&&(prior.state==='verified'||localCheck)&&run?.state==='returned'&&run.accept&&run.project===p.id&&run.thread===d.thread&&run.input===t.input){
        if(t.role==='signal'&&t.provider==='codex'&&run.raw&&t.context&&jsonHash(t.context)===run.contextHash&&run.receiveHash===jsonHash(run.raw)){
          const renewed=verifyPins(p,request.scope,run.raw,request.plan)
          valid=renewed.verified&&renewed.proof===prior.result?.proof
+       }else if(localCheck&&run.provider==='local'&&run.role==='signal'){
+         const renewed=inspectPins(p,request.scope,request.plan)
+         valid=!!renewed.checks.length&&!renewed.missing.length&&jsonHash(renewed)===jsonHash(prior.result)
        }else if(t.role==='procurement'&&t.provider==='local'){
          valid=!plan.supply?.error&&!!plan.supply?.total&&jsonHash(plan.supply.rows)===jsonHash(prior.result?.rows)&&jsonHash(plan.supply.combined)===jsonHash(prior.result?.combined)
        }
     }
     if(valid){
-       t.inherited={...parent,at,proof:prior.result?.proof||jsonHash(prior.result.rows),adopted:prior.adopted?.at||prior.inherited?.adopted||null}
-       t.state='verified';t.result=prior.result;t.reason='已逐项复核原始证据，本次没有新派发。'
+       t.inherited={...parent,at,proof:prior.result?.proof||jsonHash(localCheck?prior.result:prior.result.rows),adopted:prior.adopted?.at||prior.inherited?.adopted||null}
+       t.state=prior.state;t.result=prior.result;t.reason='已逐项复核原始证据，本次没有新派发。'
        revision.carried.push(row.role)
     }else{
        const key=unchanged?'remaining':'renewed'

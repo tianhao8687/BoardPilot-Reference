@@ -1,6 +1,7 @@
 // Project the child's two proven positions onto its parent only for reading. The
 // original preview stays immutable and carries no grant, even if the copy passed.
 import {check} from '../../core/sources.mjs'
+import {review} from '../../core/findings.mjs'
 import {body,findReq,successor} from './ledger.mjs'
 import {jsonHash,verifyPins} from './facts.mjs'
 import {checkLinked,signature} from '../native/orders.mjs'
@@ -62,12 +63,15 @@ export function summary(db,p,r){
  const link=linkedView(db,p,r)
  if(!link)return null
  const items=r.items.filter(t=>t.required)
- const conflicts=items.filter(t=>t.state==='verified'&&t.role==='signal').flatMap(t=>t.result?.evidence||[]).filter(t=>t.state==='conflict').length
- const covered=t=>position(t.role)?link.verified&&items.filter(k=>k.role===t.role).length===1:t.state==='verified'
+ const conflicts=items.reduce((n,t)=>n+review(t).conflicts,0)
+ const covered=t=>position(t.role)?link.verified&&items.filter(k=>k.role===t.role).length===1:t.state==='verified'&&!t.restricted
  const open=items.filter(t=>!covered(t)).map(t=>({title:t.title,role:t.role,provider:t.provider}))
- const rows=items.filter(t=>t.state==='verified'&&t.role==='procurement').flatMap(t=>t.result?.rows||[])
- const supply=rows.flatMap(g=>g.rows.map(v=>({ref:g.ref,lot:g.lot,unit:g.unit,part:v.part,demand:v.demand,stock:v.stock??null,gap:v.gap??null,
-   file:g.file,line:v.line,expired:v.expired,exercise:/练习|演练|假设|非实报|示例/.test(v.source||'')})))
+ const supply=items.filter(t=>t.role==='procurement').flatMap(t=>review(t).stock.map(f=>{
+   const original=t.result?.rows?.find(v=>v.ref===f.offer?.ref&&v.lot===f.lot)
+   const row=f.pooled?t.result?.combined?.[original?.group-1]:original?.rows[0]
+   return {ref:f.refs?.join('、'),lot:f.lot,unit:'块板',part:f.row?.part,demand:row?.demand,stock:row?.stock??null,gap:f.gap??null,
+     file:f.offer?.file,line:f.row?.line,pooled:f.pooled,label:f.label,open:f.open,expired:f.label.includes('过期'),exercise:f.training}
+ }))
  return {...link,covered:items.length-open.length,required:items.length,open,conflicts,supply,
     production:false,orderPlaced:false,firmwareWritten:false}
 }
@@ -81,7 +85,7 @@ export function confirmedPins(db,p,r,t){
 }
 export function briefReport(db,p,r){
  const v=r.summary
- check(!r.successor&&!successor(db,p.id,r.id)&&v?.verified&&r.items.every(t=>t.state!=='stale')&&!r.plan.unknown.length,'STALE_BASE · 仅当前委托且有完整副本签收记录时可导出。请刷新。')
+ check(!r.successor&&!successor(db,p.id,r.id)&&v?.verified&&r.items.every(t=>t.state!=='stale'&&!t.restricted&&!t.attempts?.[0]?.restricted)&&!r.plan.unknown.length,'STALE_BASE · 仅当前委托且有完整副本签收记录时可导出。请刷新。')
  const j=pick(db,p,v.job),c=findReq(db,p.id,v.order)
  const receipt=verifyLink(db,p,r,c,j)
  check(!db.option('desktop-drift:'+p.id,null)&&jsonHash(receipt)===jsonHash(v.receipt),invalid)

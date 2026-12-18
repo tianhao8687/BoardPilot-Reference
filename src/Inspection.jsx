@@ -187,7 +187,8 @@ export function InspectionDetail(){
 function QuoteBasis({r}){
   const training=/练习|教学|示例/.test(r.source)
   return <>
-    <div className="ixNotice">{training?'教学库存 · 非真实报价':'本地报价快照'}{r.pooled?' · 此行为单件估算，共用库存以合并结果为准':''}</div>
+    <div className="ixNotice">{training?'教学库存 · 非真实报价':'本地报价快照'}{r.pooled?' · 同料同池，库存只计算一次':''}</div>
+    {r.split&&<p>{r.split.map(v=>v.ref+' 实装 '+v.demand+' 颗').join('，')}</p>}
     <p><b>{r.part}</b>　{r.pack}　{r.nominal}</p>
     {!r.demand?<p>当前装配不装此料。</p>:<>
       <p>{r.lot} 块板 × 每板 {r.qty} 颗，实装 {r.demand} 颗。</p>
@@ -201,7 +202,7 @@ function QuoteBasis({r}){
     <p>来源　{r.source||'未声明'}。账面库存不能证明可贴数量。</p>
   </>
 }
-function ObjectDetail({r}){
+export function ObjectDetail({r}){
   const {go}=useApp()
   const [now,tick]=useState(Date.now)
   useEffect(()=>{
@@ -230,6 +231,9 @@ function ObjectDetail({r}){
     {r.file&&<div className="ixCode">
       <div className="dRow"><FileCode2 size={16}/><b>{r.file}</b>{r.line?'原件第 '+r.line+' 行':''}</div>
       {r.text!=null&&<pre tabIndex={0} aria-label="原件内容"><span className="ixLine" data-line={r.line}><i>{r.line}</i>{r.text}</span></pre>}
+      {r.records?.map(v=><div key={v.line}>原件第 {v.line} 行
+        <pre tabIndex={0} aria-label="合并依据"><span className="ixLine" data-line={v.line}><i>{v.line}</i>{v.text}</span></pre>
+        {v.truncated&&<small>长记录已截断，请核对完整原件。</small>}</div>)}
       {r.truncated&&<small>长记录已截断，请核对完整原件。</small>}
     </div>}
     {r.notice&&<p>{r.notice}</p>}

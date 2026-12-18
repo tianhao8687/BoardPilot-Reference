@@ -1,12 +1,12 @@
 // Read only. Resolve a reference inside the selected conversation, never a client supplied path.
 import Papa from 'papaparse'
 import {finger} from './store.mjs'
-import {nextQuoteChange,quoteTime,omitted} from '../core/pricing.mjs'
+import {nextQuoteChange,quoteTime,omitted,ledger} from '../core/pricing.mjs'
 import {check,trace,pinText,parseParts,quote,quoteForSets} from '../core/sources.mjs'
 import {activeConfig,resolvePorts} from '../core/pin-config.mjs'
 import {threadStamp,assertThreadRefs} from './threads.mjs'
 import {assertLatest,body,findAttempt,findItem,findReq} from './agents/ledger.mjs'
-import {inputKey,inspectPins} from './agents/facts.mjs'
+import {inputKey,inspectPins,jsonHash} from './agents/facts.mjs'
 import {sha} from './eda.mjs'
 import {raw as decode} from './project.mjs'
 
@@ -33,7 +33,9 @@ function context(db,p,seq,d){
     assertLatest(db,p.id,req.id)
     const attempt=findAttempt(db,p.id,d.attempt)
     const inherited=task.inherited
-    const same=inherited?inherited.unchanged&&inherited.attempt===attempt.id&&inherited.proof===task.result?.proof:
+    const proof=task.provider==='local'?jsonHash(task.role==='procurement'?task.result?.rows:task.result):task.result?.proof
+    const same=inherited?inherited.unchanged&&inherited.attempt===attempt.id&&inherited.proof&&inherited.proof===proof&&
+      attempt.thread===thread.id&&attempt.role===task.role&&attempt.provider===task.provider&&attempt.accept:
       attempt.requirement===task.id&&attempt.epoch===task.epoch
     check(same&&task.epoch===d.epoch&&attempt.state==='returned'&&task.input===attempt.input&&
       task.input===d.input&&task.input===inputKey(p,task.role,req.scope,req.plan),stale)
@@ -166,12 +168,31 @@ function resolveDetails(db,p,d,{thread,turn,task}){
     check(group||primary&&d.lot===p.lot,denied)
     const {file,data}=projectFile(db,p,'parts',hash)
     const text=decode(data)
-    const fromFile=parseParts(text).find(v=>v.line===d.record&&v.ref===key&&v.part===d.part)
+    const parts=parseParts(text)
+    const fromFile=parts.find(v=>v.line===d.record&&v.ref===key&&v.part===d.part)
     const row=(group?quote(p.parts,key,group.lot,omitted(p,key)):quoteForSets(p)).find(v=>v.part===d.part&&v.line===d.record)
     check(row&&fromFile&&fromFile.stock===(p.parts.find(v=>v.line===d.record)?.stock)&&fromFile.qty===row.qty,stale)
     const {part,demand,order,stock,gap,qty,source,availability,extra,moq,multiple,pack,nominal}=row
     const {known,issue}=quoteTime(fromFile)
     const lot=group?.lot??(demand?demand/qty:null)
+    if(group?.group){
+      // Recompute the original batch from the current file. Never substitute a per-ref gap for a shared pool.
+      const members=offers.filter(o=>o.group===group.group)
+      const refs=members.map(o=>o.ref)
+      const basis=purchase.combined?.[group.group-1]
+      const merged=ledger({...p,parts},{refs,quantity:lot,unit:'板'}).lines
+      check(basis&&basis.boards===lot&&merged.length===1&&!merged[0].invalid&&members.every(o=>o.lot===lot&&o.file===hash),stale)
+      const line=merged[0]
+      const sources=line.rows.map(m=>parts.find(v=>v.line===m.line&&v.ref===m.ref))
+      check(sources.length===refs.length&&sources.every(Boolean)&&line.rows.every(m=>members.some(o=>o.ref===m.ref&&o.rows[0]?.line===m.line))&&
+        ['part','pool','demand','order','stock','gap'].every(k=>line[k]===basis[k]),stale)
+      const active=sources.filter((v,i)=>!line.rows[i].dnp)
+      check(active.every(v=>quoteTime(v).known),stale)
+      return {title:refs.join('、')+' 合并核算',file,hash,lot,part:line.part,demand:line.demand,order:line.order,stock:line.stock,gap:line.gap,
+        qty:line.demand/lot,source:line.source,extra:line.extra,moq:line.moq,multiple:line.multiple,pack,nominal,
+        pooled:true,split:line.rows.map(({ref,demand})=>({ref,demand})),validUntil:nextQuoteChange(active),
+        records:active.map(v=>csvRecord(text,v.line))}
+    }
     return {title:key,file,hash,lot,part,demand,order,stock,gap,qty,source,availability,extra,moq,multiple,pack,nominal,
       pooled:!!group?.group,issue,validUntil:nextQuoteChange([fromFile]),record:d.record,...(known?csvRecord(text,d.record):{})}
   }

@@ -1,3 +1,4 @@
+import {pathToFileURL} from 'node:url'
 import {execFileSync} from 'node:child_process'
 import {resolve,dirname,join} from 'node:path'
 import {mkdirSync,existsSync,readFileSync,writeFileSync,cpSync} from 'node:fs'
@@ -87,7 +88,8 @@ export async function unusedPort(){
 }
 export async function running(opts,fn){
   const port=opts.port||await unusedPort(),on=Promise.withResolvers()
-  const active=supervise({port,dir,...opts,open:()=>on.resolve()})
+  const launch=opts.dir?(await import(pathToFileURL(join(opts.dir,'server/updates/supervisor.mjs')))).supervise:supervise
+  const active=launch({port,dir,...opts,open:()=>on.resolve()})
   try{
     await Promise.race([active.then(()=>{throw Error('没有独立启动')}),on.promise])
     return await fn('http://127.0.0.1:'+port)

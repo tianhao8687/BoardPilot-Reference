@@ -1,19 +1,16 @@
+import {conflict,pinRows,reviewing as valid,review,progress,stockFindings,livePhase} from '../core/findings.mjs'
 import React,{useEffect,useState} from 'react'
 import {ArrowRight,Square} from 'lucide-react'
 import {useDesk} from './Studio'
 import {useApp} from './shared'
 import {EvidenceLink,PinLink} from './Inspection'
-import {nextQuoteChange,quoteTime} from '../core/pricing.mjs'
+import {nextQuoteChange} from '../core/pricing.mjs'
 import './outcomes.css'
 
 const external=t=>['codex','workbuddy'].includes(t.provider)
-const conflict=row=>!row.reason&&(row.state==='conflict'||row.mismatch)
 const owner={local:'本机',human:'人工',codex:'Codex',workbuddy:'WorkBuddy',eda:'专业版'}
-const isLive=j=>['queued','paused','running','sending','stopping'].includes(j?.state)
+const isLive=j=>livePhase(j?.state)
 const isStale=t=>['stale','superseded'].includes(t.state)
-const pinRows=t=>t.role==='signal'?t.result?.checks||t.result?.evidence||[]:[]
-const valid=t=>!isStale(t)&&!t.restricted&&!t.attempts?.[0]?.restricted&&['verified','checking'].includes(t.state)&&
-  (!t.attempts?.length||t.attempts[0].state==='returned')
 export function taskStatus(t){
   const j=t.attempts?.[0]
   const reason=t.reason||j?.reason||''
@@ -29,15 +26,16 @@ export function taskStatus(t){
   if(t.state==='blocked')return {label:/AUTH_REQUIRED|未授权|需授权|未登录|未连接|未接通|OFFLINE/.test(reason)?'未授权或未接通':'受阻',
     why:external(t)&&!j?'尚未发送，先核对所需资料和授权。':'先核对原因，再补资料或转交。',level:'warn'}
   if(valid(t)&&pinRows(t).some(conflict))return {label:'冲突待处理',why:'查看冲突位置，固件未改。',level:'warn'}
-  if(t.state==='verified'&&t.role==='procurement'&&t.result?.rows?.some(g=>g.rows.some(v=>!quoteTime(v).known)))
-    return {label:'报价失效',why:'请补入当前有效的报价。',level:'warn'}
+  const first=review(t).stock[0]
+  if(first?.open)return {label:first.gap>0?'已核对 · 缺料待处理':first.label,
+    why:first.gap>0?'核算已完成，仍需确认补货和交期。':'补齐有效资料后重新核算。',level:'warn'}
   if(t.state==='verified')return {label:'已核对'}
   if(t.state==='checking')return {label:'待复核',why:'检查证据和适用范围。',level:'warn'}
   if(t.provider==='human')return {label:'等人工意见',why:'请工程师复核。',level:'warn'}
   if(external(t)||t.role==='model')return {label:'待授权',why:'未执行，先检查本轮资料范围。',level:'warn'}
   return {label:'尚未执行'}
 }
-function usePriceClock(offers){
+export function usePriceClock(offers){
   const [now,set]=useState(Date.now)
   const next=nextQuoteChange(offers.flatMap(g=>g.rows||[]),now)
   useEffect(()=>{
@@ -46,14 +44,35 @@ function usePriceClock(offers){
     return ()=>clearTimeout(timer)
   },[now,next])
 }
-function Findings({items=[],turn}){
+export function StockLine({fact:f,task,turn,peek}){
+  const {row,offer}=f
+  const props={kind:'price',target:offer?.ref,row,offer,turn,task}
+  const link=label=>peek?<button className="ixLink" type="button" onClick={e=>peek(e.currentTarget,task,f)}>{label}</button>:
+    <EvidenceLink {...props}>{label}</EvidenceLink>
+  return <div className={'bpStock'+(f.open?' bpNeeds':'')} data-supply={f.gap>0?'short':f.open?'review':'known'}>
+    {f.refs?.map((ref,i)=><React.Fragment key={ref}>{i?'、':''}
+      {peek||!row?ref:<EvidenceLink kind="part" target={ref} {...{task,turn}}/>}</React.Fragment>)}
+    {f.pooled?' 合并库存 ':f.refs?' ':''}
+    {f.gap>0?<>缺 {link(f.gap)} 颗</>:f.label}
+    {f.lot&&<span className="bpCaption">{f.lot} 块板{row?(f.training?' · 教学库存':' · 报价快照'):''}</span>}
+    {row&&!peek&&<div className="bpSources">{link(row.part)}{link('报价记录 '+row.line)}</div>}
+    {row&&peek&&!f.gap&&<>　{link('查看依据')}</>}
+  </div>
+}
+export function StockLines({facts,turn,task,peek}){
+  const render=(fact,i)=><StockLine key={i} {...{fact,turn,task,peek}}/>
+  return <>{facts.slice(0,4).map(render)}
+    {facts.length>4&&<details><summary>另有 {facts.length-4} 项，含 {facts.slice(4).filter(v=>v.open).length} 项待处理</summary>
+      {facts.slice(4).map(render)}</details>}</>
+}
+export function Findings({items=[],turn}){
   const {p}=useApp()
   const signals=turn?[{rows:turn.reply.trace||[]}]:items.filter(valid).map(task=>({task,rows:pinRows(task)}))
-  const grouped=turn?[{result:turn.reply.purchase}]:items.filter(t=>valid(t)&&t.role==='procurement')
-  const offers=grouped.flatMap(t=>(t.result?.rows||[]).map(offer=>({task:turn?null:t,offer})))
-  usePriceClock(offers.map(v=>v.offer))
+  const grouped=turn?[{facts:stockFindings(turn.reply.purchase)}]:items.filter(t=>t.role==='procurement')
+    .map(task=>({task,facts:review(task).stock}))
+  usePriceClock(turn?turn.reply.purchase?.rows||[]:items.flatMap(t=>t.result?.rows||[]))
   const pairs=signals.filter(v=>v.rows.some(conflict))
-  if(!pairs.length&&!offers.length)return null
+  if(!pairs.length&&!grouped.some(t=>t.facts.length))return null
   return <div className="bpFindings">
     {pairs.map(({task,rows},i)=><div key={i}>
       <PinLink rows={rows} task={task} turn={turn}/>，固件未改。
@@ -62,21 +81,7 @@ function Findings({items=[],turn}){
         {r.line&&<PinLink rows={rows} turn={turn} task={task} net={r.net||r.name}>{p.files.fw?.name||'固件'} 第 {r.line} 行</PinLink>}
       </React.Fragment>)}</div>
     </div>)}
-    {offers.slice(0,4).map(({task,offer},i)=>{
-      const row=offer.rows[0]
-      if(!row)return null
-      const time=quoteTime(row)
-      const props={kind:'price',target:offer.ref,row,offer,turn,task}
-      return <div key={i}>
-        <EvidenceLink kind="part" target={offer.ref} {...{task,turn}}/> {!time.known?time.issue:
-          offer.group?'按合并库存核对':!row.demand?'不装':row.stock==null?'库存未知':row.gap?
-          <>缺 <EvidenceLink {...props}>{row.gap}</EvidenceLink> 颗</>:'账面缺口 0 颗'}
-        <span className="bpCaption">{offer.lot} 块板 · {/练习|教学|示例/.test(row.source)?'教学库存':'报价快照'}</span>
-        {time.known&&<div className="bpSources"><EvidenceLink {...props}>{row.part}</EvidenceLink>
-          <EvidenceLink {...props}>报价记录 {row.line}</EvidenceLink></div>}
-      </div>
-    })}
-    {offers.length>4&&<small>共 {offers.length} 项估算，其余见采购明细。</small>}
+    {grouped.map(({task,facts},i)=><StockLines key={i} {...{facts,turn,task}}/>)}
   </div>
 }
 export function LocalOutcome({turn}){
@@ -109,15 +114,15 @@ function Running({t}){
 }
 export function AssignmentOutcome({r}){
   const items=r.items,states=items.map(t=>({t,...taskStatus(t)}))
+  usePriceClock(items.flatMap(t=>t.result?.rows||[]))
   const warning=states.filter(v=>v.level==='warn')
   const first=warning.find(v=>v.uncertain)||warning.find(v=>pinRows(v.t).some(conflict)&&valid(v.t))||warning[0]
   const live=items.filter(t=>isLive(t.attempts?.[0]))
-  const checked=items.filter(t=>valid(t)&&!(t.role==='procurement'&&t.result?.rows?.some(g=>g.rows.some(v=>!quoteTime(v).known))))
   const point=(e,t)=>focusTask(e.currentTarget.closest('[data-request]'),t.id)
   return <section className="bpOutcome" aria-label="本轮结论">
     {live.map(t=><Running t={t} key={t.id}/>)}
     <div className="bpCount"><b>本轮 {items.length} 项</b>
-      <span>{checked.length} 项有核对结果{warning.length?' · '+warning.length+' 项需处理':''}</span></div>
+      <span>{progress(items.map(t=>review(t)))}</span></div>
     <Findings items={items}/>
     <div className="bpTasks" aria-label="逐项状态">
       {states.map(({t,label,level,uncertain})=><button key={t.id} className={'bpState '+(level||'')} type="button"
@@ -128,7 +133,10 @@ export function AssignmentOutcome({r}){
   </section>
 }
 export function Concern({t}){
-  const current=taskStatus(t)
-  if(!current.why)return null
-  return <div className="bpCause"><b>{current.label}</b>　{current.why}</div>
+  const current=taskStatus(t),facts=review(t).stock
+  if(!current.why&&!facts.length)return null
+  return <div className={facts.length?'bpFindings':'bpCause'}>
+    {facts.length?<StockLines facts={facts} task={t}/>:<b>{current.label}</b>}
+    {current.why&&<span>　{current.why}</span>}
+  </div>
 }

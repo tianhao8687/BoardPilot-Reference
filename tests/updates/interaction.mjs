@@ -1,9 +1,10 @@
-import {mkdirSync,readFileSync,writeFileSync,existsSync,copyFileSync,cpSync} from 'node:fs'
-import {join,dirname} from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {mkdirSync,readFileSync,writeFileSync,cpSync} from 'node:fs'
+import {join} from 'node:path'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {chromium} from 'playwright-core'
-import {bundle,releaseFile,readJSON,hash,sameBundle} from '../../server/updates/release.mjs'
+import {bundle,isStable,compare,unpack,readJSON,hash,sameBundle} from '../../server/updates/release.mjs'
 import {binding} from '../../server/updates/library.mjs'
 import {verifyRunning,fingerprint} from '../../server/instance.mjs'
 import {dir,folder,version,check,logs,write,details,copySeed,official,running,connection,refuse} from './helpers.mjs'
@@ -24,23 +25,21 @@ async function record(page,label){
   writeFileSync(join(folder,label+'.png'),data)
   logs.screens[label]=hash(data)
 }
-// v0.7.5 did not ship a managed launcher. Test its real database separately in history.mjs.
-// This harness additionally simulates a previous, button-capable host against the signed current ZIP.
-function mockHost(){
-  const root=join(folder,'managed-fixture')
-  mkdirSync(root)
-  for(const p of Object.keys(readJSON(join(dir,releaseFile)).release.files)){
-    mkdirSync(dirname(join(root,p)),{recursive:true})
-    copyFileSync(join(dir,p),join(root,p))
-  }
-  const pkg=readJSON(join(root,'package.json'))
-  pkg.version='0.7.5'
-  writeFileSync(join(root,'package.json'),JSON.stringify(pkg))
-  return root
+// Use the previous signed launcher, server and UI straight from local release history.
+// Tests cannot silently substitute the current binary when the tag is absent.
+function priorHost(){
+  const git=(...args)=>execFileSync('git',args,{cwd:dir,maxBuffer:32e6,windowsHide:true})
+  const older=git('tag','--list','v*').toString().trim().split(/\s+/).map(t=>t.slice(1))
+    .filter(v=>isStable(v)&&compare(v,version)<0&&compare(v,'0.7.6')>=0).sort(compare).at(-1)
+  if(!older)throw Error('请提供带有上一版签名标签的本地 Git 历史。')
+  const sha=git('rev-parse','refs/tags/v'+older+'^{commit}').toString().trim()
+  const {dir:previous}=unpack(git('archive','--format=zip',sha),folder,'0.7.5',older)
+  logs.from={version:older,sha}
+  return {older,previous}
 }
 export async function interaction(){
   const {profile,root,fixture}=copySeed('button')
-  const previous=mockHost(),{zip}=official()
+  const {previous,older}=priorHost(),{zip}=official()
   // The installer's dependency set is unchanged and the test deliberately avoids the npm cache.
   cpSync(join(dir,'node_modules'),join(previous,'node_modules'),{recursive:true})
   mkdirSync(join(previous,'dist'))
@@ -50,7 +49,7 @@ export async function interaction(){
   const page=await browser.newPage({viewport:{width:1366,height:768}})
   page.setDefaultTimeout(13500)
   logs.browser=browser.version()
-  logs.button='offline simulated older managed host, actual signed ZIP and real server restarts'
+  logs.button='previous signed tag, offline signed upgrade ZIP and real server restarts'
   let attempts=0
   const fault=stage=>{if(stage==='startup'&&++attempts===2){throw Error('离线演练，新版启动校验失败')}}
   try{
@@ -111,8 +110,8 @@ export async function interaction(){
       await local.click()
       await install.waitFor({timeout:65000})
       const text=await modal.locator('.bpUpgrade').innerText()
-      check('A3','区分旧服务、离线未检查与已准备的目标版本',text.includes('v0.7.5')&&text.includes('v'+version)&&text.includes('离线未检查'))
-      check('A8','使用本地签名包，准备期间没有切换程序',binding(profile).version==='0.7.5'&&!logs.network.length)
+      check('A3','区分旧服务、离线未检查与已准备的目标版本',text.includes('v'+older)&&text.includes('v'+version)&&text.includes('离线未检查'))
+      check('A8','使用本地签名包，准备期间没有切换程序',binding(profile).version===older&&!logs.network.length)
       await record(page,'01-ready')
       await modal.getByRole('button',value('稍后')).click()
       await draft.waitFor()
@@ -132,7 +131,7 @@ export async function interaction(){
       await install.click()
       await modal.getByText(/草稿未保存/).waitFor()
       await page.unroute('**/api',stop)
-      check('A7','草稿版本不一致时暂停切换',binding(profile).version==='0.7.5'&&details(root,fixture).ui.draft===finalDraft)
+      check('A7','草稿版本不一致时暂停切换',binding(profile).version===older&&details(root,fixture).ui.draft===finalDraft)
       await record(page,'02-save-refused')
       await close()
       await draft.focus()
@@ -142,10 +141,10 @@ export async function interaction(){
       await page.locator('.ixLine[data-line="4"]').waitFor()
       await local.click()
       await install.click()
-      await page.waitForFunction(()=>document.body.innerText.includes('已恢复 v0.7.5'),null,{timeout:65000})
+      await page.waitForFunction(v=>document.body.innerText.includes('已恢复 v'+v),older,{timeout:65000})
       await draft.waitFor()
       const fallback=binding(profile)
-      check('A5','新服务开放前校验失败自动回到原程序，原稿仍可编辑',fallback.version==='0.7.5'&&fallback.path===root&&
+      check('A5','新服务开放前校验失败自动回到原程序，原稿仍可编辑',fallback.version===older&&fallback.path===root&&
         await draft.isEditable()&&await draft.inputValue()===finalDraft&&!fallback.notice.ok&&details(root,fixture).attempt===before.attempt)
       write('startup-recovered',{notice:fallback.notice,version:fallback.version,after:details(root,fixture)})
       await page.locator('.ixLine[data-line="4"]').waitFor()
@@ -185,7 +184,7 @@ export async function interaction(){
     const live=await verifyRunning(root,Number(new URL(origin).port))
     const bound=binding(profile)
     check('A3','从原入口重开仍使用已核验版本，未覆盖本地旧程序',live.version===version&&bound.managed&&bound.program!==previous&&
-      readJSON(join(previous,'package.json')).version==='0.7.5'&&details(root,fixture).ui.draft.includes('正在准备更新时输入'))
+      readJSON(join(previous,'package.json')).version===older&&details(root,fixture).ui.draft.includes('正在准备更新时输入'))
   })
   check('A8','浏览器没有外部请求、异常或额外执行',!logs.network.length&&!logs.writes.length&&!logs.errors.length)
 }
