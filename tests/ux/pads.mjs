@@ -198,7 +198,7 @@ for(const [name,options] of [['desktop',{}],['zoom',{zoom:1.25}],['phone',{width
     if(!options.touch)await selectedView()
     await ticks(page)
     check('C2','关闭清除标记，恢复原句、草稿与焦点',!await page.locator('.bpPadMark').count()&&
-      await link.evaluate(e=>e===document.activeElement)&&await draft.inputValue()===initialDraft&&Math.abs(await scroll()-first)<3)
+      await draft.evaluate(e=>e===document.activeElement)&&await draft.inputValue()===initialDraft&&Math.abs(await scroll()-first)<3)
     if(!options.touch){
       receipt.restored={before,after:await snapshot(frame)}
       check('C2','恢复原视野、器件、图页、图层',same(before,receipt.restored.after))

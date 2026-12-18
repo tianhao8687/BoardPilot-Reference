@@ -63,3 +63,20 @@
  .ixChosen button{min-height:36px}
  .ixChosen strong{flex:1;min-width:150px}
 }
+
+.ixCurrent{display:flex;align-items:center;gap:5px 10px;flex-wrap:wrap;font-size:13px}
+.ixCurrent>span,.ixBasisHint{color:var(--d-help);font-size:12px}
+.ixCurrent .ixMath{gap:5px 12px;padding:5px 10px;margin:0 0 0 auto}
+.ixCurrent .ixMath b{font-size:15px}
+.ixObject .ixTrial{border:1px solid #d7e4fa;background:#f6f9ff;border-radius:10px;padding:12px 14px;margin:10px 0;gap:7px;line-height:1.5}
+.ixTrial input{background:white}
+.ixTrial [role=status] b{font-size:15px;color:#114baf}
+.ixTrial .dActions,.ixTrial .dActions .dLink{margin:0;gap:7px}
+.ixTrial+.ixCode{margin-top:10px}
+@media(max-width:620px){
+ .ixObject .ixTrial{padding:10px;gap:5px}
+ .ixCurrent .ixMath{width:100%;justify-content:space-between}
+ .ixTrial input{font-size:16px}
+ .ixTrial .dActions button{padding-inline:9px}
+ .ixTrial .dActions .dLink{font-size:12px}
+}

@@ -5,6 +5,8 @@ import{join,basename,resolve}from'node:path'
 import{mkdirSync,readFileSync,existsSync}from'node:fs'
 import{copyTree,readTree}from'../server/native/tree.mjs'
 import{sha}from'../server/eda.mjs'
+import{signature}from'../server/native/orders.mjs'
+import{jsonHash}from'../server/agents/facts.mjs'
 import{check}from'../core/sources.mjs'
 const hashed=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)
 const json=r=>JSON.parse(r.body)
@@ -114,7 +116,25 @@ export function retireExtra(db,at,updating=false){
     db.prepare("UPDATE bp_commands SET body=?").run(JSON.stringify({retiredOnRestore:true,at}))
  }
 }
+// A dialog preview is backed by one immutable board object. No directory,
+// writer path, editor receipt or authorization can be recovered from it.
+function recoverSilkSnapshot(j,root){
+ const t=j.tree,f=t?.files?.[0],s=j.scope?.silk,r=s?.ref,op=j.plan?.ops?.[0]
+ const valid=j.state==='revoked'&&j.scope?.previewOnly===true&&r?.type==='silk'&&
+   r.projectId===j.project&&r.thread===s.thread&&r.fileHash===t?.hash&&
+   !j.entry&&!j.copy&&!j.secret&&!j.receipt&&!j.grant&&!j.recovery&&!j.sourceJob&&
+   hashed(t.hash)&&t.files?.length===1&&t.dirs?.length===0&&f?.hash===t.hash&&f.size===t.bytes&&
+   typeof t.index==='string'&&t.index===f.name&&/^[^/\\:\x00-\x1f]+\.epcb2$/i.test(t.index)&&
+   t.pathKey===jsonHash(['snapshot',t.hash])&&j.plan?.target===t.index&&
+   j.plan?.ops?.length===1&&op.kind==='move_text'&&op.id===r.objectId&&op.sourceLine===r.line&&
+   j.plan?.silk?.sourceLine===r.line&&signature(j)===j.digest
+ check(valid,'丝印预览的原件身份、提案或权限不一致，已保留原资料')
+ const bytes=readFileSync(join(root,'objects',t.hash))
+ check(bytes.length===f.size&&sha(bytes)===t.hash,'丝印原件快照不一致，无法核对旧预览')
+ return {...j,entry:null}
+}
 export function rebindRecord(j,root,target){
+ if(j.version==='snapshot')return recoverSilkSnapshot(j,root)
  check(hashed(j.tree.hash)&&basename(j.tree.index)===j.tree.index&&/\.eprj3$/i.test(j.tree.index),'工程索引不能安全恢复')
  const next={...j}
  delete next.secret

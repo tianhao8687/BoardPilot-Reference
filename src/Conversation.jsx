@@ -155,12 +155,12 @@ function SuggestedStart(){
 }
 
 function Intro(){
-  const {p,analysis,go,open,toast}=useApp(),{group,showAdjust,viewTab,source}=useDesk()
+  const {p,analysis,go,open,toast}=useApp(),{group,showAdjust,viewTab,source,pop}=useDesk()
   const kind=group.thread.kind
   if(kind==='general'&&group.starter&&!group.turns.length)return <SuggestedStart/>
   if(kind==='general')return group.turns.length?null:<div className="dWelcome">
-    <img src="/logo.svg" width="30" height="30" alt=""/><h2>{p.name}</h2><p>从当前板卡开始，引用一个器件、文件或测量记录。</p>
-    <div className="dActions"><button className="dOutline" onClick={()=>open('intake')}>读入工程</button><button className="dOutline" onClick={()=>open('dispatch')}>分配任务</button></div></div>
+    <img src="/logo.svg" width="30" height="30" alt=""/><h2>{p.name}</h2><p>{p.g?'查一个位号、引脚或库存，也可以直接提问。':'先写下问题，或打开一份工程资料。'}</p>
+    <div className="dActions"><button className="dOutline" onClick={()=>open('intake')}>读入工程</button><button className="dOutline" onClick={()=>pop('teaching')}>试用示例</button></div></div>
   const jobs=p.tasks.filter(t=>kind==='layout'||kind==='signal'||kind==='procurement'?(kind==='layout'?!t.params?.model:t.role===kind):t.role===kind).slice(-4)
   const initial=jobs.find(j=>j.role===kind)
   const sensor=p.g?.parts.find(c=>c.kind==='sensor')
@@ -255,7 +255,7 @@ function ResultDetails({r,stale,children}){
 }
 function Turn({t}){
   const {p,open,go,nativeJob}=useApp()
-  const {group,follow,viewTab,locate,manage}=useDesk()
+  const {group,follow,viewTab,locate,manage,ui,edit,assignments,receiver,focusInput,pop}=useDesk()
   const r=t.reply,stale=group.stamp!==t.basis
   const job=p.tasks.find(j=>j.id===t.runId)
   return <article className="dTurn" data-turn={t.id}>
@@ -270,17 +270,28 @@ function Turn({t}){
       {stale?<p className="bpOutdated">历史核对结果，工程输入已变化。请重新核对。</p>:<LocalOutcome turn={t}/>}
       {!stale&&(r.needSignals||r.needQuote)&&<Materials r={{id:t.id,plan:{...r.plan,source:t.text,supply:r.purchase},turn:t}}/>}
       {!stale&&r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}
+      {r.unanswered&&!stale&&<div className="bpReplyHelp">
+        <p>{r.error}</p>
+        <div className="dActions">
+          <button type="button" className="dOutline" disabled={!!ui.draft&&ui.draft!==t.text} onClick={()=>{
+            edit({draft:t.text});focusInput()
+            receiver.current?.()
+          }}>{assignments.dialog?.ready?'用 Codex 继续':'带回问题并查看连接'}</button>
+          <button type="button" className="dLink" onClick={()=>pop('search')}>本机查资料</button>
+        </div>
+        {!!ui.draft&&ui.draft!==t.text&&<small>输入框已有其他草稿，保留原文。</small>}
+      </div>}
       <ResultDetails r={r} stale={stale}>
       {r.purchase?<PurchaseResult value={r.purchase} turn={t} stale={stale}/>:r.supply&&<Supply supply={r.supply} turn={t} stale={stale}/>}
       {r.trace&&<Trace rows={r.trace} turn={t}/>}
       {r.layout&&<><p><EvidenceLink kind="part" target={r.layout.ref} turn={t}/> 的工作位置为 {fmt(r.layout.x)}。{r.layout.locked?'工程师已固定。':''}{r.layout.silkText&&<>丝印 {r.layout.silkText} 在 {fmt(r.layout.silk)}。</>}没有改动工程。</p><button className="dLink" onClick={()=>viewTab('changes')}>查看变更与待办 <ArrowRight size={14}/></button></>}
       {r.components?.length>0&&!r.layout&&!r.supply&&<Delta head={['位号','X','Y']} rows={r.components.map(c=>[<EvidenceLink kind="part" target={c.ref} turn={t}/>,fmt(c.x),fmt(c.y)])}/>}
       {stale&&r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}
-      {r.reqs&&<p>记录了 {r.reqs.length} 条需求。<button className="dLink" onClick={()=>go('plan')}>核对方案和待补条件</button></p>}
+      {r.reqs&&<p>{r.reqs.length?'记录了 '+r.reqs.length+' 条需求。':'还没有登记需求。'}<button className="dLink" onClick={()=>go('plan')}>核对方案和待补条件</button></p>}
       {r.plan?.move&&<p className="dAdvice">{r.plan.move.error||('只读预览 · '+r.plan.move.ref+' 中心 X 从 '+fmt(r.plan.move.center)+' 到 '+fmt(r.plan.move.target)+'。没有调用专业版修改。')}</p>}
       {r.plan?.constraints?.length>0&&<p>约束 · {r.plan.constraints.map(s=>s.text).join(' · ')}</p>}
       {r.plan?.requirements?.some(t=>t.provider!=='local')&&<p className="dCaution">只读核对不会派单。{r.plan.requirements.filter(t=>t.provider!=='local').map(i=>i.provider+' · '+i.title).join('，')} 尚未执行。</p>}
-      {r.error&&(!r.estimateIssue||stale)&&(!r.needQuote||stale)&&<p className="dCaution">{r.error}</p>}
+      {r.error&&(!r.unanswered||stale)&&(!r.estimateIssue||stale)&&(!r.needQuote||stale)&&<p className="dCaution">{r.error}</p>}
       </ResultDetails>
       <details className="dReceipt"><summary><CircleCheck size={15}/>本机只读核对 · {stamp(t.at)} <ChevronRight size={14} className="dCaret"/></summary>
         <div>Rev.{t.revision} / #{t.seq} · 输入 {short(t.basis)}</div>
@@ -343,7 +354,7 @@ export function Conversation(){
         {group.turns.length&&group.thread.kind!=='general'&&group.thread.kind!=='layout'?
           <details className="bpRecords" open={!!ui.introOpen} onToggle={e=>{
             if(e.target===e.currentTarget&&e.currentTarget.open!==!!ui.introOpen)edit({introOpen:e.currentTarget.open},80)
-          }}><summary>查看工程初始检查</summary><Intro/></details>:<Intro/>}
+          }}><summary>查看工程初始检查</summary><Intro/></details>:group.thread.kind==='general'&&entries.length?null:<Intro/>}
         {assignments.more&&<button className="dLink" onClick={assignments.list.length>=300?()=>pop('queue'):assignments.earlier}>{assignments.list.length>=300?'在待处理中查找早期委托':'读取较早的委托'}</button>}
         {entries.map(t=>t.items?<Assignment r={t} Purchase={PurchaseResult} key={t.id}/>:<Turn t={t} key={t.id}/>)}
         {showReview&&<Review key={p.pending?.id||'none'}/>}
@@ -353,9 +364,8 @@ export function Conversation(){
         {(!p.pending ||!showReview)&&group.thread.kind==='layout'&&p.undo?.length>0&&<div className="dActions">
           <button className="dOutline" onClick={()=>viewTab('changes')}>{analysis.nativeReady?'查看重开核验':'核对专业版副本'}<ArrowRight size={15}/></button>
           <button className="dLink" onClick={()=>go('board')}>检查工作位置</button></div>}
-        <div className="dAfter" hidden={!!p.pending&&showReview&&!group.turns.length}>
+        <div className="dAfter" hidden={!entries.length}>
           <Icon icon={Copy} label="复制对话正文" onClick={async()=>{try{await navigator.clipboard.writeText(reader.current.innerText);toast('已复制正文')}catch{toast('请选中正文手动复制。',true)}}}/>
-          <Icon icon={FileText} label="查看操作记录" onClick={()=>open('history')}/>
         </div>
       </div>
     </main>
@@ -365,10 +375,14 @@ export function Conversation(){
 
 export function Composer(){
   const {p,planners,open,go,busy,toast,desk}=useApp()
-  const {ui,group,edit,send,pop,showSilk,stage,composer,follow,flush,focusInput}=useDesk()
+  const {ui,group,edit,send,pop,receiver,showSilk,stage,composer,follow,flush,focusInput}=useDesk()
   const [menu,M]=useState(''),[waiting,W]=useState(false),[composing,C]=useState(false)
   const root=useRef(),sending=useRef(false)
   const {assignments:a}=useDesk()
+  useLayoutEffect(()=>{
+    receiver.current=()=>{permit(null);M('dialog')}
+    return()=>{receiver.current=null}
+  },[receiver])
   const remote=ui.model==='codex',c=a.dialog
   const [authorization,permit]=useState(null)
   const activeTurn=remote&&c?.control&&['running','sending','queued'].includes(c.status)
@@ -394,7 +408,7 @@ export function Composer(){
     }
   },[selectionKey])
   const text=remote?'':engineeringText(ui.draft).replace(/(?:不要|不得|禁止|不准|无需|不用|不|别)(?:再)?(?:改板|改固件|外发|发送|写入|上传|下单|烧录|移动|申请改板)/g,'')
-  const protectedRequest=/codex|workbuddy|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
+  const protectedRequest=/(?:请|让|委托)\s*(?:codex|workbuddy)\b|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
   const installed=planners.filter(x=>x.installed)
   const model=installed.find(x=>x.id===ui.model)
   const outdated=r=>r.source&&r.source!==group.source||['pin','quote','silk'].includes(r.type)&&(r.pointer?.stamp!==group.stamp||r.thread!==group.thread.id)
@@ -497,7 +511,7 @@ export function Composer(){
       {c.status==='running'&&c.capabilities?.steer&&c.control.turn&&<button type="button" className="dLink" disabled={!ui.draft.trim()||waiting||ui.refs.length>0} onClick={()=>issue('steer')}>现在补充</button>}
     </div>}
     <textarea ref={composer} aria-label="对话草稿" rows={1} maxLength={4000} value={ui.draft} disabled={waiting}
-      placeholder="描述下一步，或从右侧引用工程对象…" onCompositionStart={()=>C(true)} onCompositionEnd={()=>C(false)}
+      placeholder={remote?c?.ready?"写下要发给 Codex 的问题…":"未连接 Codex，可先写草稿…":"问工程资料，或选择 Codex 提问…"} onCompositionStart={()=>C(true)} onCompositionEnd={()=>C(false)}
       onBlur={()=>flush()} onChange={e=>edit({draft:e.target.value},80)} onKeyDown={e=>{
         if(e.key!=='Enter'||e.nativeEvent.isComposing||e.keyCode===229)return
         // Some keyboards omit the composition flag during candidate confirmation.
@@ -508,11 +522,11 @@ export function Composer(){
       <Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>
       <span className="dGrow"/>
       <button className="bpMode" aria-label={remote?'切换接收者，当前为 Codex':undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
-        {remote?'发给 Codex':protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
-      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?'发给 Codex':protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
+        {remote?(c?.ready?'发给 Codex':'Codex 未连接'):protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
+      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?(c?.ready?'发给 Codex':'查看 Codex 连接'):protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
-  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?ui.refs.length?(authorization.attached&&authorization.sourceKey===sourceKey?authorization.attached.tools?'Codex · 仅本轮查询 · 可能耗费额度':'Codex · 附所选资料 · 可能耗费额度':'Codex · 需核对摘录'):'Codex · 只发正文 · 可能耗费额度':'Codex · 需确认连接') :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
+  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?ui.refs.length?(authorization.attached&&authorization.sourceKey===sourceKey?authorization.attached.tools?'Codex · 仅本轮查询 · 可能耗费额度':'Codex · 附所选资料 · 可能耗费额度':'Codex · 需核对摘录'):'Codex · 只发正文 · 可能耗费额度':(c?.ready?'Codex · 发送前确认范围':c?.enabled?'Codex · 账号待核对，未外发':'Codex · 未连接，未外发')) :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':'本机查资料 · 不外发'}{!remote&&!ui.model&&!protectedRequest&&<button type="button" className="bpReceiver" onClick={()=>pick('dialog')}>{c?.ready?'选择 Codex':'连接 Codex'}</button>}</span>
     <span>{p.slot||p.board} / Rev.{p.rev} · {p.kit?'练习板':p.g?.readOnly?'只读':p.variant}</span></div>
   </div>
 }

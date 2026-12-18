@@ -242,9 +242,12 @@ function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
   }
   if (/方案|需求|续航/.test(text)) {
     reply.reqs=p.reqs.slice(0,12).map(r=>({kind:r.kind,text:r.text}))
-    reply.roles.push('plan')
+    if(reply.reqs.length)reply.roles.push('plan')
   }
-  if (!reply.roles.length&&!reply.components.length) reply.error='未找到能直接核对的对象。请补充位号、网络、批量或样机编号，或手动分配任务。'
+  if (!reply.roles.length&&!reply.components.length) {
+    reply.unanswered=true
+    reply.error='本机只能查已有工程资料。这个问题还没有回答，未外发。'
+  }
   const bus=requestedBus(text)
   if(brief.requirements.some(v=>v.role==='signal')&&(bus.controllers.length||bus.nets.length||/引脚|固件/.test(text))){
     const facts=extractFacts(p,{},brief)

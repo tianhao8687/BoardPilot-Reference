@@ -110,7 +110,8 @@ async function sizes({width,height,zoom=1,touch=false,label}){
     else await page.keyboard.press('Escape')
     await page.locator('.ixHead').waitFor({state:'hidden'})
     await twoFrames(page)
-    check('U10','焦点回到触发引用',await pins.evaluate(el=>el===document.activeElement))
+    check('U10',touch?'触屏返回能立即打字':'键盘焦点回到触发引用',
+      await (touch?page.getByLabel('对话草稿'):pins).evaluate(el=>el===document.activeElement))
     await press(button(turn,'160'))
     const raw=page.locator('.ixObject .ixLine')
     check('U03','报价原行与缺口数字可读',await front(raw)&&await noOverflow(page)&&(await raw.innerText()).includes('C8,CL05'))

@@ -21,9 +21,9 @@ if(process.argv.includes('--preflight')){
     if(closing)return
     closing=true
     if(service?.listening)await new Promise(resolve=>{service.close(resolve);service.closeIdleConnections()})
-    // A pre-0.8.1 launcher understands release switches only. Keep its profile
-    // lock and delegate workspace handoff to the current signed supervisor.
-    if(next&&process.connected&&(next.workspace&&!config.launcher||!config.storageControl&&(next.storage||control.engine||next.workspace))){
+    // Older launchers cannot restore a read-only PCB preview. Keep the
+    // existing profile lock but use this signed version for the checkpoint.
+    if(next&&process.connected&&!config.snapshotRecovery){
       delegated=true
       process.off('SIGINT',cancel)
       try{

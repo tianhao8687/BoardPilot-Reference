@@ -157,14 +157,36 @@ function startOwned(root,port,source,release,bound=null,control=null) {
         if (state.entry === 'review') state.nav = { ...state.nav, page: 'decisions' }
         return end(200, state)
       }
+      if(cmd==='openTeaching'){
+        check(body.confirm===true&&id===app.db.option('current')&&app.db.read(id).seq===seq,'STALE_BASE · 请先回到当前项目。')
+        const saved=app.db.option('boardpilot.teaching',null)
+        const projects=app.db.list()
+        // Older releases only recorded the first thread. Never infer identity from a project name alone.
+        const first=app.db.option('boardpilot.firstThread',null)
+        const legacy=!saved&&first&&projects.find(r=>app.db.data.threads.openKind(r.id,first)&&app.db.read(r.id).kit==='K1')
+        const active=legacy?{project:legacy.id,thread:first}:saved
+        const existing=active&&projects.find(r=>r.id===active.project)
+        if(existing&&app.db.data.threads.openKind(existing.id,active.thread)){
+          if(legacy)app.db.set('boardpilot.teaching',active)
+          return end(200,active)
+        }
+        const project=existing?.id||app.create({name:'便携记录仪 · 教学示例',rev:'B',kit:'K1',prepare:false}).id
+        const t=editThread(app.db,app.db.read(project),{op:'new',title:'开始核对'}).thread
+        const target={project,thread:t.id}
+        app.db.set('boardpilot.teaching',target)
+        return end(200,target)
+      }
       if(control?.empty&&cmd==='firstProject'){
         check(!app.db.list().length&&app.db.option('boardpilot.welcome')===control.id,'已有工程，请重新打开工作台。')
-        check(['example','archive'].includes(body.op),'请先确认要打开的内容。')
+        check(['example','archive','question'].includes(body.op),'请先确认要打开的内容。')
+        const draft=body.draft??''
+        check(typeof draft==='string'&&draft.length<=4000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(draft)&&(body.op!=='question'||draft.trim()),'请先写下问题，限 4000 字。')
         const key=body.op==='example'?app.create({name:'便携记录仪 · 教学示例',rev:'B',kit:'K1',prepare:false}).id:
-          app.action(null,0,'commitArchive',body.archive)
+          body.op==='question'?app.create({name:'我的草稿',rev:'A',prepare:false}).id:app.action(null,0,'commitArchive',body.archive)
         const p=app.db.read(key)
         const first=editThread(app.db,p,{op:'new',title:'开始核对'}).thread
-        editThread(app.db,p,{op:'save',thread:first.id,version:first.version,ui:{right:false}})
+        editThread(app.db,p,{op:'save',thread:first.id,version:first.version,ui:{right:false,draft}})
+        if(body.op==='example')app.db.set('boardpilot.teaching',{project:key,thread:first.id})
         app.db.set('boardpilot.firstThread',first.id)
         app.db.set('boardpilot.welcome',null)
         return end(200,{project:key,thread:first.id})

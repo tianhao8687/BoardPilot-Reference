@@ -82,7 +82,7 @@ for(const [name,screen] of [['desktop',{}],['zoom',{zoom:1.25}],['touch',{width:
     await click('关闭并返回原句')
     await frame(page)
     check('B2','原句、焦点、草稿、图纸和滚动位置保持',
-      await gap.evaluate(e=>document.activeElement===e)&&Math.abs(await scroll()-prior)<3&&
+      await draftUI.evaluate(e=>document.activeElement===e)&&Math.abs(await scroll()-prior)<3&&
       (await card.locator('.dRequest').innerText())===five&&await draftUI.inputValue()===draft&&JSON.stringify(await view(page))===JSON.stringify(camera))
     await press(tag(card,'task',buyer.id))
     check('B1','原任务单列核算与缺料，不用绿色通过图标',/C8\s*缺\s*160\s*颗/.test(await detail.innerText())&&

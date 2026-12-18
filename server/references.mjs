@@ -14,7 +14,7 @@ import {padLocation} from './native/pad-location.mjs'
 import {raw as decode} from './project.mjs'
 
 const stale='STALE_BASE · 工程或引用已换版，请回到当前版本重新核对。'
-const denied='SCOPE_DENIED · 这条引用不属于当前对话或没有可查看的原件。'
+const denied='SCOPE_DENIED · 这条引用与当前对话的核对范围不符。请回原消息查看依据。'
 const invalid='VERIFY_FAILED · 这行没有对应的板端和固件证据。'
 const exact=(obj,keys)=>obj&&Object.getPrototypeOf(obj)===Object.prototype&&Object.keys(obj).every(k=>keys.includes(k))
 const id=v=>typeof v==='string'&&!!v&&v.length<=100
@@ -57,7 +57,7 @@ export function readSource(db,p,file,line,expected,radius=4){
   const first=Math.max(0,line-1-radius)
   return rows.slice(first,line+radius).map((text,i)=>({line:first+i+1,text}))
 }
-function pinRows(p,{thread,turn,task,req}){
+function pinRows(p,{thread,turn,task,req,lookup}){
   if(task){
     check(task.role==='signal'&&['local','codex'].includes(task.provider),denied)
     const assigned=task.result?.evidence||task.result?.checks
@@ -68,7 +68,7 @@ function pinRows(p,{thread,turn,task,req}){
       v.boardPin===row.boardPin&&(!v.firmwareHash||v.firmwareHash===p.files.fw.hash)))
   }
   const visible=turn?.reply?.trace
-  check(turn?visible?.length:thread.kind==='signal',denied)
+  check(turn?visible?.length:thread.kind==='signal'||lookup===true,denied)
   return trace(p).filter(r=>!r.reason&&r.line&&r.pin!=null&&r.value!=null&&(!visible||visible.some(v=>
     v.name===r.name&&v.line===r.line&&v.pin===r.pin&&v.value===r.value&&v.mismatch===r.mismatch)))
     .map(r=>({net:r.name,line:r.line,boardPin:pinText(r.pin),firmwarePin:pinText(r.value),state:r.mismatch?'conflict':'match'}))
@@ -282,7 +282,7 @@ export function checkedQuote(db,p,ref,thread){
   check(value.citation&&jsonHash(value.citation)===jsonHash(ref),stale)
   return value
 }
-const fields={pins:['geometry','firmware','net','line','conflicts','expected'],original:['key','hash'],part:['key','hash','object'],
+const fields={pins:['geometry','firmware','net','line','conflicts','expected','lookup'],original:['key','hash','partRef'],part:['key','hash','object'],
   price:['key','hash','lot','record','part','expected'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
 export function inspectReference(db,p,seq,d){
   const keys=['kind','project','board','doc','revision','variant','stamp','thread','turn','item','attempt','epoch','input']
@@ -291,10 +291,30 @@ export function inspectReference(db,p,seq,d){
   if(d.kind==='original'){
     check(!ctx.turn&&!ctx.task&&d.key==='parts'&&typeof d.hash==='string',denied)
     const {file,hash,data}=projectFile(db,p,d.key,d.hash)
+    if(d.partRef!=null){
+      check(typeof d.partRef==='string'&&d.partRef.length<=80&&db.option('current')===p.id&&db.option('thread:'+p.id)===d.thread,denied)
+      const csv=decode(data),parts=parseParts(csv).filter(row=>row.ref===d.partRef)
+      check(parts.length,'MISSING_INPUT · 未找到这个位号的报价。请核对资料版本。')
+      const preview=parts.slice(0,20).map(r=>csvRecord(csv,r.line))
+      return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,title:d.partRef+' · 库存原行',file,hash,
+        preview,selected:true,truncated:parts.length>20||preview.some(v=>v.truncated)}
+    }
     const rows=decode(data).split(/\r\n|\r|\n/)
     const preview=rows.slice(0,20).map((text,i)=>({line:i+1,text:text.slice(0,800)}))
     return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,title:'报价表',file,hash,preview,
       truncated:rows.length>20||preview.some((v,i)=>v.text!==rows[i])}
+  }
+  if(d.kind==='pins'&&Object.hasOwn(d,'lookup')){
+    // A local search is not evidence of any historical message, attachment
+    // or model read. Only a verified message may mint a reusable pin proof.
+    check(!ctx.turn&&!ctx.task&&exact(d.lookup,['ref','pin'])&&!Object.hasOwn(d,'expected')&&
+      db.option('current')===p.id&&db.option('thread:'+p.id)===d.thread,denied)
+    const branch=check(activeConfig(p),'MISSING_INPUT · 先核对固件的构建目标。')
+    const match=resolvePorts(p,branch).pins.filter(v=>v.ref===d.lookup.ref&&v.pin===d.lookup.pin)
+    check(match.length===1,'MISSING_INPUT · 没有可核实的引脚映射。请检查位号与当前固件。')
+    const value=pins(db,p,{...d,net:match[0].net,line:match[0].source.line,conflicts:false},{...ctx,lookup:true})
+    check(value.focus?.ref===d.lookup.ref&&value.focus.pin===d.lookup.pin,invalid)
+    return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,lookup:true,...value}
   }
   const value=d.kind==='pins'?pins(db,p,d,ctx):resolveDetails(db,p,d,ctx)
   if(['pins','price'].includes(d.kind)){

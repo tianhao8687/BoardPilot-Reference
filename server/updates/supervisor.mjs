@@ -130,7 +130,7 @@ async function launchWorkspace({port,open,profile=profilePath(),dir=process.cwd(
           child.once('exit',code=>done({handoff,code}))
           child.once('error',err=>done({err}))
         })
-        child.send({type:'start',storageControl:true,engine,launcher:info.version,entry:dir,resume:plan&&switching?next.project:null,autoIndex:!process.env.BOARDPILOT_DATA||!!inherited,row:nextRow,session,profile,id,port,position,plan:engine?null:plan,notice})
+        child.send({type:'start',storageControl:true,snapshotRecovery:true,engine,launcher:info.version,entry:dir,resume:plan&&switching?next.project:null,autoIndex:!process.env.BOARDPILOT_DATA||!!inherited,row:nextRow,session,profile,id,port,position,plan:engine?null:plan,notice})
         const check=await ready
         phase='核对正在运行的程序、资料和附件'
         ensure(sameBundle(check.runtime,info)&&check.root.id===id,'服务版本或资料库身份变化')
@@ -144,8 +144,14 @@ async function launchWorkspace({port,open,profile=profilePath(),dir=process.cwd(
         const predecessors=plan?.mode==='returned'?
           [...(current?.predecessors||[]),{identity:prior.identity,path:prior.path}]:
           current?.id===id?current.predecessors:undefined
+        // After launching an unpacked signed upgrade directly, remember it for
+        // older shortcuts too. Never register an unsigned development tree.
+        let managed=program!==dir||!!(current?.managed&&program===current.program)
+        if(!managed&&current?.version&&compare(info.version,current.version)>0&&sameLibrary(current,check.root)){
+          try{verifyFolder(program,info.version);managed=true}catch{/* Unmanaged development build. */}
+        }
         const state={engine:engine?.token,predecessors,path:check.root.path,identity:check.root.identity,id,program,version:info.version,
-          managed:program!==dir||!!(inherited&&previous.managed&&program===previous.program),session,notice,backup:plan?.backup||sourcePlan?.backup||current?.backup||null}
+          managed,session,notice,backup:plan?.backup||sourcePlan?.backup||current?.backup||null}
         if(next?.storage&&engine&&engine.token!==priorEngine?.token){
           remember(profile,nextRow,engine)
           newMarker=true

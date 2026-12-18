@@ -322,3 +322,13 @@
 .dPurchase .dReceipt{margin:0}
 .dPurchase input{border:1px solid var(--d-line);border-radius:4px;padding:3px 6px;width:76px}
 .dPurchase>div+div{border-top:1px solid var(--d-line);padding-top:15px}
+
+.dMatches>button[data-highlighted=true]{background:#e9f0ff;box-shadow:inset 3px 0 #2552d9;color:#113eae}
+.dMatches>button[data-highlighted=true] small{color:#395780}
+.dUnder .bpReceiver{color:#395682;font-size:12px;padding:4px 8px;border-radius:6px}
+.dUnder .bpReceiver:hover{color:#114abc;background:#edf3ff}
+.bpReplyHelp{padding:0 0 4px}
+.bpReplyHelp .dActions{display:flex;flex-wrap:wrap}
+.dUnder>span:first-child{flex-shrink:0;max-width:80%}
+.dWelcome .dActions{flex-wrap:wrap}
+@media(max-width:480px){.dUnder .bpReceiver{padding:4px}.dUnder>span:first-child{max-width:75%}.dBar .bpMode{max-width:41vw}}

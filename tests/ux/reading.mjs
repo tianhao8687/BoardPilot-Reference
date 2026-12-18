@@ -57,10 +57,16 @@ await run('reading',async({page,app,p,group,visit,check,shot,click,receipt})=>{
   await log.locator('summary').first().click()
   check('U09','从具体问题找到该轮日志',await log.locator('.waHistory').isVisible()&&(await log.innerText()).includes(five.items.find(t=>t.role==='signal').attempts[0].id))
   const position=()=>page.locator('.dScroll').evaluate(e=>e.scrollTop)
+  // Compare the same column width before and after focus mode.
+  if(await button(page,'打开工程区').isVisible())await click('打开工程区')
+  await log.locator('summary').first().evaluate(e=>e.scrollIntoView({block:'center'}))
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
   const before=await position()
+  const y=async()=>Math.round((await log.locator('summary').first().boundingBox()).y)
+  const lineBefore=await y()
   await click('专注看板')
   await click('恢复对话')
-  check('U09','专注看板返回原始段落',await log.locator('.waHistory').isVisible()&&Math.abs(await position()-before)<3)
+  check('U09','专注看板返回原始段落',await log.locator('.waHistory').isVisible()&&Math.abs(await position()-before)<3&&Math.abs(await y()-lineBefore)<3)
   // Reproduce terminal and ambiguous provider events only in the browser. No external executor is started.
   let scenario='offline'
   receipt.eventSource='synthetic offline UI events'

@@ -36,7 +36,7 @@ export async function transition(origin,action,connection){
   }while(Date.now()<end)
   throw Error('没有收到同一请求的就绪回执')
 }
-export async function localPage(origin,fn){
+export async function localPage(origin,fn,{welcome=false}={}){
   const browser=await chromium.launch({channel:process.env.BP_BROWSER||'chrome',headless:true,handleSIGINT:false,
     args:['--disable-background-networking','--disable-save-password-bubble']})
   logs.browser=browser.version()
@@ -56,7 +56,8 @@ export async function localPage(origin,fn){
       logs.screens[name]=hash(data)
     }
     await page.goto(origin)
-    await page.getByLabel('对话草稿').waitFor()
+    if(welcome)await page.locator('textarea').first().waitFor()
+    else await page.getByLabel('对话草稿').waitFor()
     return await fn(page,shot)
   }finally{await browser.close()}
 }

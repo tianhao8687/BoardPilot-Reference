@@ -12,6 +12,7 @@ import {useApp, short,stamp,Notice} from './shared'
 import {Studio,useDesk,Icon,PaneMessage,HeaderRow} from './Studio'
 import {useThreads} from './useThreads'
 import {Drawing} from './Drawing'
+import {lookupActions,SearchOptions} from './ProjectSearch'
 import {SilkPreview} from './SilkPreview'
 import {Conversation,Composer} from './Conversation'
 import {Changes,Materials} from './StudioTools'
@@ -94,10 +95,21 @@ const actions={
 }
 function Finder({kind,selected}){
   const {p,visibleProjects:projects,links,go,available,open,planners,load,nav,agenda}=useApp()
-  const {pop,group,choose,locate,viewTab,manage,cite,newThread,showConnect,inspection,reader,threadDialog}=useDesk()
+  const {pop,group,choose,locate,viewTab,manage,cite,newThread,showConnect,inspection,reader,threadDialog,composer,focusInput,showSilk}=useDesk()
   const [q,Q]=useState(kind==='rename'?selected.title:'')
-  const ref=useRef(), keyword=q.trim().toLocaleLowerCase()
-  const title=({missingQuote:'补充报价表',missingBoard:'补充图纸',thread:'管理当前对话',search:'搜索项目与对话',tools:'工程工具',rename:'重命名对话',settings:'连接与资料',add:'引用工程资料'})[kind]
+  const ref=useRef(),keyword=q.normalize('NFKC').trim().toLocaleLowerCase()
+  const [cursor,highlight]=useState(0),composing=useRef(false),origin=useRef(null)
+  const returnToInput=()=>{
+    const from=origin.current
+    close()
+    requestAnimationFrame(()=>{
+      if(!from?.node?.isConnected||document.querySelector('dialog[open]'))return
+      const box=from.node
+      box.focus({preventScroll:true})
+      if(from.text===box.value&&from.start!=null)box.setSelectionRange(from.start,from.end,from.direction)
+    })
+  }
+  const title=({teaching:'试用示例',bomExport:'导出 BOM',needsPin:'核对引脚',needsEstimate:'准备试算',missingQuote:'补充报价表',missingBoard:'补充图纸',thread:'管理当前对话',search:'搜索项目与对话',tools:'工程工具',rename:'重命名对话',settings:'连接与资料',add:'引用工程资料'})[kind]
   const match=(...ss)=>ss.filter(Boolean).join(' ').toLowerCase().includes(keyword)
   function close(){pop('')}
   const goTo=(n)=>{close();go(n)}
@@ -118,6 +130,15 @@ function Finder({kind,selected}){
     inspection.inspect(reader.current,[{kind:'original',key:'parts',hash}])
   }
   if(['search','tools'].includes(kind)&&keyword){
+    for(const {key,label,hint,action} of lookupActions(p,group,keyword)){
+      add(key,action.target?CircuitBoard:Files,label,hint,()=>{
+        if(action.pointer)return inspection.inspect(reader.current,[action.pointer],0,'open',null,true,action.target)
+        pop(action.panel)
+      },keyword)
+    }
+    add('draft',SquarePen,'当前草稿',group.thread.title,()=>focusInput(),'草稿 输入框 返回草稿 继续输入')
+    add('teaching',BookOpen,'试用示例','教学板 · 本机',()=>pop('teaching'),'示例 教学 教学示例 教学板')
+    add('silk',ScanLine,'移动丝印','仅预览',()=>p.files.geometry?showSilk():pop('missingBoard'),'丝印 移动文字 预览位移')
     add('quote',Files,'报价表',p.files.parts?.name||'未导入 · 补报价',openQuote,'报价 价格表 库存表 原始报价 报价单 查看报价 价格清单')
     add('history',History,'操作记录','本机日志',()=>open('history',{section:'events'}),'历史 历史记录 日志 操作历史 操作日志 查看历史')
     add('backup',Copy,'备份当前资料','查看备份与存储',()=>open('history',{section:'backup'}),'备份 备份资料 数据备份 恢复 找回 还原 存储 数据库 PostgreSQL SQLite')
@@ -162,13 +183,33 @@ function Finder({kind,selected}){
     for(const s of p.samples)add('sample-'+s.id,BookOpen,s.id,kind==='add'?'引用样机':'查看样机',()=>kind==='add'?cite({type:'sample',ref:s.id}):go('bench',{sample:s.id}))
   }
   rows.unshift(...preferred)
-  useEffect(()=>{
-    const el=ref.current; el.showModal();el.querySelector('input')?.focus()
+  const visible=rows.slice(0,100)
+  const index=Math.min(cursor,visible.length-1)
+  function navigate(e){
+    if(composing.current||e.nativeEvent.isComposing||e.keyCode===229){
+      if(['Enter','Escape'].includes(e.key)){e.preventDefault();e.stopPropagation()}
+      return
+    }
+    if(e.key==='Escape'){
+      e.preventDefault();e.stopPropagation();returnToInput()
+    }else if(kind!=='rename'&&visible.length&&['ArrowDown','ArrowUp'].includes(e.key)){
+      e.preventDefault()
+      highlight((index+(e.key==='ArrowDown'?1:-1)+visible.length)%visible.length)
+    }
+  }
+  useLayoutEffect(()=>{
+    const el=ref.current
+    const node=document.activeElement||composer.current
+    origin.current={node,text:node?.value,start:node?.selectionStart,end:node?.selectionEnd,direction:node?.selectionDirection}
+    el.showModal();el.querySelector('input')?.focus()
     return ()=>el.close()
   },[])
-  return <dialog ref={ref} className="deskDialog" aria-label={title} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===ref.current)close()}}>
+  useLayoutEffect(()=>{
+    ref.current?.querySelector('[data-highlighted="true"]')?.scrollIntoView({block:'nearest'})
+  },[index,keyword])
+  return <dialog ref={ref} className="deskDialog" aria-label={title} onCancel={e=>{e.preventDefault();if(!composing.current)returnToInput()}} onClick={e=>{if(e.target===ref.current)close()}}>
     <div><HeaderRow title={title} close={close}/>
-      {kind==='missingQuote'||kind==='missingBoard'?<div className="dConfig">
+      {['teaching','bomExport','needsPin','needsEstimate'].includes(kind)?<SearchOptions kind={kind} close={close}/>:kind==='missingQuote'||kind==='missingBoard'?<div className="dConfig">
         <p>{kind==='missingQuote'?'本版没有报价表，库存和缺口还不能确认。可补一份带位号、单板用量和库存的报价资料。':'本版缺少可定位的图纸。先读入带有板图和原理图的工程。'}</p>
         <button className="dOutline" onClick={()=>{close();kind==='missingQuote'?open('import',{kind:'parts'}):open('intake')}}>
           {kind==='missingQuote'?'补报价表':'读取嘉立创工程'}</button>
@@ -192,12 +233,17 @@ function Finder({kind,selected}){
         <button className="dSubtle" onClick={()=>goTo('tasks')}>检查本地工具</button>
 
       </div>:<>
-        <form className="dQuery" onSubmit={e=>{e.preventDefault();if(kind==='rename'&&q.trim()){manage('rename',{thread:selected.id,title:q.trim()});close()}else if(kind!=='rename')ref.current.querySelector('.dMatches button')?.click()}}>
-          {kind!=='rename'&&<Search size={18}/>}<input value={q} maxLength={kind==='rename'?64:100} onChange={e=>Q(e.target.value)}
+        <form className="dQuery" onSubmit={e=>{e.preventDefault();if(composing.current)return;if(kind==='rename'&&q.trim()){manage('rename',{thread:selected.id,title:q.trim()});close()}else if(kind!=='rename')ref.current.querySelector('[data-highlighted="true"]')?.click()}}>
+          {kind!=='rename'&&<Search size={18}/>}<input value={q} maxLength={kind==='rename'?64:100} onChange={e=>{Q(e.target.value);highlight(0)}}
+            onKeyDown={navigate} onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}}
+            aria-controls={kind!=='rename'?'bp-matches':undefined} aria-activedescendant={index>=0?'bp-result-'+index:undefined}
             aria-label={kind==='rename'?'对话名称':'搜索内容'} placeholder={kind==='tools'?'查找工程工具…':kind==='rename'?'对话名称':'搜索项目、操作、位号或文件…'}/>
           {kind==='rename'&&<button className="dPrimary" disabled={!q.trim()}>保存名称</button>}
         </form>
-        {kind!=='rename'&&<div className="dMatches">{rows.slice(0,100)}{!rows.length&&<div className="dFine">没有匹配项，试试缩短关键词。</div>}</div>}
+        {kind!=='rename'&&<div className="dMatches" id="bp-matches">{visible.map((item,i)=>React.cloneElement(item,{
+          id:'bp-result-'+i,'data-highlighted':index===i,'aria-current':index===i?'true':undefined,
+          onMouseMove:()=>{if(index!==i)highlight(i)},onFocus:()=>highlight(i)
+        }))}{!rows.length&&<div className="dFine">没有匹配项，试试缩短关键词。</div>}</div>}
       </>}
     </div>
   </dialog>
@@ -230,6 +276,7 @@ export function Workbench({fatal}) {
   const dimensions=()=>({small:window.innerWidth<=830,compact:window.innerWidth<=1100})
   const [size,setSize]=useState(dimensions), {small,compact}=size
   const [smallPane,setSmallPane]=useState('conversation'),[left,setLeft]=useState(true),[drawer,D]=useState(false)
+  const receiver=useRef(null)
   const [overlay,pop]=useState(''),[selected,T]=useState(null),[enlarged,big]=useState(false),[connect,link]=useState(false)
   const [adjust,adjustTo]=useState(null),[command,select]=useState({}),[source,setSource]=useState(null)
   const [sideWidth,width]=useState(228), [dragged,drag]=useState('')
@@ -370,7 +417,7 @@ export function Workbench({fatal}) {
       }}/>
   }
   if (!group||!ui)return <div className="loading">{store.error||fatal||'正在恢复本机对话…'}{(store.error||fatal)&&<button className="dLink" onClick={()=>location.reload()}>重连</button>}</div>
-  const values={...store,inspection,assignments,small,smallPane,active:!tools,showReading,showRight,viewTab,command,locate,follow,
+  const values={...store,inspection,assignments,receiver,small,smallPane,active:!tools,showReading,showRight,viewTab,command,locate,follow,
     newThread,choose,threadDialog,closeLeft,pop,composer,reader,focusInput,setSmallPane,adjust,adjustTo,showAdjust,source,setSource,
     showSilk,showConnect,connect,link,parallel,beside,hidePopup,showTools:app.showTools,enlarged}
   const thread=group.thread
@@ -393,7 +440,6 @@ export function Workbench({fatal}) {
           {compact&&<Icon icon={Search} label="搜索项目与对话" onClick={()=>pop('search')}/>}
           {compact&&<Icon icon={LayoutGrid} label="工程工具" onClick={()=>pop('tools')}/>}
           <button className={'dOutline dNative'+(app.desktop?app.desktop.verified?' dPaired':' dCheckLink':'')} title={app.desktop?'上次核验 · '+app.desktop.label:'在专业版中打开'} aria-label={app.desktop?'管理专业版联动':'在专业版中打开'} onClick={showConnect}><ArrowUpRight size={16}/><span>{app.desktop?app.desktop.drift?'现场已变化':app.desktop.verified?'专业版联动':'需重新核验':'在专业版中打开'}</span></button>
-          {!small&&<Icon label="操作记录" icon={Files} onClick={()=>open('history')}/>}
           {(!small||!showRight)&&<Icon label={showRight?'收起工程区':'打开工程区'} active={showRight} icon={PanelRight} onClick={toggle}/>}
         </header>
         {parallel&&<div className="dPairBar"><span>并排阅读 · 用系统分屏排列两个窗口</span><button onClick={showConnect}>选区与同步</button><button onClick={()=>beside(false)}>恢复图纸</button></div>}

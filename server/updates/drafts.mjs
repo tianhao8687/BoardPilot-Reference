@@ -135,7 +135,7 @@ export class DraftVault{
     }
     extras.push(...(index?.drafts?.(p,group.thread)||[]))
     group.alternates=Array.from(new Map(extras.filter(r=>!same(r,group.thread.ui)).map(r=>[fingerprint([r.draft,r.refs]),r])).values())
-    group.starter=db.option('boardpilot.firstThread',null)===t.id
+    group.starter=db.option('boardpilot.firstThread',null)===t.id||db.option('boardpilot.teaching',null)?.thread===t.id
     try{
       const f=join(this.profile,'positions',ticket+'.json')
       if(existsSync(f)){

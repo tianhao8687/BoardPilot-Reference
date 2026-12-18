@@ -84,7 +84,7 @@ function ResumeSummary({connection:c,choose}){
   </>
 }
 export function DialogMenu({choose,close}){
-  const {assignments:a,pop,ui}=useDesk()
+  const {assignments:a,pop,ui,edit,focusInput}=useDesk()
   const c=a.dialog
   return <>
     <strong>Codex 对话 · 预览</strong>
@@ -102,6 +102,7 @@ export function DialogMenu({choose,close}){
       </>}
     </>}
     <button onClick={()=>{close();pop('settings')}}>查看连接与资料</button>
+    {!c?.ready&&<button type="button" onClick={()=>{edit({model:''});close();focusInput()}}>本机查资料</button>}
     <button onClick={close}>取消</button>
   </>
 }

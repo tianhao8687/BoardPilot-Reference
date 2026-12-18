@@ -46,11 +46,16 @@ await run('pins',async({page,group,p,app,visit,root,check,click,shot,receipt})=>
   await line(4).waitFor()
   await click('关闭并返回原句')
   await page.locator('.dSpotText b').filter({hasText:'C8'}).waitFor()
-  await page.waitForFunction(()=>document.activeElement?.innerText==='2 处引脚冲突')
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='对话草稿')
   const after=await camera()
   receipt.after=after
   check('U02','恢复视野、选区、原段落与草稿',Math.abs(await top()-scroll)<2&&Object.keys(before).every(k=>Math.abs(before[k]-after[k])<.01)&&draft===await page.getByLabel('对话草稿').inputValue())
   await shot('03-return')
+  await link.press('Enter')
+  await line(4).waitFor()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(()=>document.activeElement?.innerText==='2 处引脚冲突')
+  check('U02','键盘阅读仍返回原引用',await link.evaluate(el=>document.activeElement===el))
   for(const [why,extra]of [
     ['旧版次',{revision:'A2'}],['其他工程',{project:'another'}],['其他对话',{thread:'foreign'}],
     ['相同板名不同文件',{geometry:'0'.repeat(64)}],['旧快照',{stamp:'0'.repeat(64)}],['未授权行',{line:7}],

@@ -173,7 +173,7 @@ async function disconnected({pg,root,profile,latest,rows}){
         await input.fill('这份稿子需要在原窗口自动重连。')
         await page.locator('.dUnder').getByText('已保存在本机').waitFor()
       }finally{pg.start()}
-      await page.locator('.dUnder').getByText('草稿保存在本机').waitFor()
+      await page.locator('.dUnder').getByText('本机查资料 · 不外发').waitFor()
       check(A,'自动重连仅校验草稿，原连接已恢复',(await read(v)).thread.ui.draft===await input.inputValue())
       const next=await read(v)
       pg.stop()
@@ -206,7 +206,12 @@ async function disconnected({pg,root,profile,latest,rows}){
       pg.stop()
       try{
         await input.fill('磁盘故障演练，必须可以另存。')
-        await page.locator('.dUnder').getByText('未保存',{exact:true}).waitFor()
+        // The connection button is now a sibling of the status text. Require
+        // the exact text and the visible recovery action independently.
+        const status=page.locator('.dUnder > span').first()
+        await status.filter({hasText:/^未保存/}).waitFor()
+        assert.equal(await status.evaluate(el=>[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.nodeValue).join('').trim()),'未保存')
+        await page.locator('.dCaution[role="status"]').getByRole('button',{name:'另存草稿',exact:true}).waitFor()
         await shot('unsaved')
         const download=page.waitForEvent('download')
         await page.getByRole('button',{name:'另存草稿',exact:true}).click()

@@ -6,3 +6,12 @@
 .bpFirstActions{display:flex;gap:12px;flex-wrap:wrap}
 .bpFirstActions button{min-height:42px;min-width:132px;justify-content:center}
 .bpFirst>section>[role=alert]{color:#943e14;padding-top:18px}
+
+.bpFirst>section{width:min(100%,586px)}
+.bpFirstDraft{margin-top:32px;border-top:1px solid #d9e4f6;padding-top:22px;display:grid;gap:10px}
+.bpFirstDraft label{font-weight:600}
+.bpFirstDraft textarea{width:100%;max-height:28dvh;min-height:72px;resize:vertical;border:1px solid #c6d5eb;border-radius:10px;padding:12px;font:inherit;line-height:1.6;background:white;color:#182c47}
+.bpFirstDraft>div{display:flex;gap:14px;align-items:center;justify-content:space-between}
+.bpFirstDraft small{color:#50627a;line-height:1.65}
+.bpFirstDraft button{flex:none}
+@media(max-width:420px){.bpFirst>section{padding-inline:20px}.bpFirstActions button{min-width:0;flex:1}.bpFirstDraft textarea{font-size:16px}}

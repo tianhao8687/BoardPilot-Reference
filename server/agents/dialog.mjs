@@ -30,7 +30,8 @@ export function dialogStatus(db,p,thread,enabled,capabilities={}){
   const host=body(db.data.providers.profile('codex'))
   const account=currentCodex(db)
   const ready=!!(enabled&&host?.alias&&account&&account===host.account&&host.model&&host.version)
-  const reason=!enabled?'普通对话预览未启用。仅可在允许外发的独立实例中开启。':
+  const reason=!enabled?'当前工作区未启用 Codex 外发。你可以继续在本机查资料。':
+    host?.account&&!account?'Codex 账号凭证已过期或未确认，请重新检测连接。':
     !ready?'尚未确认 Codex 账号、版本和模型，请重新检测连接。':''
   const current=ready?jsonHash([account,host.version,host.model,host.reasoningEffort||null]):null
   const pair=thread&&latest(db,p,thread)

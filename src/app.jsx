@@ -370,6 +370,7 @@ function App() {
         open,
         close,
         toast,
+        clearSuccess:()=>T(current=>current?.err?current:null),
         run,
         load,
         download,
