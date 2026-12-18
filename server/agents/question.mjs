@@ -24,7 +24,7 @@ export function selectQuestion(db,p,req){
  let refs=unique([...selected,...matches])
  let follow=null
  if(!refs.length&&previous){
-    const prior=db.all('SELECT body FROM bp_requests WHERE project=? AND thread=? ORDER BY rowid DESC LIMIT 15',p.id,req.thread).map(body).find(v=>v.question?.ref)
+    const prior=db.data.requests.recent(p.id,req.thread).map(body).find(v=>v.question?.ref)
     if(prior){refs=[prior.question.ref];follow=prior.id}
  }
  if(!refs.length&&req.selected)refs=[req.selected]

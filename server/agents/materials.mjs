@@ -88,7 +88,7 @@ function bindSignals(p,req,m){
 }
 
 function questionContext(db,p,d){
- const row=db.one('SELECT body FROM bp_turns WHERE id=? AND thread=?',d.previous,d.thread)
+ const row=db.data.threads.turn(d.previous,d.thread)
  const turn=row&&body(row)
  check(turn?.kind==='check'&&turn.projectId===p.id&&turn.id===d.previous,'SCOPE_DENIED · 需要本对话中的本机核对结果')
  check(turn.basis===threadStamp(p),'STALE_BASE · 工程输入已变化，请重新提问')
@@ -101,11 +101,11 @@ export function stageInputs(db,p,d){
  const old=question?questionContext(db,p,d):findReq(db,p.id,d.previous)
  check(d.thread===old.thread&&!old.nativeOrder&&!old.workflow,'SCOPE_DENIED · 仅可从原委托补资料，固定执行单或模板请另行重绑')
  if(!question)assertLatest(db,p.id,old.id)
- const thread=db.one('SELECT archived FROM bp_threads WHERE project=? AND id=?',p.id,old.thread)
+ const thread=db.data.threads.archiveStatus(p.id,old.thread)
  check(thread?.archived===0,'STALE_ATTEMPT · 请先恢复原对话')
  check(!db.option('desktop-drift:'+p.id,null)&&d.base===snapshot(p).id,'STALE_BASE · 工作区已变化，先核对当前版本')
  const pending=[],m=d.materials
- const items=question?old.plan.requirements:db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',old.id).map(body)
+ const items=question?old.plan.requirements:db.data.requirements.forRequest(old.id).map(body)
  const has=role=>items.some(v=>v.role===role)
  check(plain(m,['parts','target','fw','nets','controller'])&&Object.keys(m).length,'SCOPE_DENIED · '+allowed)
  const signal=['target','fw','nets','controller'].some(k=>Object.hasOwn(m,k))

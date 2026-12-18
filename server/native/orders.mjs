@@ -32,7 +32,7 @@ export function checkLinked(db,p,job){
  if(!job?.scope?.linked)return
  const origin=findReq(db,p.id,job.scope.linked)
  check(!job.sourceJob&&job.tree?.hash&&(!p.observation?.source||p.observation.source===job.tree.hash),'STALE_BASE · 请使用本轮委托对应的原始工程。若要继续副本，请先导入新版再委托。')
- check(!db.one("SELECT 1 FROM bp_requests WHERE project=? AND json_extract(body,'$.revision.parent')=?",p.id,origin.id),
+ check(!db.data.requests.successor(p.id,origin.id),
     'STALE_ATTEMPT · 该委托已有后续修订，请关联新版本')
  assertThreadRefs(db,p,origin.refs)
  assertGeometry(origin,job.plan,p)
@@ -40,9 +40,9 @@ export function checkLinked(db,p,job){
 export function newOrder(db,p,old,j){
  const initial=findReq(db,p.id,old.scope.linked)
  check(initial.baseline.id===snapshot(p).id&&old.seq===p.seq&&initial.thread&&!initial.plan.constraints.some(t=>t.key==='board'),'STALE_BASE · 原委托已换版或明确要求整板不动')
- check(!db.one("SELECT 1 FROM bp_requests WHERE project=? AND json_extract(body,'$.nativeOrder.preview')=?",p.id,old.id),'STALE_ATTEMPT · 该预览已有后续执行委托，不能重复建立')
- check(!db.one("SELECT 1 FROM bp_native_plans WHERE project=? AND json_extract(body,'$.scope.linked')=? AND json_extract(body,'$.scope.order') IS NOT NULL AND state NOT IN ('revoked','blocked','quarantine','stale')",p.id,initial.id),'STALE_ATTEMPT · 原委托已有执行单，请先打开原单核对。')
- const thread=db.one('SELECT id FROM bp_threads WHERE id=? AND project=?',initial.thread,p.id)
+ check(!db.data.requests.fromPreview(p.id,old.id),'STALE_ATTEMPT · 该预览已有后续执行委托，不能重复建立')
+ check(!db.data.native.hasLinkedOrder(p.id,initial.id),'STALE_ATTEMPT · 原委托已有执行单，请先打开原单核对。')
+ const thread=db.data.threads.find(initial.thread,p.id)
  check(thread,'WRONG_PROJECT · 对话不属于当前工程')
  assertThreadRefs(db,p,initial.refs)
  assertGeometry(initial,j.plan,p)
@@ -57,9 +57,9 @@ export function newOrder(db,p,old,j){
  const plan={source,preview:false,requirements,constraints,excluded:[],unknown:[],complete:false}
  const nativeOrder={preview:old.id,previous:initial.id,previewDigest:old.digest,job:j.id,targets:j.plan.ops.map(t=>t.id),firmware:p.files.fw?.hash||null}
  const r={id:req,project:p.id,seq:p.seq,thread:initial.thread,refs:initial.refs,baseline:snapshot(p),at,plan,nativeOrder,scope:{}}
- db.sql('INSERT INTO bp_requests VALUES(?,?,?,?,?,?)',req,p.id,r.thread,r.baseline.id,at,JSON.stringify(r))
+ db.data.requests.create(req,p.id,r.thread,r.baseline.id,at,r)
  for(const t of requirements)storeItem(db,{...t,id:id(),input:inputKey(p,t.role,{},plan),request:req,project:p.id,epoch:0,budget:0,state:'planned',native:j.id,reason:'范围已固定，尚未批准。请在变更页核对。'})
- db.sql('UPDATE bp_threads SET updated=? WHERE id=?',at,r.thread)
+ db.data.threads.touch(at,r.thread)
  event(db,p.id,req,null,'geometry.reissued',nativeOrder)
  event(db,p.id,initial.id,null,'geometry.child',{request:req,preview:old.id,job:j.id})
  return req
@@ -71,7 +71,7 @@ export function syncOrder(db,j){
  const final=['review','uncertain','stale','quarantine','blocked','revoked'].includes(j.state)
  const state=j.state==='review'?'verified':final?'blocked':j.state==='proposed'||j.state==='approved'?'planned':'active'
  const why=j.reason||(j.state==='approved'?'已批准，尚未执行。':state==='active'?'正在制作及核对副本。':'请先在变更页核对并批准。')
- for(const row of db.all('SELECT body FROM bp_requirements WHERE request=?',r.id)){
+ for(const row of db.data.requirements.forRequest(r.id)){
     const t=body(row)
     if(t.state===state&&t.reason===why)continue
     t.state=state;t.reason=why

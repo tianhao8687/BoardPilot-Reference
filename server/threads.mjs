@@ -26,35 +26,17 @@ const groups = (p) => {
   return t.length?t:[['plan','需求与方案']]
 }
 const item=(db,t)=>({...t,ui:JSON.parse(t.ui)})
-const active=(db,key,tid)=>item(db,check(db.one('SELECT * FROM bp_threads WHERE project=? AND id=?',key,tid),'未找到本项目中的对话'))
+const active=(db,key,tid)=>item(db,check(db.data.threads.read(key,tid),'未找到本项目中的对话'))
 export function setupThreads(db) {
-  db.db.exec(`
-    CREATE TABLE IF NOT EXISTS bp_threads(
-      id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(id), kind TEXT NOT NULL, title TEXT NOT NULL,
-      created TEXT, updated TEXT, ui TEXT NOT NULL, version INTEGER DEFAULT 0,
-      pinned INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, unread INTEGER DEFAULT 0
-    );
-    CREATE INDEX IF NOT EXISTS bp_threads_by_project ON bp_threads(project);
-    CREATE TABLE IF NOT EXISTS bp_turns(
-      id TEXT PRIMARY KEY, thread TEXT NOT NULL REFERENCES bp_threads(id),
-      at TEXT NOT NULL, body TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS bp_turns_by_thread ON bp_turns(thread);
-    CREATE TABLE IF NOT EXISTS bp_run_links(
-      project TEXT NOT NULL, thread TEXT NOT NULL REFERENCES bp_threads(id),
-      turn TEXT NOT NULL REFERENCES bp_turns(id), run TEXT NOT NULL, round INTEGER NOT NULL,
-      input TEXT, state TEXT NOT NULL, resultHash TEXT, PRIMARY KEY(turn,run,round)
-    );
-    CREATE INDEX IF NOT EXISTS bp_watching ON bp_run_links(project,state);
-  `)
+  db.data.schema.installThreads()
 }
 function insert(db,p,kind,title) {
   const tid=id(), at=now()
-  db.sql('INSERT INTO bp_threads(id,project,kind,title,created,updated,ui) VALUES(?,?,?,?,?,?,?)',tid,p.id,kind,title,at,at,JSON.stringify(defaults(p,kind)))
+  db.data.threads.create(tid,p.id,kind,title,at,at,defaults(p,kind))
   return tid
 }
 function initial(db,p) {
-  if(db.one('SELECT id FROM bp_threads WHERE project=? LIMIT 1',p.id)) return
+  if(db.data.threads.first(p.id)) return
   db.transaction(()=>{
     const ids=groups(p).map(([kind,title])=>insert(db,p,kind,title))
     db.set('thread:'+p.id,ids[0])
@@ -64,29 +46,27 @@ function append(db,p,t,body) {
   const uid=id(), at=now()
   const turn={id:uid,at,...brief(p),basis:stamp(p),source:drawingKey(db,p),...body}
   check(Buffer.byteLength(JSON.stringify(turn))<900000,'任务内容过大，请分开记录')
-  db.sql('INSERT INTO bp_turns(id,thread,at,body) VALUES (?,?,?,?)',uid,t,at,JSON.stringify(turn))
+  db.data.threads.append(uid,t,at,turn)
   const linked=body.runId ? [{id:body.runId,round:body.round,input:body.input}] : body.jobs||[]
   for(const j of linked) {
     const task=p.tasks.find(t=>t.id===j.id) || db.read(p.id).tasks.find(t=>t.id===j.id)
-    db.sql('INSERT INTO bp_run_links(project,thread,turn,run,round,input,state,resultHash) VALUES (?,?,?,?,?,?,?,?)',
-      p.id,t,uid,j.id,j.round,j.input||null,task?.state||'missing',task?.resultHash||null)
+    db.data.threads.linkRun(p.id,t,uid,j.id,j.round,j.input||null,task?.state||'missing',task?.resultHash||null)
   }
-  db.sql('UPDATE bp_threads SET updated=?, unread=? WHERE id=?',at,Number(db.option('thread:'+p.id)!==t),t)
+  db.data.threads.activity(at,Number(db.option('thread:'+p.id)!==t),t)
   return uid
 }
 // A late result belongs to the exact request that started it. The engine owns the
 // result. Recording its receipt never changes the working board or navigation.
 function receive(db,p,shown){
-  const pending=db.all("SELECT * FROM bp_run_links WHERE project=? AND state IN ('running','ready','missing')",p.id)
+  const pending=db.data.threads.pendingRuns(p.id)
   for(const link of pending) {
     const job=p.tasks.find(v=>v.id===link.run)
     const same=job&&link.round===job.run&&link.input===job.input
     const current=same?job:job?.trials.find(j=>j.run===link.round)
     const state=current?.state||'superseded'
     if(state===link.state)continue
-    db.sql('UPDATE bp_run_links SET state=?, resultHash=? WHERE turn=? AND run=? AND round=?',
-       state,current?.resultHash||(current?.result?finger(current.result):null),link.turn,link.run,link.round)
-    if(link.thread!==shown) db.sql('UPDATE bp_threads SET updated=?,unread=1 WHERE id=?',now(),link.thread)
+    db.data.threads.recordRun(state,current?.resultHash||(current?.result?finger(current.result):null),link.turn,link.run,link.round)
+    if(link.thread!==shown) db.data.threads.markUnread(now(),link.thread)
   }
 }
 function choose(db,p,d) {
@@ -94,8 +74,8 @@ function choose(db,p,d) {
   if (d.targetPage) {
     const kind=({board:'layout',signals:'signal',parts:'procurement',bench:'bench',plan:'plan'})[d.targetPage]
     const binding=db.option('context:'+p.id)
-    if(kind==='layout'&&p.pending&&binding?.proposal===p.pending.id&&db.one('SELECT id FROM bp_threads WHERE project=? AND id=? AND archived=0',p.id,binding.thread))return binding.thread
-    const found=kind && db.one('SELECT id FROM bp_threads WHERE project=? AND kind=? AND archived=0 ORDER BY updated DESC LIMIT 1',p.id,kind)
+    if(kind==='layout'&&p.pending&&binding?.proposal===p.pending.id&&db.data.threads.live(p.id,binding.thread))return binding.thread
+    const found=kind && db.data.threads.latestByKind(p.id,kind)
     if (found) return found.id
   }
   return d.thread || db.option('thread:'+p.id)
@@ -104,22 +84,22 @@ export function readThreads(db,p,d={}) {
   let tid=choose(db,p,d)
   let current=active(db,p.id,tid)
   if (current.archived && !d.includeArchived) {
-    tid=db.one('SELECT id FROM bp_threads WHERE project=? AND archived=0 ORDER BY updated DESC LIMIT 1',p.id)?.id || insert(db,p,'general','新对话')
+    tid=db.data.threads.latest(p.id)?.id || insert(db,p,'general','新对话')
     current=active(db,p.id,tid)
   }
   receive(db,p,tid)
   if (d.select) {
     db.set('thread:'+p.id,tid)
-    db.sql('UPDATE bp_threads SET unread=0 WHERE id=?',tid)
+    db.data.threads.markRead(tid)
   }
-  const all=db.all('SELECT id,project,kind,title,created,updated,pinned,archived,unread FROM bp_threads ORDER BY pinned DESC,rowid')
-  const states=db.all('SELECT thread,state FROM bp_run_links WHERE project=? ORDER BY rowid DESC',p.id)
+  const all=db.data.threads.list()
+  const states=db.data.threads.runStates(p.id)
   for(const t of all.filter(v=>v.project===p.id)){
     const statuses=states.filter(s=>s.thread===t.id)
     t.running=statuses.some(s=>s.state==='running')
     t.failed=statuses[0]?.state==='failed'
   }
-  const turns=db.all('SELECT body FROM bp_turns WHERE thread=? ORDER BY rowid',tid).map(r=>JSON.parse(r.body))
+  const turns=db.data.threads.history(tid).map(r=>JSON.parse(r.body))
   for(const turn of turns)if(turn.kind==='model'&&turn.plan){
     const task=p.tasks.find(j=>j.id===turn.runId)
     const record=task?.run===turn.round?task:task?.trials.find(j=>j.run===turn.round)
@@ -196,8 +176,7 @@ function nextView(db,p,t,u) {
   return value
 }
 function saveUI(db,t,version,ui) {
-  check(Number.isSafeInteger(version) && db.sql('UPDATE bp_threads SET ui=?, version=version+1 WHERE id=? AND version=?',
-    JSON.stringify(ui),t.id,version).changes,'另一窗口已更新此对话。请先另存草稿，再读取最新内容')
+  check(Number.isSafeInteger(version) && db.data.threads.saveDraft(ui,t.id,version).changes,'另一窗口已更新此对话。请先另存草稿，再读取最新内容')
   return {version:version+1,ui}
 }
 const typed = (s) => check(validText(s,4000) && s.trim(),'请输入要记录的内容')
@@ -264,13 +243,13 @@ export function editThread(db,p,d) {
   }
   const t=active(db,p.id,d.thread)
   if(d.op==='restore'){
-    db.sql('UPDATE bp_threads SET archived=0 WHERE id=? AND project=?',t.id,p.id)
+    db.data.threads.reopen(t.id,p.id)
     return readThreads(db,p,{thread:t.id,select:true})
   }
   if (d.op==='pin'||d.op==='archive'||d.op==='rename') {
-    if(d.op==='rename')db.sql('UPDATE bp_threads SET title=? WHERE id=?',clean(d.title,'对话名称',64),t.id)
-    else if (d.op==='pin') db.sql('UPDATE bp_threads SET pinned=1-pinned WHERE id=?',t.id)
-    else db.sql('UPDATE bp_threads SET archived=1-archived WHERE id=?',t.id)
+    if(d.op==='rename')db.data.threads.rename(clean(d.title,'对话名称',64),t.id)
+    else if (d.op==='pin') db.data.threads.togglePin(t.id)
+    else db.data.threads.toggleArchive(t.id)
     return readThreads(db,p,{select:true})
   }
   if(d.op==='cite') {
@@ -281,7 +260,7 @@ export function editThread(db,p,d) {
   }
   if (d.op==='save') return saveUI(db,t,d.version,nextView(db,p,t,d.ui))
   if (d.op==='seen'){
-    db.sql('UPDATE bp_threads SET unread=0 WHERE id=?',t.id)
+    db.data.threads.markRead(t.id)
     return {ok:true}
   }
   check(d.op==='note' || d.op==='check','未知对话操作')
@@ -290,7 +269,7 @@ export function editThread(db,p,d) {
   const reply=d.op==='check'?answer(p,text,t.ui.refs,t.ui.target):null
   return db.transaction(()=>{
     const uid=append(db,p,t.id,{kind:d.op,text,refs:t.ui.refs,selected:t.ui.target,reply})
-    if(t.title==='新对话')db.sql('UPDATE bp_threads SET title=? WHERE id=?',text.replace(/\s+/g,' ').slice(0,28),t.id)
+    if(t.title==='新对话')db.data.threads.rename(text.replace(/\s+/g,' ').slice(0,28),t.id)
     const next=saveUI(db,t,d.version,{...t.ui,draft:'',refs:[]})
     return {...next,turn:uid}
   })
@@ -307,7 +286,7 @@ export function threadPlan(app,p,d) {
   const task=check(changed.tasks.find(j=>j.role==='model'&&!p.tasks.some(a=>a.id===j.id)),'规划任务未创建')
   const record=db.transaction(()=>{
     const turn=append(db,p,t.id,{kind:'model',text,refs:t.ui.refs,plan:{...brief,supply:undefined},model:d.model,runId:task.id,round:task.run,input:task.input})
-    if (t.title==='新对话')db.sql('UPDATE bp_threads SET title=? WHERE id=?',goal.slice(0,28),t.id)
+    if (t.title==='新对话')db.data.threads.rename(goal.slice(0,28),t.id)
     return {turn,...saveUI(db,t,d.version,{...t.ui,draft:'',refs:[]})}
   })
   return {...record,task:task.id}
@@ -320,7 +299,7 @@ export function recordAction(db,before,thread,cmd,body) {
   if (!thread || !recorded.has(cmd))return
   const after=db.read(before.id)
   if (after.seq===before.seq && !['native','stopNative','ackNative'].includes(cmd))return
-  const event=db.one('SELECT seq,time,kind,note FROM events WHERE project=? ORDER BY seq DESC LIMIT 1',after.id)
+  const event=db.data.projects.lastEvent(after.id)
   const jobs=after.tasks.filter(j=>!before.tasks.some(t=>t.id===j.id&&t.run===j.run)).map(j=>({id:j.id,round:j.run,input:j.input}))
   const uid=cmd==='native'?db.option('native:'+after.id)?.id:null
   const a=after.pending?.action

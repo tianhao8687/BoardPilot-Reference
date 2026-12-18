@@ -242,7 +242,7 @@ function startOwned(root,port,source,release,bound=null,control=null) {
         cmd === 'navigate' &&
         body.compact === true &&
         body.page !== 'decisions' &&
-        app.db.one('SELECT seq FROM projects WHERE id=?', id)?.seq === seq
+        app.db.data.projects.revision(id)?.seq === seq
       ) {
         return end(200, { nav: app.db.option('nav:' + id), compact: true })
       }

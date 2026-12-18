@@ -8,8 +8,8 @@ import{unique,body}from'../agents/ledger.mjs'
 import{checkedFields}from'../native/proposal.mjs'
 import{candidates,prepare,hardware,currentHardware}from'./target.mjs'
 import{compile,installed,digests}from'./compiler.mjs'
-const save=(db,j)=>db.sql('INSERT INTO bp_fw_runs VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,body=excluded.body',j.id,j.project,j.created,j.state,JSON.stringify(j))
-const get=(db,project,job)=>body(check(db.one('SELECT body FROM bp_fw_runs WHERE project=? AND id=?',project,job),'SCOPE_DENIED · 任务不属于当前工程'))
+const save=(db,j)=>db.data.firmware.save(j)
+const get=(db,project,job)=>body(check(db.data.firmware.find(project,job),'SCOPE_DENIED · 任务不属于当前工程'))
 const signature=j=>jsonHash([j.id,j.project,j.created,j.plan])
 const summary=j=>({id:j.id,created:j.created,finished:j.finished,mode:j.plan.input.mode,target:j.plan.input.key,state:j.state,reason:j.reason,board:j.plan.hardware?.job,hash:j.artifact?.hash,linked:!!j.artifact,bytes:j.artifact?.bytes,production:false})
 const fields=(d,allowed=[])=>checkedFields(d,['op','v','requestId',...allowed])
@@ -45,7 +45,7 @@ function archive(j,m,board,build){
 }
 function ready(db,p,desktop){
  check(!desktop?.summary(p.id)&&!db.option('desktop-drift:'+p.id,null),'SESSION_BUSY · 人工接管或正在编辑，先保存关闭再核对工作版本')
- check(!db.one("SELECT id FROM bp_native_plans WHERE project=? AND state IN ('staging','applying','saving','reopening','verifying','uncertain')",p.id),'LEASE_BUSY · 请先完成硬件副本写入或对账')
+ check(!db.data.native.unsettled(p.id),'LEASE_BUSY · 请先完成硬件副本写入或对账')
 }
 function material(db,p,j,desktop,files=false){
  ready(db,p,desktop)
@@ -73,15 +73,15 @@ export function pilotBuild(db,p,job,desktop){
  return {j,input:m.input,blob}
 }
 export function pilotBuilds(db,p){
- return db.all("SELECT body FROM bp_fw_runs WHERE project=? AND state='review' ORDER BY rowid DESC LIMIT 80",p.id)
+ return db.data.firmware.inReview(p.id)
   .map(body).filter(j=>!j.plan.hardware&&j.plan.input.seq===p.seq&&j.plan.input.archive===p.observation?.source)
   .map(summary)
 }
 export class BuildJobs{
  constructor(db,desktop){
    this.db=db;this.desktop=desktop;this.runs=new Map()
-   db.db.exec('CREATE TABLE IF NOT EXISTS bp_fw_runs(id TEXT PRIMARY KEY,project TEXT,created TEXT,state TEXT,body TEXT);')
-   for(const row of db.all("SELECT body FROM bp_fw_runs WHERE state IN ('approved','building')")){
+   db.data.schema.installFirmware()
+   for(const row of db.data.firmware.interrupted()){
      const j=body(row)
      j.state=j.state==='building'?'interrupted':'revoked'
      j.reason='工作台已重启，原批准失效，未自动重发。请核对后另开一次。'
@@ -94,7 +94,7 @@ export class BuildJobs{
     const db=this.db,p=db.read(key)
     if(d.op==='list'){
        fields(d)
-       const jobs=db.all('SELECT body FROM bp_fw_runs WHERE project=? ORDER BY rowid DESC LIMIT 60',key).map(r=>summary(body(r)))
+       const jobs=db.data.firmware.recent(key).map(r=>summary(body(r)))
        let options=[],blocked='',profile,config
        try{options=candidates(p);config=prepare(db,p,'repair').input}catch(e){blocked=e.message}
        try{profile=installed().profile}catch(e){blocked=blocked||e.message}
@@ -144,7 +144,7 @@ export class BuildJobs{
           return {approval:j.grant.id,expires:j.grant.expires}
        }
        check(d.op==='execute'&&j.state==='approved'&&d.approval===j.grant.id&&j.grant.digest===d.digest&&!j.grant.used&&!j.grant.withdrawn&&Date.parse(j.grant.expires)>Date.now(),'SCOPE_DENIED · 批准已用、无效或过期')
-       check(!db.one("SELECT id FROM bp_fw_runs WHERE state='building'"),'LEASE_BUSY · 本机编译器正在处理另一项构建')
+       check(!db.data.firmware.buildInProgress(),'LEASE_BUSY · 本机编译器正在处理另一项构建')
        j.grant.used=now();j.state='building'
        save(db,j);db.audit(key,'firmware.building','批准已消费，正在独立目录构建',j.digest)
        launch={j,m}

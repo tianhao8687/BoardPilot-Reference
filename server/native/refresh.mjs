@@ -21,7 +21,7 @@ import{rulesDiff,ratsDiff}from'./compare.mjs'
 const key=p=>'desktop-drift:'+p.id
 const identity=p=>({board:p.board,doc:p.g.doc})
 const same=(a,b)=>hash(a)===hash(b)
-const locked=(db,p)=>db.one('SELECT j.id FROM bp_native_leases l JOIN bp_native_plans j ON j.id=l.job WHERE j.project=?',p.id)
+const locked=(db,p)=>db.data.native.activeJob(p.id)
 function valid(db,p,desktop){
  check(p.index?.mode==='sheets'&&p.g?.readOnly&&p.index.doc===p.g.doc&&p.index.board===p.board&&p.index.pages?.length&&p.index.geometry===p.files.geometry?.hash&&p.index.source===p.files.source?.hash,'MISSING_INPUT · 请先导入同板的完整原理图和 PCB 索引')
  check(!desktop?.summary(p.id),'SESSION_BUSY · 请先保存、关闭源工程并断开现场联动')
@@ -201,7 +201,7 @@ export class RevisionReader{
        cur.priorRules=cur.rules;cur.rules=pcb.drc;cur.ruleInput=finger(cur.g);cur.externalRules=true
        cur.native=null
        db.set(key(cur),null)
-       db.sql('DELETE FROM bp_native_heads WHERE project=?',cur.id)
+       db.data.native.removeHead(cur.id)
        db.save(cur,'manual.accept',note+' PCB 和原理图仍有 '+a.record.conflict.length+' 处端点分歧。')
        return {seq:cur.seq,base:snapshot(cur).id,receipt:a.record.receipt,production:false}
     })

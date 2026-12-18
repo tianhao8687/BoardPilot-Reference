@@ -1,51 +1,35 @@
 import {attested}from'./firmware/attestation.mjs'
-import { DatabaseSync } from 'node:sqlite'
+import {WorkspaceStorage} from './storage/index.mjs'
+import {afterSuccess} from './storage/transaction.mjs'
 import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { sha } from './eda.mjs'
 import { check } from '../core/sources.mjs'
 import { randomUUID } from 'node:crypto'
 export const now = () => new Date().toISOString(),
   id = () => randomUUID(),
   finger = (v) => sha(JSON.stringify(v) ?? 'undefined')
-export class Store {
-  constructor(root) {
-    this.root = resolve(root)
-    for (const folder of ['objects', 'staged', 'review', 'quarantine'])
-      mkdirSync(join(this.root, folder), { recursive: true })
-    this.db = new DatabaseSync(join(this.root, 'boardpilot.sqlite'))
-    this.db.exec(
-      'PRAGMA journal_mode=WAL;PRAGMA foreign_keys=ON;PRAGMA synchronous=FULL;PRAGMA busy_timeout=3000;' +
-        'CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,seq INTEGER,json TEXT);' +
-        'CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,project TEXT,time TEXT,kind TEXT,note TEXT,hash TEXT);' +
-        'CREATE TABLE IF NOT EXISTS jobs(ticket TEXT PRIMARY KEY,project TEXT,seq INTEGER,approval TEXT,hash TEXT,state TEXT);' +
-        'CREATE TABLE IF NOT EXISTS options(key TEXT PRIMARY KEY,json TEXT);',
-    )
-    this.recover()
-  }
-  sql(s, ...a) {
-    return this.db.prepare(s).run(...a)
-  }
-  one(s, ...a) {
-    return this.db.prepare(s).get(...a)
-  }
-  all(s, ...a) {
-    return this.db.prepare(s).all(...a)
+export class Store extends WorkspaceStorage {
+  constructor(root,open) {
+    super(root,open)
+    try{
+      for(const folder of ['objects','staged','review','quarantine'])
+        mkdirSync(join(this.root,folder),{recursive:true})
+      this.recover()
+    }catch(e){this.close();throw e}
   }
   option(k, def) {
-    const r = this.one('SELECT json FROM options WHERE key=?', k)
+    const r = this.data.settings.read(k)
     return r ? JSON.parse(r.json) : def
   }
   set(k, d) {
-    this.sql('INSERT OR REPLACE INTO options VALUES(?,?)', k, JSON.stringify(d))
+    this.data.settings.write(k,d)
   }
   list() {
-    return this.all(
-      "SELECT id,seq,json_extract(json,'$.name') AS name,json_extract(json,'$.rev') AS rev,json_extract(json,'$.board') AS board,json_extract(json,'$.slot') AS slot,coalesce(json_extract(json,'$.family'),id) AS family,json_extract(json,'$.variant') AS variant,json_extract(json,'$.parent') AS parent,CASE WHEN json_extract(json,'$.rebind.ref') IS NOT NULL THEN 'binding' WHEN json_extract(json,'$.g.readOnly') IS NULL AND json_extract(json,'$.g.ref') IS NOT NULL AND json_extract(json,'$.g.frame') IS NULL THEN 'basis' ELSE json_extract(json,'$.pending.state') END AS state,CASE WHEN json_extract(json,'$.pending.action.kind')='silk' THEN json_extract(json,'$.g.ref') ELSE json_extract(json,'$.pending.action.ref') END AS focus,json_extract(json,'$.pending.action.ref') AS target,json_extract(json,'$.pending.action.to') AS x,json_extract(json,'$.pending.source') AS reason,coalesce(json_array_length(json,'$.parked'),0) AS parked FROM projects ORDER BY rowid",
-    )
+    return this.data.projects.list()
   }
   read(key) {
-    const r = this.one('SELECT json FROM projects WHERE id=?', key)
+    const r = this.data.projects.read(key)
     check(r, '找不到工程，请重新绑定')
     const project=JSON.parse(r.json)
     if(project.fw?.name==='board.h'&&project.observation?.receipt&&project.files?.sch?.hash===project.observation.enet&&
@@ -55,17 +39,10 @@ export class Store {
     return project
   }
   events(key) {
-    return this.all('SELECT * FROM events WHERE project=? ORDER BY seq DESC LIMIT 200', key)
+    return this.data.projects.events(key)
   }
   audit(key, kind, note, hash = '') {
-    this.sql(
-      'INSERT INTO events(project,time,kind,note,hash) VALUES(?,?,?,?,?)',
-      key,
-      now(),
-      kind,
-      note,
-      hash,
-    )
+    this.data.projects.record(key,now(),kind,note,hash)
   }
   put(bytes) {
     const hash = sha(bytes),
@@ -89,28 +66,21 @@ export class Store {
     check(sha(bytes) === hash, '文件指纹不符，需重新导入')
     return bytes
   }
-  transaction(fn) {
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      const result = fn()
-      this.db.exec('COMMIT')
-      return result
-    } catch (e) {
-      this.db.exec('ROLLBACK')
-      throw e
-    }
-  }
   save(p, kind, note) {
-    const old = p.seq
+    return this.tx.join(()=>this.persistProject(p,kind,note))
+  }
+  persistProject(p, kind, note) {
+    const old=p.seq
+    this.tx.onRollback(()=>{p.seq=old})
     p.seq = old + 1
     const bytes = JSON.stringify(p)
     check(Buffer.byteLength(bytes) < 20 * 1024 * 1024, '工程数据超过原型容量，请拆分资料')
     if (old)
       check(
-        this.sql('UPDATE projects SET json=?,seq=? WHERE id=? AND seq=?', bytes, p.seq, p.id, old).changes,
+        this.data.projects.update(bytes,p.seq,p.id,old).changes,
         '工程已变化，请刷新后重新比较',
       )
-    else this.sql('INSERT INTO projects VALUES(?,?,?)', p.id, 1, bytes)
+    else this.data.projects.create(p.id,1,bytes)
     this.audit(p.id, kind, note, this.put(bytes))
     return p
   }
@@ -118,7 +88,7 @@ export class Store {
     return this.transaction(() => {
       const p = this.read(key)
       check(seq === p.seq, '基线已经变化，旧操作被拦截。请刷新并核对当前版本')
-      return this.save(p, kind, fn(p) || '记录更新')
+      return afterSuccess(fn(p),note=>this.save(p,kind,note||'记录更新'))
     })
   }
   jobPath(job, where) {
@@ -126,41 +96,41 @@ export class Store {
   }
   publish(key, seq, token, fn, checkpoint = (_stage) => {}) {
     check(typeof token === 'string' && /^[0-9a-f]{64}$/.test(token), '无效审批')
-    const previous = this.one('SELECT * FROM jobs WHERE approval=? AND project=?', token, key)
-    if (previous) {
-      check(previous.state === 'published', '上次结果尚未确认，请查隔离记录，重新预览')
-      return this.read(key)
-    }
-    const p = this.read(key)
-    check(seq === p.seq, '基线已经变化，请刷新')
-    const { data, note } = fn(p)
-    const bytes = JSON.stringify(data),
-      job = { ticket: id(), project: key, seq, approval: token, hash: sha(bytes) }
-    this.transaction(() => {
-      check(
-        !this.one("SELECT ticket FROM jobs WHERE project=? AND state IN ('staged','checked')", key),
-        '写队列繁忙，稍后重新读取',
-      )
-      this.sql("INSERT INTO jobs VALUES(?,?,?,?,?,'staged')", job.ticket, key, seq, token, job.hash)
+    const prepared=this.transaction(()=>{
+      const previous=this.data.copies.forApproval(token,key)
+      if(previous){
+        check(previous.state==='published','上次结果尚未确认，请查隔离记录，重新预览')
+        return null
+      }
+      const p=this.read(key)
+      check(seq===p.seq,'基线已经变化，请刷新')
+      check(!this.data.copies.inProgress(key),'写队列繁忙，稍后重新读取')
+      const {data,note}=fn(p)
+      const bytes=JSON.stringify(data)
+      const job={ticket:id(),project:key,seq,approval:token,hash:sha(bytes)}
+      this.data.copies.stage(job.ticket,key,seq,token,job.hash)
+      return {job,bytes,p,note}
     })
+    if(!prepared)return this.read(key)
+    const {job,bytes,p,note}=prepared
     checkpoint('before')
     const file = this.jobPath(job, 'staged')
     writeFileSync(file, bytes, { flag: 'wx', flush: true })
     checkpoint('unacknowledged')
     check(sha(readFileSync(file)) === job.hash, '工作副本写入异常')
-    this.sql("UPDATE jobs SET state='checked' WHERE ticket=?", job.ticket)
+    check(this.data.copies.check(job.ticket).changes===1,'副本状态已改变，暂停发布')
     renameSync(file, this.jobPath(job, 'review'))
     checkpoint('unpublished')
     return this.transaction(() => {
       const value = readFileSync(this.jobPath(job, 'review'))
       check(sha(value) === job.hash, '副本回读不同')
       p.copies.push({ ticket: job.ticket, hash: this.put(value), time: now(), note })
-      this.sql("UPDATE jobs SET state='published' WHERE ticket=?", job.ticket)
+      check(this.data.copies.publish(job.ticket).changes===1,'审批已使用，禁止重复发布')
       return this.save(p, 'apply', note)
     })
   }
   recover() {
-    for (const job of this.all("SELECT * FROM jobs WHERE state IN ('staged','checked')")) {
+    for (const job of this.data.copies.interrupted()) {
       const from = ['staged', 'review'].map((k) => this.jobPath(job, k)).find((f) => existsSync(f))
       const state = from
         ? sha(readFileSync(from)) === job.hash
@@ -171,7 +141,7 @@ export class Store {
         : 'before'
       if (from) renameSync(from, this.jobPath(job, 'quarantine'))
       this.transaction(() => {
-        this.sql('UPDATE jobs SET state=? WHERE ticket=?', state, job.ticket)
+        this.data.copies.quarantine(state,job.ticket)
         const p = this.read(job.project)
         if (p.pending?.approval === job.approval) {
           p.pending.state = 'quarantined'
@@ -191,8 +161,5 @@ export class Store {
         }
       if (changed) this.save(p, 'restart', '已暂停未完成任务')
     }
-  }
-  close() {
-    this.db.close()
   }
 }

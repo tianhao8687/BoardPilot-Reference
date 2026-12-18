@@ -23,15 +23,14 @@ const bounded=(s,n)=>typeof s==='string'&&s.length<n
 const save=(db,j)=>{
  j.updated=now()
  syncOrder(db,j)
- db.sql('INSERT INTO bp_native_plans VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,updated=excluded.updated,body=excluded.body',
-    j.id,j.project,j.state,j.tree.pathKey,j.created,j.updated,JSON.stringify(j))
+ db.data.native.save(j)
 }
 function fetchJob(db,key,jid){
- const v=db.one('SELECT body FROM bp_native_plans WHERE project=? AND id=?',key,jid)
+ const v=db.data.native.plan(key,jid)
  return body(check(v,'SCOPE_DENIED · 此提案不在当前工程'))
 }
 function mark(db,j,kind,data={}){
- db.sql('INSERT INTO bp_native_log(job,at,kind,body) VALUES(?,?,?,?)',j.id,now(),kind,JSON.stringify(data))
+ db.data.native.record(j.id,now(),kind,data)
 }
 function publicJob(j,details=false){
  const {entry,secret,witness,copy,material,grant,receipt,plan,tree,...info}=j
@@ -47,23 +46,23 @@ function lockFolder(){
 }
 function lockName(j){return join(lockFolder(),j.tree.pathKey+'.lease')}
 function assertLease(db,j){
- const lease=db.one('SELECT * FROM bp_native_leases WHERE resource=?',j.tree.pathKey)
+ const lease=db.data.native.lease(j.tree.pathKey)
  check(lease?.job===j.id&&lease.generation===j.generation&&lease.secret===j.secret&&readFileSync(lockName(j),'utf8')===j.secret,'LEASE_LOST · 写入者或租约代次变化，已冻结')
  return lease
 }
 function lock(db,j){
- const prev=db.one('SELECT * FROM bp_native_leases WHERE resource=?',j.tree.pathKey)
+ const prev=db.data.native.lease(j.tree.pathKey)
  check(!prev?.job,'LEASE_BUSY · 此源目录已有任务，超时也须先对账')
  j.generation=(prev?.generation||0)+1
  j.secret=id()
  try{writeFileSync(lockName(j),j.secret,{flag:'wx',flush:true})}catch{throw Error('LEASE_BUSY · 另一个工作台使用该目录或前次未对账')}
  try{
-  db.sql('INSERT OR REPLACE INTO bp_native_leases VALUES(?,?,?,?,?)',j.tree.pathKey,j.id,j.generation,j.secret,new Date(Date.now()+300000).toISOString())
+  db.data.native.acquire(j.tree.pathKey,j.id,j.generation,j.secret,new Date(Date.now()+300000).toISOString())
  }catch(e){unlinkSync(lockName(j));throw e}
 }
 function release(db,j){
  assertLease(db,j)
- db.sql('UPDATE bp_native_leases SET job=NULL,secret=NULL WHERE resource=? AND job=? AND generation=?',j.tree.pathKey,j.id,j.generation)
+ db.data.native.release(j.tree.pathKey,j.id,j.generation)
  unlinkSync(lockName(j))
 }
 function strictCopyRoot(db,j){
@@ -85,14 +84,9 @@ function indexOf(tree,p,previous){
  return index
 }
 function install(db){
- db.db.exec(
-  'CREATE TABLE IF NOT EXISTS bp_native_plans(id TEXT PRIMARY KEY,project TEXT REFERENCES projects(id),state TEXT,resource TEXT,created TEXT,updated TEXT,body TEXT);'+
-  'CREATE TABLE IF NOT EXISTS bp_native_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT,at TEXT,kind TEXT,body TEXT);'+
-  'CREATE TABLE IF NOT EXISTS bp_native_leases(resource TEXT PRIMARY KEY,job TEXT,generation INTEGER,secret TEXT,expires TEXT);'+
-  'CREATE TABLE IF NOT EXISTS bp_native_heads(project TEXT PRIMARY KEY,job TEXT,hash TEXT);'
- )
+ db.data.schema.installNative()
  db.transaction(()=>{
-   for(const v of db.all("SELECT body FROM bp_native_plans WHERE state IN ('approved','staging','applying','saving','reopening','verifying')")){
+   for(const v of db.data.native.interrupted()){
       const j=body(v)
       if(j.state==='approved'){j.state='revoked';j.grant.withdrawn=now();j.reason='工作台重开，未消费批准已撤销'}
       else {j.state='uncertain';j.reason='工作台中断。请核对原副本，未重复派发'}
@@ -100,7 +94,7 @@ function install(db){
    }
  })
 }
-const logs=(db,j)=>db.all('SELECT * FROM bp_native_log WHERE job=? ORDER BY seq',j.id).map(row=>({...row,body:body(row)}))
+const logs=(db,j)=>db.data.native.history(j.id).map(row=>({...row,body:body(row)}))
 export class NativeJobs{
  constructor(db,desktop,flags={}){
     this.db=db;this.desktop=desktop;this.sources=new Map();this.running=new Map()
@@ -113,8 +107,8 @@ export class NativeJobs{
  async close(){await Promise.allSettled(this.running.values())}
  history(key){
    const db=this.db
-   const rows=db.all('SELECT body FROM bp_native_plans WHERE project=? ORDER BY rowid DESC LIMIT 60',key)
-   return {jobs:rows.map(v=>publicJob(body(v))),head:db.one('SELECT job,hash FROM bp_native_heads WHERE project=?',key)||null,drift:db.option('desktop-drift:'+key,null)}
+   const rows=db.data.native.recent(key)
+   return {jobs:rows.map(v=>publicJob(body(v))),head:db.data.native.currentRevision(key)||null,drift:db.option('desktop-drift:'+key,null)}
  }
  guard(p,sig){
    check(!this.db.option('desktop-drift:'+p.id,null),'STALE_BASE · 专业版现场曾发生变化，断开不能清除。请导入已保存的新版本')
@@ -190,7 +184,7 @@ export class NativeJobs{
    }
    let previewOnly=!!d.previewOnly
    if(d.linked){
-     const req=body(check(db.one('SELECT body FROM bp_requests WHERE project=? AND id=?',key,d.linked),'SCOPE_DENIED · 委托不属于本工程'))
+     const req=body(check(db.data.requests.linked(key,d.linked),'SCOPE_DENIED · 委托不属于本工程'))
      check(req.baseline.id===s.base,'STALE_BASE · 委托基线已变化')
      previewOnly=previewOnly||req.plan.preview||req.plan.constraints.some(t=>t.key==='board')
    }
@@ -303,7 +297,7 @@ export class NativeJobs{
 
  schedule(j,recover){
    const promise=this.process(j,recover).catch(e=>{
-      if(this.db.one('SELECT job FROM bp_native_leases WHERE job=?',j.id)){
+      if(this.db.data.native.leaseForJob(j.id)){
         j.state='uncertain';j.reason='对账未完成 · '+publicError(e)
         save(this.db,j);mark(this.db,j,'uncertain',{reason:j.reason})
       }
@@ -341,7 +335,7 @@ export class NativeJobs{
        if(cur.stop){j.stop=true;j.grant=cur.grant}
        j.state=state;j.reason=reason;j.finished=now()
        if(free)release(db,j)
-       if(state==='review')db.sql('INSERT OR REPLACE INTO bp_native_heads VALUES(?,?,?)',j.project,j.id,j.receipt.files.result)
+       if(state==='review')db.data.native.saveHead(j.project,j.id,j.receipt.files.result)
        save(db,j);mark(db,j,'finish',{state,reason,generation:j.generation})
        db.audit(j.project,'native-copy',reason,j.digest)
      })

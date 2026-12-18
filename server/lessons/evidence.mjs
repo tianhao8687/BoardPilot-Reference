@@ -57,8 +57,8 @@ function failure(j){
     scope:'真实构建日志，仅证明构建失败。未对样机或总线作推断。'}
 }
 function failures(db,p){
- if(!db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='bp_fw_runs'"))return []
- const builds=db.all("SELECT body FROM bp_fw_runs WHERE project=? AND state='failed' ORDER BY rowid DESC LIMIT 150",p.id).map(body)
+ if(!db.data.schema.hasFirmware())return []
+ const builds=db.data.firmware.failed(p.id).map(body)
  return builds.map(j=>[j,failure(j)]).filter(([,t])=>t)
 }
 function event(p,row){

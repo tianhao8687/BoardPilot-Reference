@@ -48,11 +48,17 @@ export function Upgrade(){
     const refresh=()=>call('status').then(r=>{
       if(active.current){set(r);if(r.phase)timer=setTimeout(refresh,680)}
     }).catch(e=>warn(e.message))
-    refresh()
+    const pending=desk.current.preparingVersion
+    if(pending){
+      show('正在准备新版')
+      pending.then(r=>{if(active.current)set(r)})
+        .catch(e=>{if(active.current)warn(e.message)})
+        .finally(()=>{if(active.current)show('')})
+    }else refresh()
     return ()=>{active.current=false;clearTimeout(timer)}
   },[])
   async function run(op,file){
-    if(step||desk.current.switching)return
+    if(step||desk.current.switching||desk.current.preparingVersion)return
     let sent=false
     warn('')
     try{
@@ -61,7 +67,10 @@ export function Upgrade(){
       let r=state
       if(op!=='switch'||!r.prepared||newer(r.published,r.prepared)){
         show(zip?'正在校验并准备本地包':op==='check'?'正在检查官方版本':'正在准备新版')
-        r=await call(op==='switch'?'prepare':op,zip?{zip:await bytes64(file)}:{})
+        // Reopening the dialog during file encoding must follow the same operation.
+        const pending=(async()=>call(op==='switch'?'prepare':op,zip?{zip:await bytes64(file)}:{}))()
+        desk.current.preparingVersion=pending
+        try{r=await pending}finally{delete desk.current.preparingVersion}
         if(!active.current)return
         set(r)
         if(r.failure||op!=='switch')return

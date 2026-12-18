@@ -107,13 +107,18 @@ export async function interaction(){
       await pick(zip.subarray(0,90))
       await modal.getByText(/更新包损坏/).waitFor()
       check('A5','损坏包显示可重试原因，保留当前入口',await modal.getByRole('button',value('重新选择本地包')).isVisible())
+      const submitted=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/api')&&r.postDataJSON().body?.op==='local')
       await pick(zip)
       await modal.getByText(/正在校验并准备/).waitFor()
+      // On older releases, wait for the upload request to leave the browser,
+      // not just the earlier FileReader progress label.
+      if(compare(older,'0.8.2')<0)await submitted
       await close()
       const finalDraft='正在准备更新时输入的中文，保留 SCL1。'
       await draft.fill(finalDraft)
       await draft.evaluate(e=>e.setSelectionRange(2,9))
       await local.click()
+      await submitted
       await install.waitFor({timeout:65000})
       const text=await modal.locator('.bpUpgrade').innerText()
       check('A3','区分旧服务、离线未检查与已准备的目标版本',text.includes('v'+older)&&text.includes('v'+version)&&text.includes('离线未检查'))
@@ -180,6 +185,25 @@ export async function interaction(){
       await local.click()
       await modal.getByText('查看核对结果').click()
       await record(page,'04-verified')
+      if(compare(version,'0.8.2')>=0){
+        const paused=Promise.withResolvers(),resume=Promise.withResolvers()
+        const hold=async route=>{
+          const r=route.request()
+          if(r.method()==='POST'&&r.postDataJSON().body?.op==='local'){paused.resolve();await resume.promise}
+          await route.fallback()
+        }
+        await page.route('**/api',hold)
+        try{
+          await pick(zip.subarray(0,120))
+          await paused.promise
+          await close()
+          await local.click()
+          await modal.getByText('正在准备新版…',{exact:true}).waitFor()
+          resume.resolve()
+          await modal.getByText(/更新包损坏/).waitFor()
+          check('A5','读取文件时关掉并重开面板，仍显示同一次校验的真实结果',await modal.getByRole('button',value('重新选择本地包')).isVisible())
+        }finally{resume.resolve();await page.unroute('**/api',hold)}
+      }
       if(secondary){
         await close()
         for(const [id,text] of [[secondary.fixture.project,secondary.fixture.ui.draft],[fixture.project,finalDraft]]){

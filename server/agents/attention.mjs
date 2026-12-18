@@ -11,9 +11,9 @@ function append(map,key,v){
 // No host identifiers, messages, input excerpts, private paths or approvals enter this view.
 export function attention(db,projects){
  const entries=new Map(),byId=new Map(projects.map(q=>[q.id,q]))
- const tables=new Set(db.all("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('bp_requests','bp_attempts','bp_native_plans','bp_threads','bp_requirements')").map(t=>t.name))
- if(['bp_requests','bp_attempts','bp_requirements','bp_threads'].every(t=>tables.has(t))){
-   const ids=db.all("SELECT DISTINCT r.project FROM bp_requests r JOIN bp_requirements q ON q.request=r.id WHERE q.role='signal' AND q.provider='codex' AND q.state='verified'")
+ const support=db.data.schema.agendaCapabilities()
+ if(support.ledger){
+   const ids=db.data.agenda.verifiedSignalProjects()
    for(const {project}of ids){
      const q=byId.get(project)
      if(!q)continue
@@ -37,7 +37,7 @@ export function attention(db,projects){
         })
      }
    }
-   const unknown=db.all("SELECT a.id,a.provider,a.epoch,q.id AS item,q.role,json_extract(q.body,'$.title') AS title,r.project,r.thread,r.id AS request,b.archived FROM bp_attempts a JOIN bp_requirements q ON q.id=a.requirement JOIN bp_requests r ON r.id=q.request JOIN bp_threads b ON b.id=r.thread AND b.project=r.project WHERE a.provider IN ('codex','workbuddy') AND a.state='unknown' AND a.epoch=q.epoch")
+   const unknown=db.data.agenda.unknownAttempts()
    for(const v of unknown){
      const title=titles[v.provider]
      append(entries,v.project,{
@@ -51,20 +51,20 @@ export function attention(db,projects){
      })
    }
  }
- if(tables.has('bp_native_plans')){
-   const rows=db.all("SELECT a.project,a.id,a.state,a.updated,json_extract(a.body,'$.seq') AS seq,json_extract(a.body,'$.scope.order') AS request,json_extract(a.body,'$.digest') AS digest,json_extract(a.body,'$.grant.expires') AS expires FROM bp_native_plans a WHERE a.state IN ('uncertain','split','approved') OR (a.state='proposed' AND json_extract(a.body,'$.scope.order') IS NOT NULL)")
+ if(support.native){
+   const rows=db.data.agenda.nativeDecisions()
    for(const v of rows){
      const q=byId.get(v.project)
      if(!q)continue
      const split=v.state==='split',unknown=v.state==='uncertain',approved=v.state==='approved'
      if(!unknown&&v.seq!==q.seq)continue
-     if(split&&db.one("SELECT 1 FROM bp_native_plans WHERE project=? AND json_extract(body,'$.sourceJob')=? AND state IN ('review','split')",v.project,v.id))continue
+     if(split&&db.data.native.hasSplitReview(v.project,v.id))continue
      const expired=approved&&!(Date.parse(v.expires)>Date.now())
      const label=unknown?'写入待核':split?'图板未同步':expired?'批准已过期':approved?'尚未执行':'待核对副本'
      const action=unknown?'打开原任务只读对账':split?'查看图纸与板端差异':expired?'检查旧批准':'核对变更范围'
      let thread
-     if(v.request&&tables.has('bp_requests')){
-        thread=db.one('SELECT thread FROM bp_requests WHERE project=? AND id=?',v.project,v.request)?.thread
+     if(v.request&&support.requests){
+        thread=db.data.requests.threadOf(v.project,v.request)?.thread
      }
      append(entries,v.project,{
        kind:'nativeReview',basis:[v.id,v.digest],revision:[v.state,expired,v.updated],tier:unknown||split?0:1,rank:unknown?0:2,

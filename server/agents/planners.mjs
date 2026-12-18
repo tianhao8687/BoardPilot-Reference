@@ -22,7 +22,7 @@ export function includePlanners(spec,keys=[]){
 export function plannerInput(db,r,t,p){
  const input={text:r.plan.source,params:{model:t.provider,targets:{layout:p.g?.ref,procurement:p.ref}}}
  if(t.dependencies.length){
-   const row=db.all('SELECT body FROM bp_requirements WHERE request=?',r.id).map(body).find(a=>a.key===t.dependencies[0])
+   const row=db.data.requirements.forRequest(r.id).map(body).find(a=>a.key===t.dependencies[0])
    check(isPlanner(row)&&row?.state==='verified'&&row.result?.observed?.model===row.provider,'MISSING_INPUT · 请先完成前一项本机拆分')
    input.params.prior={origin:row.provider,plan:row.result.observed.parsed}
  }

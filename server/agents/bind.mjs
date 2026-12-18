@@ -10,13 +10,13 @@ function owned(db,p,d){
  const t=findItem(db,p.id,d.item),r=findReq(db,p.id,t.request)
  assertLatest(db,p.id,r.id)
  check(d.thread===r.thread&&d.confirm===true&&d.epoch===t.epoch&&t.epoch===0&&t.role==='signal'&&t.provider==='codex'&&t.context&&jsonHash(t.context)===d.digest,'SCOPE_DENIED · 只可为新的引脚核对项显式选择授权线程')
- const account=body(db.one("SELECT * FROM bp_provider WHERE provider='codex'"))
+ const account=body(db.data.providers.codexStatus())
  check(account?.status==='ready'&&account.account&&account.alias===d.alias&&Date.now()-Date.parse(account.at)<1800000,'AUTH_REQUIRED · 请先检测当前登录身份')
  check(!db.option('desktop-drift:'+p.id,null)&&inputKey(p,t.role,r.scope,r.plan)===t.input&&!extractFacts(p,r.scope,r.plan).missing.length,'STALE_BASE · 当前基线或图纸已变更')
  check(typeof d.remote==='string'&&/^[a-z0-9-]{15,95}$/i.test(d.remote),denial)
- const j=body(db.one("SELECT body FROM bp_attempts WHERE remote=? AND account=? AND provider='codex' AND json_extract(body,'$.binding') IS NULL ORDER BY rowid DESC LIMIT 1",d.remote,account.account))
+ const j=body(db.data.attempts.unboundRemote(d.remote,account.account))
  check(j?.role==='signal',denial)
- check(!db.one("SELECT id FROM bp_attempts WHERE remote=? AND provider='codex' AND state IN ('queued','paused','running','stopping','sending','unknown')",d.remote),'THREAD_BUSY · 此线程已被占用或状态未知，不能接管')
+ check(!db.data.attempts.activeRemote(d.remote),'THREAD_BUSY · 此线程已被占用或状态未知，不能接管')
  check(j.state==='returned'&&j.contextHash===d.digest&&j.raw&&j.remote===d.remote&&j.turn&&j.workspace,denial)
  const a=findReq(db,j.project,j.request)
  const g=a.baseline.files.find(v=>v[0]==='geometry')
@@ -27,7 +27,7 @@ function owned(db,p,d){
 export async function attach(work,p,seq,d){
  const db=work.db
  const key=p.id
- const old=db.one('SELECT hash FROM bp_commands WHERE id=?',d.requestId)
+ const old=db.data.commands.hashOf(d.requestId)
  if(old)return unique(db,key,seq,d,()=>{throw Error(denial)})
  const {j}=owned(db,p,d)
  const client=new CodexRun(db,j,{})

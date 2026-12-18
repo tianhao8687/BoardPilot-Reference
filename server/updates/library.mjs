@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {existsSync,lstatSync,realpathSync,readdirSync,mkdirSync,statSync} from 'node:fs'
 import {join,resolve,delimiter,dirname,basename} from 'node:path'
 import {homedir} from 'node:os'
-import {pathToFileURL} from 'node:url'
+import {libraryMetadata} from '../storage/sqlite.mjs'
 import {randomUUID} from 'node:crypto'
 import {ensure,readJSON,writeRecord,hash,isStable} from './release.mjs'
 
@@ -27,41 +27,13 @@ export function inspectLibrary(path,{preview=false}={}){
   ensure(existsSync(dbFile(path)),'原资料库未连接，未新建空库。请重新连接原磁盘后重试。')
   const disk=lstatSync(path,{bigint:true}),file=lstatSync(dbFile(path),{bigint:true})
   ensure(disk.isDirectory()&&file.isFile()&&file.nlink===1n,'请选择实际资料目录，不能使用链接')
-  // A closed WAL database normally creates sidecars even when opened read-only.
-  // Never ignore committed WAL contents or a hot rollback journal.
-  const live=['-wal','-journal'].some(ext=>existsSync(dbFile(path)+ext)&&statSync(dbFile(path)+ext).size)
-  const source=preview&&!live?pathToFileURL(dbFile(path)).href+'?immutable=1':dbFile(path)
-  const db=new DatabaseSync(source,{readOnly:true})
-  try{
-    const schema=db.prepare('PRAGMA user_version').get().user_version
-    const count=db.prepare('SELECT COUNT(*) n FROM projects').get().n
-    if(preview&&[0,6].includes(schema)){
-      const bad=db.prepare("SELECT id FROM projects WHERE json_extract(json,'$.id') IS NOT id OR json_type(json,'$.name') IS NOT 'text' LIMIT 1").get()
-      ensure(!bad,'工程标识或格式无效')
-    }
-    const opt=k=>JSON.parse(db.prepare('SELECT json FROM options WHERE key=?').get(k)?.json||'null')
-    const id=opt('boardpilot.library')||null
-    const last=db.prepare("SELECT json_extract(json,'$.name') name FROM projects WHERE id=?").get(opt('current'))?.name
-    const name=String(last||basename(dirname(path))).replace(/[\x00-\x1f\x7f]/g,' ').slice(0,72)
-    ensure(!id||typeof id==='string','资料库标识无效')
-    const stat=statSync(dbFile(path))
-    const modified=live&&existsSync(dbFile(path)+'-wal')?new Date(Math.max(stat.mtimeMs,statSync(dbFile(path)+'-wal').mtimeMs)):stat.mtime
-    const identity=hash([pathKey(realpathSync.native(path)),disk.dev,disk.ino,file.dev,file.ino].join('/'))
-    let activity=0
-    const projects=[]
-    if(preview){
-      for(const {id,json} of db.prepare('SELECT id,json FROM projects ORDER BY rowid').all()){
-        const {name,slot,board,rev,variant}=JSON.parse(json)
-        projects.push({id,name,slot,board,rev,variant})
-      }
-      for(const [table,col] of [['events','time'],['bp_threads','updated']]){
-        if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))continue
-        const last=db.prepare('SELECT max('+col+') AS t FROM '+table).get().t
-        activity=Math.max(activity,Date.parse(last)||0)
-      }
-    }
-    return {path,id,count,name,identity,schema,projects,activity,used:modified.toLocaleString('zh-CN')}
-  }finally{db.close()}
+  const {schema,count,id,last,projects,activity,live}=libraryMetadata(dbFile(path),preview)
+  const name=String(last||basename(dirname(path))).replace(/[\x00-\x1f\x7f]/g,' ').slice(0,72)
+  ensure(!id||typeof id==='string','资料库标识无效')
+  const stat=statSync(dbFile(path))
+  const modified=live&&existsSync(dbFile(path)+'-wal')?new Date(Math.max(stat.mtimeMs,statSync(dbFile(path)+'-wal').mtimeMs)):stat.mtime
+  const identity=hash([pathKey(realpathSync.native(path)),disk.dev,disk.ino,file.dev,file.ino].join('/'))
+  return {path,id,count,name,identity,schema,projects,activity,used:modified.toLocaleString('zh-CN')}
 }
 export function sameLibrary(a,b){
   return !!a&&!!b&&a.identity===b.identity&&(!a.id||a.id===b.id)

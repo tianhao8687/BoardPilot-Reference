@@ -15,25 +15,25 @@ export const probeText='隔离工具权限验证。只在当前空目录用 appl
 export class PermissionProbe{
  constructor(db){
    this.db=db
-   db.db.exec('CREATE TABLE IF NOT EXISTS bp_tool_checks(id TEXT PRIMARY KEY,project TEXT,state TEXT,body TEXT)')
-   for(const row of db.all("SELECT body FROM bp_tool_checks WHERE state='running'")){
+   db.data.schema.installChecks()
+   for(const row of db.data.checks.interrupted()){
       const v=body(row)
       v.state='unknown';v.pending=null;v.note='工作台曾中断，未补发任何权限。'
       this.store(v)
    }
  }
  store(v){
-   this.db.sql('INSERT OR REPLACE INTO bp_tool_checks VALUES(?,?,?,?)',v.id,v.project,v.state,JSON.stringify(v))
+   this.db.data.checks.save(v)
  }
  latest(key){
-    const row=body(this.db.one('SELECT body FROM bp_tool_checks WHERE project=? ORDER BY rowid DESC LIMIT 1',key))
+    const row=body(this.db.data.checks.latest(key))
     if(!row)return null
     const {account,...record}=row
     return account&&account===currentCodex(this.db)?record:{id:row.id,project:key,state:'restricted',events:[],note:identityNote}
  }
  open(p,d){
    check(!this.active,'THREAD_BUSY · 正在进行工具权限验证')
-   const info=body(this.db.one("SELECT body FROM bp_provider WHERE provider='codex'"))
+   const info=body(this.db.data.providers.codexProfile())
    check(d.confirm&&d.consent&&info?.status==='ready'&&d.alias===info.alias&&Date.now()-Date.parse(info.at)<1800000,'AUTH_REQUIRED · 请核对当前账号并单独授权本次检查')
    const r={id:id(),project:p.id,account:info.account,alias:info.alias,version:info.version,created:now(),state:'running',events:[],cost:null,approved:0,policy:'一次文件许可 · 独立空目录 · 不含工程',promptHash:sha(probeText)}
    this.store(r)

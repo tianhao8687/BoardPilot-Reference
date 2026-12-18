@@ -33,9 +33,9 @@ export function deriveRequest(db,p,d,init,getKey,patch=null){
  const refs=d.change==='refs'?th.ui.refs:old.refs
  assertThreadRefs(db,p,refs)
  const source=d.change==='batch'?withQuantity(old,d.lot):old.plan.source
- check(!db.one("SELECT 1 FROM bp_requests WHERE project=? AND json_extract(body,'$.revision.parent')=?",p.id,old.id),'STALE_ATTEMPT · 此委托已有接续，请从最新记录继续')
+ check(!db.data.requests.successor(p.id,old.id),'STALE_ATTEMPT · 此委托已有接续，请从最新记录继续')
  const plan=requirements(p,source,refs,old.selected)
- const previous=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',old.id).map(body)
+ const previous=db.data.requirements.forRequest(old.id).map(body)
  const engineering=previous.filter(t=>t.role!=='model')
  check(plan.requirements.length===engineering.length&&engineering.every(t=>plan.requirements.some(q=>t.key===q.key)),'AMBIGUOUS_TARGET · 原要求分组发生变化，请核对后新建')
  check(jsonHash(plan.constraints.map(v=>v.key))===jsonHash(old.plan.constraints.map(v=>v.key))&&plan.preview===old.plan.preview,'SCOPE_DENIED · 不能放宽原约束或改成写入')
@@ -61,7 +61,7 @@ export function deriveRequest(db,p,d,init,getKey,patch=null){
     const prior=engineering.find(t=>t.key===row.key)
     const t=init(row,request)
     const unchanged=prior.input===t.input&&t.input===getKey(db,p,prior,old)
-    const run=prior.inherited?.attempt?findAttempt(db,p.id,prior.inherited.attempt):body(db.one('SELECT body FROM bp_attempts WHERE requirement=? ORDER BY epoch DESC LIMIT 1',prior.id))
+    const run=prior.inherited?.attempt?findAttempt(db,p.id,prior.inherited.attempt):body(db.data.attempts.latestForItem(prior.id))
     if(run&&incomplete.includes(run.state)&&unchanged)throw Error('THREAD_BUSY · 原要求有未决运行，请先确认结束、取消或完成对账')
     const parent={request:old.id,item:prior.id,attempt:run?.id||null,provider:prior.provider,state:prior.state,unchanged}
     if(prior.role==='procurement'&&prior.provider==='local'){
@@ -94,9 +94,9 @@ export function deriveRequest(db,p,d,init,getKey,patch=null){
     items.push(t)
  }
  if(d.change==='refresh')check(base.id!==old.baseline.id||revision.renewed.length||patch&&!Object.is(old.scope,patch.scope),'资料没有变化，请继续当前委托')
- db.sql('INSERT INTO bp_requests VALUES(?,?,?,?,?,?)',rid,p.id,d.thread,base.id,at,JSON.stringify(request))
+ db.data.requests.create(rid,p.id,d.thread,base.id,at,request)
  for(const t of items)storeItem(db,t)
- db.sql('UPDATE bp_threads SET updated=? WHERE id=?',at,d.thread)
+ db.data.threads.touch(at,d.thread)
  event(db,p.id,rid,null,'request.revised',revision)
  for(const t of items.filter(t=>t.inherited))event(db,p.id,rid,null,'evidence.carried',{item:t.id,source:t.inherited})
  return {request:rid,revision}

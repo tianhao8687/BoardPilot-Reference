@@ -44,10 +44,10 @@ export function prepare(db,p,mode){
  return {input,source,next}
 }
 export function hardware(db,p,job,verifyFiles=false){
- const head=db.one('SELECT * FROM bp_native_heads WHERE project=?',p.id)
+ const head=db.data.native.head(p.id)
  if(!job)return null
  check(head?.job===job,'STALE_BASE · 必须选当前已核验的几何评审副本')
- const j=body(db.one('SELECT body FROM bp_native_plans WHERE project=? AND id=?',p.id,job))
+ const j=body(db.data.native.plan(p.id,job))
  check(j?.state==='review'&&j.grant?.used&&!j.grant.withdrawn&&j.receipt?.reopened&&!j.receipt.issues.length&&
     j.plan?.ops?.length&&j.plan.ops.every(t=>['move_component','move_text'].includes(t.kind))&&!j.plan.page&&!j.scope.previewOnly,
     'SCOPE_DENIED · 需要已批准并重开的几何副本')
@@ -64,7 +64,7 @@ export function hardware(db,p,job,verifyFiles=false){
  return {result,tree,nets,receipt:j.receipt}
 }
 export function currentHardware(db,p){
- const h=db.one('SELECT job FROM bp_native_heads WHERE project=?',p.id)
+ const h=db.data.native.headJob(p.id)
  if(!h)return null
  try{return hardware(db,p,h.job).result}catch(error){return {blocked:error.message}}
 }

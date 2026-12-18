@@ -37,7 +37,7 @@ const netScope=(p,d={})=>{
  return {nets:[...new Set(nets)],controller,...buddyFields(d)}
 }
 function available(db,buddy){
- const items=db.all('SELECT * FROM bp_provider').map(body)
+ const items=db.data.providers.list().map(body)
  return [...items.filter(i=>!i.provider.startsWith("workbuddy-")).map(({account,...v})=>{
    if(v.provider==='codex'&&v.status==='ready'&&currentCodex(db)!==account)return {provider:'codex',status:'unchecked',at:v.at,note:'上次检测已过期，请重新检测账号。'}
    return v
@@ -115,13 +115,13 @@ function prepare(db,p,d,buddy) {
  const base=snapshot(p),rid=id(),at=now()
  const request={id:rid,project:p.id,thread:t.id,plan,scope,baseline:base,at,refs:t.ui.refs,seq:p.seq,selected:t.ui.target}
  if(plan.requirements.some(v=>v.role==='question'))request.question=selectQuestion(db,p,request)
- db.sql('INSERT INTO bp_requests VALUES(?,?,?,?,?,?)',rid,p.id,t.id,base.id,at,JSON.stringify(request))
+ db.data.requests.create(rid,p.id,t.id,base.id,at,request)
  for(const row of plan.requirements){
     const data=initialize(db,p,request,row,buddy)
     storeItem(db,data)
  }
  event(db,p.id,rid,null,'request.created',{baseline:base.id,count:plan.requirements.length,preview:plan.preview,thread:t.id})
- const updated=db.sql("UPDATE bp_threads SET ui=json_set(ui,'$.draft','','$.refs',json('[]')),version=version+1,updated=?,title=CASE WHEN title='新对话' THEN ? ELSE title END WHERE id=? AND version=?",at,text.slice(0,28),t.id,d.version)
+ const updated=db.data.threads.finishPlan(at,text.slice(0,28),t.id,d.version)
  check(updated.changes===1,'STALE_BASE · 提交时草稿发生变化')
  return {request:rid,version:d.version+1}
 }
@@ -141,9 +141,9 @@ export class Work{
    this.buddy=opts.buddy||new BuddyGateway(process.env.BOARDPILOT_OFFLINE==='1'?'':process.env.BOARDPILOT_WB_GATEWAY)
    this.permission=new PermissionProbe(db)
    // Last session's identity is historical. A new host process must be probed before use.
-   db.sql("DELETE FROM bp_provider WHERE provider IN ('codex','workbuddy-cloud','workbuddy-local')")
+   db.data.providers.clearRemote()
    db.transaction(()=>{
-     for(const row of db.all("SELECT body FROM bp_attempts WHERE state IN ('running','sending','stopping','queued')")){
+     for(const row of db.data.attempts.interrupted()){
        const j=body(row)
        j.accept=false;j.state=j.state==='queued'?'paused':'unknown'
        j.reason='重启后待对账，不自动重发'
@@ -199,7 +199,7 @@ export class Work{
      const current=currentCodex(db)
      check(d.confirm===true&&current&&current.slice(0,9)===d.alias&&p.seq===seq,'STALE_BASE · 账号或当前项目已变化，请刷新')
      this.probing=null
-     db.sql("DELETE FROM bp_provider WHERE provider='codex'")
+     db.data.providers.clearCodex()
      this.permission.pending?.complete('decline')
      db.audit(p.id,'provider-lock','隐藏本机 Codex 记录。未操作外部账号或原生客户端。')
      return {locked:true}
@@ -213,10 +213,10 @@ export class Work{
       if(a.provider==='codex'){
         const valid=await verifyCodexAccount(db,identity)
         check(!this.closed,'连接中止')
-        if(!valid&&identity===currentCodex(db))db.sql("DELETE FROM bp_provider WHERE provider='codex'")
+        if(!valid&&identity===currentCodex(db))db.data.providers.clearCodex()
         check(valid&&identity===currentCodex(db),identityNote)
       }
-      const records=db.all("SELECT * FROM bp_events WHERE project=? AND attempt=? AND kind!='delta' ORDER BY seq",key,a.id).map(v=>({...v,body:body(v)}))
+      const records=db.data.events.attemptHistory(key,a.id).map(v=>({...v,body:body(v)}))
       return {attempt:publicAttempt(a,identity,this.buddy),events:records,message:a.state==='returned'&&a.message?{...a.message,text:a.raw}:null}
    }
    if(d.op==='transfer'){
@@ -245,17 +245,17 @@ export class Work{
      check(p.seq===seq,'STALE_BASE · 请确认工程')
      const probing=id()
      this.probing=probing
-     db.sql("DELETE FROM bp_provider WHERE provider='codex'")
+     db.data.providers.clearCodex()
      const [r]=await Promise.all([process.env.BOARDPILOT_OFFLINE==='1'?{provider:'codex',at:now(),status:'offline',note:'OFFLINE · 本机模式关闭对外连接'}:probeCodex(db),this.buddy.probe('local'),this.buddy.probe('cloud')])
      check(!this.closed,'连接中止')
      check(this.probing===probing,'STALE_ATTEMPT · 连接状态已经更新，请刷新')
      const records=[r]
-     for(const v of records)db.sql('INSERT OR REPLACE INTO bp_provider VALUES(?,?,?)',v.provider,v.at,JSON.stringify(v))
+     for(const v of records)db.data.providers.save(v)
      db.audit(key,'provider-probe',available(db,this.buddy).map(i=>i.provider+' '+i.status).join(' · '))
      return {providers:available(db,this.buddy)}
    }
    if(d.op==='source')return this.source(p,d)
-   if(d.op==='plan'&&!db.one('SELECT id FROM bp_threads WHERE id=? AND project=?',d.thread,key))throw Error('SCOPE_DENIED · 请先打开本项目对话')
+   if(d.op==='plan'&&!db.data.threads.find(d.thread,key))throw Error('SCOPE_DENIED · 请先打开本项目对话')
    let action=null
    const result=unique(db,key,seq,d,cur=>{
      if(d.item)check(!findItem(db,key,d.item).native,'SCOPE_DENIED · 原生变更必须使用同一份审批单，不能转给模型或直接执行')
@@ -282,15 +282,15 @@ export class Work{
    const db=this.db
    const offset=Number.isInteger(d.offset)&&d.offset>=0?d.offset:0
    const search=typeof d.search==='string'?d.search.trim().slice(0,80).toLowerCase():''
-   const rows=db.all("SELECT r.id,r.thread,r.at,json_extract(r.body,'$.plan.source') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=? ORDER BY r.rowid DESC",p.id)
+   const rows=db.data.requests.searchIndex(p.id)
    const counts={all:0,active:0,attention:0,closed:0},services=available(db,this.buddy)
    const list=[],identity=currentCodex(db),current=snapshot(p)
    let nextChange=null
    for(const r of rows){
       const v=findReq(db,p.id,r.id),later=successor(db,p.id,r.id)
-      const items=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',r.id).map(body)
+      const items=db.data.requirements.forRequest(r.id).map(body)
       const tasks=items.map(t=>{
-        const row=db.one('SELECT body FROM bp_attempts WHERE requirement=? AND epoch=?',t.id,t.epoch)
+        const row=db.data.attempts.byEpoch(t.id,t.epoch)
         const attempt=row?body(row):null
         const source=t.inherited?findAttempt(db,p.id,t.inherited.attempt):attempt
         const restricted=!!source&&!canSeeJob(source,identity,this.buddy)
@@ -330,8 +330,8 @@ export class Work{
  list(p,d){
    const db=this.db
    const limit=Number.isInteger(d.limit)?Math.max(1,Math.min(d.limit,300)):40
-   const total=db.one('SELECT count(*) AS n FROM bp_requests WHERE project=? AND thread=?',p.id,d.thread).n
-   const requests=db.all('SELECT body FROM bp_requests WHERE project=? AND thread=? ORDER BY rowid DESC LIMIT ?',p.id,d.thread,limit).map(body)
+   const total=db.data.requests.countInThread(p.id,d.thread).n
+   const requests=db.data.requests.inbox(p.id,d.thread,limit).map(body)
    if(d.anchor&&!requests.some(q=>q.id===d.anchor)){
       const req=findReq(db,p.id,d.anchor)
       check(req.thread===d.thread,'SCOPE_DENIED · 请先回到该委托所在对话')
@@ -342,16 +342,16 @@ export class Work{
    const hasAccess=attempt=>{
      if(!attempt)return true
      if(!access.has(attempt)){
-       const j=body(db.one('SELECT body FROM bp_attempts WHERE id=?',attempt))
+       const j=body(db.data.attempts.byId(attempt))
        access.set(attempt,canSeeJob(j,identity,this.buddy))
      }
      return access.get(attempt)
    }
    const list=requests.map(req=>{
-     const rows=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',req.id).map(body)
+     const rows=db.data.requirements.forRequest(req.id).map(body)
      const items=rows.map(t=>{
        const input=stateKey(db,p,t,req)
-       const attempts=db.all('SELECT body FROM bp_attempts WHERE requirement=? ORDER BY epoch DESC',t.id).map(o=>{const j=publicAttempt(body(o),identity,this.buddy);access.set(j.id,!j.restricted);const engine=this.executors.get(j.id)?.engine;if(engine instanceof BuddyRun&&j.accept&&input===t.input)j.assist=engine.feedback();return j})
+       const attempts=db.data.attempts.forItem(t.id).map(o=>{const j=publicAttempt(body(o),identity,this.buddy);access.set(j.id,!j.restricted);const engine=this.executors.get(j.id)?.engine;if(engine instanceof BuddyRun&&j.accept&&input===t.input)j.assist=engine.feedback();return j})
        if(!attempts.length)refreshAvailability(t,req,services,this.buddy)
        const kept=t.input===input
        const changed=req.baseline.id!==current.id
@@ -365,14 +365,14 @@ export class Work{
        !review(t).open)&&closedScope(req)}
      return {...r,summary:summary(db,p,r)}
    })
-   const events=db.all('SELECT e.* FROM bp_events e JOIN bp_requests r ON r.id=e.request WHERE e.project=? AND r.thread=? AND e.seq>? ORDER BY seq LIMIT 400',p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
+   const events=db.data.events.since(p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
    return {list,total,testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
  }
  create(p,d){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
    check(!t.inherited,'SCOPE_DENIED · 已沿用核验事实，原委托保留完整历史')
    check(t.state!=='stale'&&t.input===stateKey(db,p,t,req),'STALE_BASE · 请先重新核对输入')
-   const last=body(db.one('SELECT body FROM bp_attempts WHERE requirement=? ORDER BY epoch DESC LIMIT 1',t.id))
+   const last=body(db.data.attempts.latestForItem(t.id))
    if(d.epoch!=null)check(d.epoch===t.epoch,'STALE_ATTEMPT · 任务轮次已变化，请刷新')
    if(d.attempt!=null)check(last?.id===d.attempt,'STALE_ATTEMPT · 不是最新一轮')
    if(last)check(terminal.has(last.state),'CALL_UNKNOWN · 已有运行，先核对原任务')
@@ -391,7 +391,7 @@ export class Work{
    const external=t.provider==='codex'
    let account=buddy?.account||null
    if(external){
-     const connected=body(db.one('SELECT * FROM bp_provider WHERE provider=?','codex'))
+     const connected=body(db.data.providers.profile('codex'))
      if(connected?.status==='forbidden')throw Error('SCOPE_DENIED · 当前账号缺少此项权限')
      if(connected?.status==='offline')throw Error('OFFLINE · 请先恢复宿主连接')
      if(connected?.status==='missing')throw Error('UNSUPPORTED_PROVIDER · 尚未安装 Codex')
@@ -406,7 +406,7 @@ export class Work{
    check(t.epoch<t.budget,'轮次已用完。请单独增加授权预算。')
    if(d.resume)check(last?.remote&&!last.binding&&last.workspace&&last.turn&&last.account===account&&last.provider===t.provider&&last.input===t.input&&!t.transfers?.some(a=>a.prior===last.id),'STALE_ATTEMPT · 之前的线程不可接续')
    if(t.dependencies?.length){
-     const items=db.all('SELECT body FROM bp_requirements WHERE request=?',req.id).map(body)
+     const items=db.data.requirements.forRequest(req.id).map(body)
      check(t.dependencies.every(key=>items.some(q=>q.key===key&&['checking','verified'].includes(q.state)&&stateKey(db,p,q,req)===q.input)),'MISSING_INPUT · 前置任务未通过检查。')
    }
    const job={id:id(),requirement:t.id,request:t.request,thread:req.thread,project:p.id,role:t.role,provider:t.provider,
@@ -420,8 +420,8 @@ export class Work{
    if(isPlanner(t))job.plannerDigest=jsonHash(plannerInput(db,req,t,p))
    storeAttempt(db,job)
    storeItem(db,{...t,adopted:null,state:d.pause?'paused':'active',epoch:job.epoch,reason:null,result:null})
-   db.sql('INSERT INTO bp_outbox VALUES(?,?,?)',job.id,job.state,now())
-   db.sql('INSERT INTO bp_grants VALUES(?,?,?,?,?,NULL)',id(),p.id,job.id,job.contextHash||job.input,new Date(Date.now()+300000).toISOString())
+   db.data.queue.enqueue(job.id,job.state,now())
+   db.data.grants.issue(id(),p.id,job.id,job.contextHash||job.input,new Date(Date.now()+300000).toISOString())
    event(db,p.id,t.request,job.id,'attempt.queued',{provider:t.provider,epoch:job.epoch,hash:job.input,budget:t.budget,paused:!!d.pause})
    return {attempt:job.id,request:t.request,epoch:job.epoch}
  }
@@ -440,15 +440,15 @@ export class Work{
    }
    if(d.op==='handoff'){
      check(!isPlanner(t)&&d.confirm===true&&['human','local','codex','workbuddy'].includes(d.provider)&&d.provider!==t.provider,'请选择新的执行者并确认')
-     check(!db.one('SELECT id FROM bp_requirements WHERE request=? AND role=? AND provider=?',req.id,t.role,d.provider),'相同责任人已存在，请在原条目中操作')
-     const prior=body(db.one('SELECT body FROM bp_attempts WHERE requirement=? ORDER BY epoch DESC LIMIT 1',t.id))
+     check(!db.data.requirements.byRole(req.id,t.role,d.provider),'相同责任人已存在，请在原条目中操作')
+     const prior=body(db.data.attempts.latestForItem(t.id))
      if(prior){
        check(terminal.has(prior.state)||prior.state==='paused','必须先停止旧任务并确认终态')
        if(prior.state==='paused'){prior.state='superseded';prior.accept=false;storeAttempt(db,prior);this.retire(prior)}
      }
      check(t.input===stateKey(db,p,t,req),'STALE_BASE · 资料已经变化')
      const note=publicError(clean(d.reason,'转交原因',240))
-     const rows=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',req.id).map(body)
+     const rows=db.data.requirements.forRequest(req.id).map(body)
      const remaining=rows.filter(v=>v.id===t.id||v.state!=='verified'||review(v).open||v.input!==stateKey(db,p,v,req)).map(v=>v.key)
      const summary={id:id(),from:t.provider,to:d.provider,at:now(),note,original:publicError(req.plan.source,2500),remaining,
        refusal:t.reason?publicError(t.reason):null,evidence:req.refs.map(v=>({type:v.type,docId:publicError(v.docId||''),objectId:v.objectId,hash:v.fileHash})),
@@ -533,7 +533,7 @@ export class Work{
      j.state=d.op==='pause'?'paused':'queued'
      t.state=j.state==='paused'?'paused':'active'
      storeAttempt(db,j);storeItem(db,t)
-     db.sql('UPDATE bp_outbox SET status=? WHERE attempt=?',j.state,j.id)
+     db.data.queue.changeStatus(j.state,j.id)
      log('queue.'+d.op)
      return {state:j.state}
    }
@@ -553,11 +553,11 @@ export class Work{
    return {state:j.state}
  }
  retire(j){
-   this.db.sql('UPDATE bp_grants SET withdrawn=coalesce(withdrawn,?) WHERE attempt=?',now(),j.id)
-   this.db.sql("UPDATE bp_outbox SET status='closed' WHERE attempt=?",j.id)
+   this.db.data.grants.withdraw(now(),j.id)
+   this.db.data.queue.close(j.id)
  }
  granted(j){
-   return !!this.db.one('SELECT id FROM bp_grants WHERE attempt=? AND project=? AND withdrawn IS NULL AND until>? AND hash=?',j.id,j.project,now(),j.contextHash||j.input)
+   return !!this.db.data.grants.valid(j.id,j.project,now(),j.contextHash||j.input)
  }
  source(p,d){
    const db=this.db
@@ -581,8 +581,9 @@ export class Work{
      while(this.executors.size<this.concurrency){
        const db=this.db
        const job=db.transaction(()=>{
-         const j=body(db.one("SELECT a.body FROM bp_outbox o JOIN bp_attempts a ON a.id=o.attempt WHERE o.status='queued' AND a.state='queued' ORDER BY o.rowid LIMIT 1"))
-         if(!j)return null
+         const claim=db.data.queue.claimNext()
+         if(!claim.claimed)return null
+         const j=claim.job
          const t=findItem(db,j.project,j.requirement),req=findReq(db,j.project,t.request)
          const authorized=canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&stateKey(db,db.read(j.project),t,req)===j.input
          if(!authorized){
@@ -595,7 +596,6 @@ export class Work{
          }
          j.state='sending';j.started=now()
          storeAttempt(db,j)
-         db.sql("UPDATE bp_outbox SET status='sent' WHERE attempt=?",j.id)
          event(db,j.project,j.request,j.id,'dispatch.start',{provider:j.provider,epoch:j.epoch})
          return j
        })
@@ -742,7 +742,7 @@ export class Work{
      }
      if(t.epoch===j.epoch)storeItem(db,t)
      this.retire(j);storeAttempt(db,j)
-     db.sql('UPDATE bp_threads SET updated=?,unread=CASE WHEN ?=id THEN unread ELSE 1 END WHERE id=?',now(),db.option('thread:'+p.id,''),r.thread)
+     db.data.threads.notify(now(),db.option('thread:'+p.id,''),r.thread)
      event(db,j.project,j.request,jid,'attempt.'+j.state,{state:j.state,turn:j.turn,receiveHash:j.receiveHash,reason:j.reason},'terminal:'+j.state)
    })
    this.pump()

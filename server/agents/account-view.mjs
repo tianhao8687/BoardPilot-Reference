@@ -3,7 +3,7 @@
 import {body} from './ledger.mjs'
 export const identityNote='AUTH_REQUIRED · 请用原账号重新检测连接。已隐藏宿主记录，仍可核对本机资料。'
 export const currentCodex=db=>{
- const v=body(db.one("SELECT body FROM bp_provider WHERE provider='codex'"))
+ const v=body(db.data.providers.codexProfile())
  const age=Date.now()-Date.parse(v?.at)
  return v?.status==='ready'&&v?.account&&age>=0&&age<1800000?v.account:null
 }
@@ -38,7 +38,7 @@ export function visibleEvent(e,visible){
  return {seq,project,request,attempt,at,kind:'provider.restricted',body:{}}
 }
 export function safeSource(db,source,identity,buddy){
- const j=body(db.one('SELECT body FROM bp_attempts WHERE id=?',source.attempt))
+ const j=body(db.data.attempts.byId(source.attempt))
  if(canSeeJob(j,identity,buddy))return source
  const {attempt,epoch,baseline,input,at,source:provider,model,effort,proof}=source
  return {attempt,epoch,baseline,input,at,source:provider,model,effort,proof,restricted:true}

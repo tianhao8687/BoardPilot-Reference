@@ -1,3 +1,4 @@
+import {schemaAt} from './storage/sqlite.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import { existsSync, mkdirSync, lstatSync } from 'node:fs'
@@ -19,19 +20,10 @@ export function claimWorkspace(root, { legacy = false } = {}) {
     '无效数据路径，请使用实际工作目录',
   )
   if (!legacy && existsSync(data)) {
-    const db = new DatabaseSync(data, { readOnly: true })
-    try {
-      const version = db.prepare('PRAGMA user_version').get().user_version
-      const old = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get()
-      check(
-        !old || version === 6,
-        version > 6
-          ? '本地库由更新版本创建，请用对应版本打开'
-          : '旧数据需要先迁移到新目录，原库保持不变。请参照 docs/功能重构/M6.md',
-      )
-    } finally {
-      db.close()
-    }
+    const {version,initialized}=schemaAt(data)
+    check(!initialized||version===6,version>6
+      ?'本地库由更新版本创建，请用对应版本打开'
+      :'旧数据需要先迁移到新目录，原库保持不变。请使用升级入口。')
   }
   const lock = new DatabaseSync(resource)
   try {

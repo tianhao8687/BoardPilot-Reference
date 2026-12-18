@@ -22,7 +22,7 @@ export function command(db,key,d){
  check(typeof d?.op==='string'&&Object.hasOwn(ops,d.op)&&Object.keys(d).every(n=>common.includes(n)||ops[d.op].includes(n)),'SCOPE_DENIED · 不允许未声明字段、自授权、跨项目读取、脚本或直接写板')
  if(d.scope!=null)check(typeof d.scope==='object'&&!Array.isArray(d.scope)&&Object.keys(d.scope).every(n=>['nets','controller','parts','channel'].includes(n)),'SCOPE_DENIED · 只接收选定范围的参数')
  if(d.item||d.attempt||d.thread){
-   check(typeof d.thread==='string'&&db.one('SELECT id FROM bp_threads WHERE project=? AND id=?',key,d.thread),'SCOPE_DENIED · 需要绑定同一工程的对话')
+   check(typeof d.thread==='string'&&db.data.threads.inProject(key,d.thread),'SCOPE_DENIED · 需要绑定同一工程的对话')
    let req
    if(d.item)req=findReq(db,key,findItem(db,key,d.item).request)
    if(d.attempt){
@@ -41,7 +41,7 @@ export function logRefusal(db,p,d,e){
  const audit={op,code,at:now(),payloadHash:jsonHash(op==='wbAuth'?{op,code}:d)}
  db.audit(p.id,'work-denied',code+' · '+op,audit.payloadHash)
  if(typeof d?.item==='string'){
-    const row=db.one('SELECT r.id AS id FROM bp_requests r JOIN bp_requirements q ON q.request=r.id WHERE q.id=? AND r.project=? AND r.thread=?',d.item,p.id,String(d.thread||''))
+    const row=db.data.requests.forItem(d.item,p.id,String(d.thread||''))
     if(row)event(db,p.id,row.id,null,'action.refused',audit)
  }
 }
@@ -53,7 +53,7 @@ export function scopedRead(db,job,query){
    throw Error('SCOPE_DENIED · 不在本轮只读授权内')
  }
  const current=findAttempt(db,job.project,job.id)
- const valid=!!db.one('SELECT id FROM bp_grants WHERE attempt=? AND project=? AND withdrawn IS NULL AND until>? AND hash=?',job.id,job.project,now(),job.contextHash||job.input)
+ const valid=!!db.data.grants.valid(job.id,job.project,now(),job.contextHash||job.input)
  const req=findReq(db,current.project,current.request)
  if(!valid||!current.accept||!['sending','running'].includes(current.state)||current.epoch!==job.epoch||!current.contextHash||current.contextHash!==jsonHash(current.context))return reject()
  if(query?.op!=='context'||query.project!==current.project||query.attempt!==current.id||query.digest!==current.contextHash||Object.keys(query).length!==4)return reject()

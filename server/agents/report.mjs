@@ -8,7 +8,7 @@ import {checkLinked,signature} from '../native/orders.mjs'
 import {readTree} from '../native/tree.mjs'
 import {now} from '../store.mjs'
 const position=role=>role==='layout'||role==='silk'
-const pick=(db,p,id)=>body(db.one('SELECT body FROM bp_native_plans WHERE project=? AND id=?',p.id,id))
+const pick=(db,p,id)=>body(db.data.native.plan(p.id,id))
 const safeCounts=r=>({before:r.before,after:r.after,added:r.added})
 const matches=(pair)=>pair?.length===2&&!!pair[0]&&pair[0]===pair[1]
 const invalid='STALE_BASE · 原预览、批准记录或重开证据不一致，不能当成当前成果。'
@@ -22,7 +22,7 @@ function verifyLink(db,p,r,c,j){
  check(preview?.scope?.previewOnly&&preview.scope.linked===r.id&&!preview.grant&&!preview.copy&&
    preview.digest===n.previewDigest&&signature(preview)===n.previewDigest&&preview.tree.hash===j.tree.hash&&
    jsonHash(preview.plan)===jsonHash(j.plan)&&jsonHash(n.targets)===jsonHash(j.plan.ops.map(o=>o.id)),invalid)
- const head=db.one('SELECT job,hash FROM bp_native_heads WHERE project=?',p.id)
+ const head=db.data.native.currentRevision(p.id)
  const receipt=j.receipt,g=j.grant
  check(head?.job===j.id&&head.hash===receipt?.files?.result,'STALE_BASE · 当前评审稿已变化，旧回执只供查阅。')
  check(j.state==='review'&&g?.id&&g.digest===j.digest&&g.used&&!g.withdrawn&&
@@ -30,7 +30,7 @@ function verifyLink(db,p,r,c,j){
    receipt.drc?.known&&!receipt.drc.added&&receipt.rats?.known&&!receipt.rats.added&&
    ['bom','pcbNets','holes'].every(k=>matches(receipt.fingerprints?.[k]))&&
    receipt.files.source===j.tree.hash&&n.firmware===(p.files.fw?.hash||null),invalid)
- const terms=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',c.id).map(body)
+ const terms=db.data.requirements.forRequest(c.id).map(body)
  check(terms.length===2&&j.plan.ops.length===2&&receipt.poses?.length===2,invalid)
  const positions=j.plan.ops.map(o=>{
    const role=o.kind==='move_component'?'layout':'silk'
@@ -48,7 +48,7 @@ function verifyLink(db,p,r,c,j){
 }
 export function linkedView(db,p,r){
  if(r.nativeOrder||r.plan.move?.kind!=='native-relative')return null
- const c=body(db.one("SELECT body FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.nativeOrder.previous')=? ORDER BY rowid DESC LIMIT 1",p.id,r.thread,r.id))
+ const c=body(db.data.requests.afterOrder(p.id,r.thread,r.id))
  if(!c)return null
  const j=pick(db,p,c.nativeOrder.job)
  const link={order:c.id,job:j?.id,state:j?.state||'missing',verified:false}
@@ -77,7 +77,7 @@ export function summary(db,p,r){
 }
 export function confirmedPins(db,p,r,t){
   const a=t.inherited?.attempt||t.attempts[0]?.id
-  const run=body(db.one('SELECT body FROM bp_attempts WHERE id=?',a||''))
+  const run=body(db.data.attempts.byId(a||''))
   check(run?.provider==='codex'&&run.project===p.id&&run.thread===r.thread&&run.input===t.input&&run.state==='returned'&&run.accept&&run.raw&&run.receiveHash===jsonHash(run.raw),invalid)
   const evidence=verifyPins(p,r.scope,run.raw,r.plan)
   check(evidence.verified&&evidence.proof===t.result?.proof&&jsonHash(evidence.evidence)===jsonHash(t.result.evidence),invalid)

@@ -22,8 +22,8 @@ function identity(db,native,p){
  native.guard(p)
  check(p.index?.mode==='sheets'&&p.files.geometry&&p.g?.doc&&p.index.board===p.board&&p.g.doc===p.index.doc,'MISSING_INPUT · 需要完整工程、图页和 PCB')
  check(!native.desktop?.summary(p.id),'SESSION_BUSY · 先保存并断开专业版现场')
- check(!db.one('SELECT j.id FROM bp_native_leases l JOIN bp_native_plans j ON j.id=l.job WHERE j.project=?',p.id),'LEASE_BUSY · 请先完成硬件写入或对账')
- check(!db.one('SELECT job FROM bp_native_heads WHERE project=?',p.id),'STALE_BASE · 已有新版评审副本，请将选定版本导入为独立工程并取得同版原理图网表')
+ check(!db.data.native.activeJob(p.id),'LEASE_BUSY · 请先完成硬件写入或对账')
+ check(!db.data.native.headJob(p.id),'STALE_BASE · 已有新版评审副本，请将选定版本导入为独立工程并取得同版原理图网表')
  check(['conflict','unknown','unmapped','properties'].every(k=>p.observation?.[k]?.length===0),'VERIFY_FAILED · 原理图和 PCB 仍有未解决冲突')
  return jsonHash([p.id,p.seq,p.board,p.g.doc,p.rev,p.variant,p.files,p.index,snapshot(p).id,p.observation?.source])
 }

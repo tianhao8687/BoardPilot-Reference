@@ -44,7 +44,7 @@ export function portableExport(db,p,d,stateKey){
  const r=q.plan
  check(p.g?.doc&&p.index?.doc===p.g.doc&&p.files.geometry?.hash,'MISSING_INPUT · 请选择已导入文件夹化 PCB 的工程')
  check(!q.nativeOrder&&!q.revision?.order&&!r.excluded.length&&!r.unknown.length&&r.constraints.every(c=>c.key==='preview')&&!q.refs.length,'SCOPE_DENIED · 含原生变更、额外限制、人工引用或未分配原话，不能丢弃上下文。请单独建立只读委托')
- const items=db.all('SELECT body FROM bp_requirements WHERE request=? ORDER BY rowid',q.id).map(body)
+ const items=db.data.requirements.forRequest(q.id).map(body)
  check(items.length===r.requirements.length&&items.length>0&&items.length<=3,'SCOPE_DENIED · 仅支持引脚、公开手册和单料单批估算')
  const steps=items.map(t=>{
     check(t.provider===supported[t.role]&&!t.native&&!t.transfers?.length&&t.input===stateKey(db,p,t,q),'SCOPE_DENIED · 仅支持当前版本且未转交的 Codex 引脚、WorkBuddy 手册和本机单料估算，不会遗漏其他任务')
@@ -84,7 +84,7 @@ export function mapPortable(db,p,d,deps,save=false){
  const {steps}=data.flow
  const needed=role=>steps.some(t=>t.role===role)
  check(d.read===true&&typeof d.entry==='string'&&d.entry,'SCOPE_DENIED · 需用户明确选择并同意只读核对本机工程路径')
- const thread=db.one('SELECT id,version FROM bp_threads WHERE id=? AND project=? AND archived=0',d.thread,p.id)
+ const thread=db.data.threads.editable(d.thread,p.id)
  check(thread&&!db.option('desktop-drift:'+p.id,null),'STALE_BASE · 请恢复目标对话并核对现场改动')
  const tree=readTree(d.entry)
  const idx=bindTree(tree,p)
@@ -113,7 +113,7 @@ export function mapPortable(db,p,d,deps,save=false){
     return {role,provider,changed:steps[i].input!==basis||role==='procurement'&&steps[i].lot!==lot,
        blocked:!!reason,reason,service,source:steps[i].input,basis}
  })
- const count=db.one('SELECT count(*) n FROM bp_requests WHERE project=? AND thread=?',p.id,d.thread).n
+ const count=db.data.requests.countInThread(p.id,d.thread).n
  const view={digest:data.digest,board:p.board,doc:idx.doc,index:tree.index,hash:tree.hash,files:tree.files.length,sameBoard:data.flow.board===identity(p),
     changed:data.flow.board!==identity(p)||mapped.some(t=>t.changed),scope,ref,lot,steps:mapped,source:plan.source}
  const ticket=jsonHash([view,thread,count,tree.pathKey,p.id,p.seq,baseline.id])
@@ -121,7 +121,7 @@ export function mapPortable(db,p,d,deps,save=false){
  check(ticket===d.ticket&&d.confirm===true,'STALE_BASE · 路径、输入、宿主或对话已经改变，请重新核对')
  check(!view.changed||d.rebind===true,'SCOPE_DENIED · 与原基准不同，需明确同意在新输入上重新计算')
  req.workflow={digest:data.digest,mode:fixed,changed:view.changed,sameBoard:view.sameBoard,tree:tree.hash,pathKey:tree.pathKey,steps:mapped,externalCalls:0,inheritedApprovals:0}
- db.sql('INSERT INTO bp_requests VALUES(?,?,?,?,?,?)',rid,p.id,d.thread,baseline.id,at,JSON.stringify(req))
+ db.data.requests.create(rid,p.id,d.thread,baseline.id,at,req)
  for(const row of items)storeItem(db,row)
  event(db,p.id,rid,null,'workflow.bound',{digest:data.digest,baseline:baseline.id,count:items.length,changed:view.changed,attempts:0,grants:0})
  return {request:rid,thread:d.thread,externalCalls:0,grants:0}

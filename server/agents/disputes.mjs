@@ -20,20 +20,13 @@ export function pinClaims(review,proof){
  return claims.length>8?[]:claims
 }
 const archived=p=>'disputes:'+p.id
-const records=`SELECT q.body AS item,a.body AS attempt,r.body AS req FROM bp_requests r
- JOIN bp_requirements q ON q.request=r.id
- JOIN bp_attempts a ON ((a.requirement=q.id AND a.epoch=q.epoch) OR
-   (q.epoch=0 AND a.id=json_extract(q.body,'$.inherited.attempt')))
- WHERE r.project=? AND q.role IN ('datasheet','signal') AND a.state='returned'
- AND NOT EXISTS (SELECT 1 FROM bp_requests newer WHERE newer.project=r.project AND json_extract(newer.body,'$.revision.parent')=r.id)
- ORDER BY r.rowid DESC`
 function inherited(db,t,j,r){
  if(!t.inherited)return t.epoch===j.epoch&&t.id===j.requirement&&j.request===r.id
  if(!t.inherited.unchanged||t.epoch!==0||t.inherited.attempt!==j.id||t.inherited.proof!==t.result?.proof||j.provider!=='codex'||j.role!=='signal')return false
  const seen=new Set()
  while(r.revision?.parent&&!seen.has(r.id)){
    seen.add(r.id)
-   const parent=db.one('SELECT body FROM bp_requests WHERE project=? AND thread=? AND id=?',r.project,r.thread,r.revision.parent)
+   const parent=db.data.requests.inConversation(r.project,r.thread,r.revision.parent)
    if(!parent)return false
    r=JSON.parse(parent.body)
    if(r.id===j.request)return true
@@ -61,7 +54,7 @@ function list(db,p){
  const history=db.option(archived(p),[]),items=[]
  if(db.option('desktop-drift:'+p.id,null))return {items,history,paused:true}
  const checked=[]
- for(const row of db.all(records,p.id)){
+ for(const row of db.data.attempts.returnedEvidence(p.id)){
    try{const a=current(db,p,row);if(a)checked.push(a)}catch{/* Old evidence remains readable under the original task only. */}
  }
  if(!checked.some(s=>s.pins))return {items,history}

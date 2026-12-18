@@ -13,7 +13,7 @@ export function validatePoint(store,project,seq,body){
   const {thread,version,draft,point}=body
   ensure(store.option('current')===project&&store.read(project).seq===seq&&store.option('thread:'+project)===thread,
     '工程或对话已切换。请回到最后编辑的位置再试。')
-  const t=store.one('SELECT * FROM bp_threads WHERE id=? AND project=?',thread,project)
+  const t=store.data.threads.checkpoint(thread,project)
   ensure(t&&!t.archived&&version===t.version&&JSON.parse(t.ui).draft===draft,'草稿未保存或另一窗口有新修改，已暂停切换。')
   ensure(point&&JSON.stringify(point).length<180000&&Number.isFinite(point.top)&&point.top>=0,'当前位置无法保存')
   return {project,thread,version,point}

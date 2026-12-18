@@ -20,10 +20,10 @@ function context(db,p,seq,d){
   check(p.seq===seq&&p.id===d.project&&p.board===d.board&&p.rev===d.revision&&p.variant===d.variant&&
     (p.g?.doc??null)===d.doc&&threadStamp(p)===d.stamp&&!db.option('desktop-drift:'+p.id,null),stale)
   check(id(d.thread),denied)
-  const thread=check(db.one('SELECT id,kind FROM bp_threads WHERE project=? AND id=? AND archived=0',p.id,d.thread),denied)
+  const thread=check(db.data.threads.openKind(p.id,d.thread),denied)
   if(d.turn!=null){
     check(id(d.turn)&&d.item==null&&d.attempt==null&&d.epoch==null&&d.input==null,denied)
-    const turn=body(check(db.one('SELECT body FROM bp_turns WHERE id=? AND thread=?',d.turn,thread.id),denied))
+    const turn=body(check(db.data.threads.turn(d.turn,thread.id),denied))
     check(turn.projectId===p.id&&turn.basis===d.stamp,stale)
     return {thread,turn}
   }
