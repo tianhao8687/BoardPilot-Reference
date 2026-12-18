@@ -371,9 +371,10 @@ export function Composer(){
   const {assignments:a}=useDesk()
   const remote=ui.model==='codex',c=a.dialog
   const [authorization,permit]=useState(null)
-  const chooseCodex=(connection,fresh)=>{
+  const sourceKey=JSON.stringify([ui.draft,ui.refs.map(r=>r.proof)])
+  const chooseCodex=(connection,fresh,attached=null)=>{
     edit({model:'codex'})
-    permit({session:connection.session,fresh,previous:connection.previous})
+    permit({session:connection.session,fresh,previous:connection.previous,attached,sourceKey})
     M('');focusInput()
   }
   const selectionKey=JSON.stringify([p.id,group.thread.id])
@@ -393,7 +394,7 @@ export function Composer(){
   const protectedRequest=/codex|workbuddy|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
   const installed=planners.filter(x=>x.installed)
   const model=installed.find(x=>x.id===ui.model)
-  const outdated=r=>r.source&&r.source!==group.source||r.type==='pin'&&(r.pointer?.stamp!==group.stamp||r.thread!==group.thread.id)
+  const outdated=r=>r.source&&r.source!==group.source||['pin','quote'].includes(r.type)&&(r.pointer?.stamp!==group.stamp||r.thread!==group.thread.id)
   const missing=ui.refs.some(outdated)
   const active=p.tasks.find(t=>t.role==='model'&&t.state==='running')
   useEffect(()=>{
@@ -412,11 +413,14 @@ export function Composer(){
     if(waiting||busy||sending.current||!ui.draft.trim()||composing)return
     if(op!=='note'&&missing)return toast('引用属于旧图纸，请移除后重新选择。',true)
     if(op==='send'&&remote){
-      if(!c?.ready||authorization?.session!==c.session||ui.refs.length||c.active||c.needsNew&&!authorization.fresh)return M('dialog')
+      const attached=authorization?.attached
+      if(!c?.ready||authorization?.session!==c.session||c.active||c.needsNew&&!authorization.fresh)return M('dialog')
+      if(attached?(authorization.sourceKey!==sourceKey||authorization.previous!==c.previous):
+        (ui.refs.length||c.lastScope&&c.lastScope!=='text'&&!authorization.fresh))return M('dialog')
       if(authorization.fresh&&authorization.previous!==c.previous)return M('dialog')
       M('');sending.current=true;W(true)
       try{
-        const ok=await a.act('sendDialog',{session:c.session,provider:'codex',previous:c.previous,alias:c.alias,fresh:authorization.fresh,consent:true})
+        const ok=await a.act('sendDialog',{session:c.session,provider:'codex',previous:c.previous,alias:c.alias,fresh:authorization.fresh,consent:true,...attached})
         if(ok){permit({session:c.session,fresh:false});focusInput()}
         else{toast('未确认发送。请查看原记录或连接，工作台不会自动重发。',true);M('dialog')}
       }finally{sending.current=false;W(false)}
@@ -488,7 +492,7 @@ export function Composer(){
       <button className="dSend" aria-label={remote?'发给 Codex':protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
-  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?'Codex · 只发正文 · 可能耗费额度':'Codex · 需确认连接') :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
+  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?ui.refs.length?(authorization.attached&&authorization.sourceKey===sourceKey?'Codex · 附所选资料 · 可能耗费额度':'Codex · 需核对摘录'):'Codex · 只发正文 · 可能耗费额度':'Codex · 需确认连接') :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
     <span>{p.slot||p.board} / Rev.{p.rev} · {p.kit?'练习板':p.g?.readOnly?'只读':p.variant}</span></div>
   </div>
 }

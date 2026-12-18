@@ -1,9 +1,10 @@
+import {previewSelection,attachmentRecord} from './attachments.mjs'
 import {dialogKey,dialogStatus,startDialog,authorizedDialog,finishDialog} from './dialog.mjs'
 import {review,livePhase} from '../../core/findings.mjs'
 import {readSource} from '../references.mjs'
 import {previewPin,startPin,reviewRecord,assertReviewSource,localPinEngine} from './pin-review.mjs'
 import{busInputs,stageInputs,commitInputs}from'./materials.mjs'
-import {currentCodex,canSeeJob,publicAttempt,localOnly,identityNote,visibleEvent} from './account-view.mjs'
+import {attachmentLinks,currentCodex,canSeeJob,publicAttempt,localOnly,identityNote,visibleEvent} from './account-view.mjs'
 import {summary,briefReport,confirmedPins}from'./report.mjs'
 import{portableExport,describePortable,mapPortable,availability}from'./portable.mjs'
 import{deriveRequest,fromEstimate}from'./revise.mjs'
@@ -102,6 +103,7 @@ function prepare(db,p,d,buddy) {
  const text=t.ui.draft.trim()
  check(text.length>0&&text.length<=2500,'请填写 1 至 2500 字的委托')
  assertThreadRefs(db,p,t.ui.refs,t.id)
+ check(!t.ui.refs.some(r=>r.type==='quote'),'SCOPE_DENIED · 报价摘录仅供提问。请从原核算确认数量再准备计划。')
  check(!t.ui.refs.some(r=>r.type==='pin'),'SCOPE_DENIED · 请从精确焊盘引用点“请复核”，仅授权这一脚。检查整条总线前需另行选择范围。')
  const scope=netScope(p,d.scope)
  const plan=requirements(p,text,t.ui.refs,t.ui.target)
@@ -230,6 +232,12 @@ export class Work{
      db.audit(p.id,'provider-lock','隐藏本机 Codex 记录。未操作外部账号或原生客户端。')
      return {locked:true}
    }
+   if(d.op==='previewDialog'||d.op==='dialogRecord'){
+     check(p.seq===seq,'STALE_BASE · 版本有变化，请刷新。')
+     if(d.op==='dialogRecord')return attachmentRecord(db,p,d)
+     const {refs,...preview}=previewSelection(db,p,d,dialogStatus(db,p,d.thread,this.dialogEnabled))
+     return preview
+   }
    if(d.op==='dialogReceipt'){
      const memo=typeof d.command==='string'&&db.data.commands.record(d.command)
      if(!memo||memo.project!==key)return {pending:true}
@@ -350,6 +358,7 @@ export class Work{
         if(t.input!==stateKey(db,p,t,v)||v.baseline.id!==current.id&&['layout','silk'].includes(t.role))t.state='stale'
         const {id,role,state,epoch,provider,title}=t
         const task={id,role,state,epoch,provider,title,phase:attempt?.state,attempt:attempt?.id,restricted}
+        if(v.dialog&&!restricted&&attempt?.sources)task.links=attachmentLinks(attempt)
         if(v.pinReview&&attempt){
           task.finding=!restricted?attempt.finding:null
           task.rounds=db.data.attempts.forItem(id).map(row=>{
@@ -379,7 +388,7 @@ export class Work{
       if(group!=='history')counts[group]++
       counts.all++
       const tags=[]
-      if(v.pinReview)tags.push('records')
+      if(v.pinReview||tasks.some(t=>t.links?.length))tags.push('records')
       if(tasks.some(t=>t.phase==='returned'&&!t.restricted&&t.state!=='stale'))tags.push('results')
       if(tasks.some(t=>t.state==='failed'||['rejected','failed','unknown'].includes(t.phase)))tags.push('failed')
       for(const tag of tags)counts[tag]++

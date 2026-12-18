@@ -55,7 +55,7 @@ export function StockLine({fact:f,task,turn,peek}){
     {f.pooled?' 合并库存 ':f.refs?' ':''}
     {f.gap>0?<>缺 {link(f.gap)} 颗</>:f.label}
     {f.lot&&<span className="bpCaption">{f.lot} 块板{row?(f.training?' · 教学库存':' · 报价快照'):''}</span>}
-    {row&&!peek&&<div className="bpSources">{link(row.part)}{link('报价记录 '+row.line)}</div>}
+    {row&&!peek&&<div className="bpSources">{link('报价记录 '+row.line)}</div>}
     {row&&peek&&!f.gap&&<>　{link('查看依据')}</>}
   </div>
 }

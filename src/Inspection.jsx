@@ -6,7 +6,7 @@ import './inspection.css'
 import {PinAction,PinProgress} from './PinReview'
 
 // Keep a peek out of the saved thread state. Closing it must not change the source selection.
-export function useInspection(group,reader){
+export function useInspection(group,reader,composer){
   const {p,api}=useApp()
   const [shown,set]=useState(null)
   const origin=useRef(null),capture=useRef(null),restore=useRef(null),serial=useRef(0)
@@ -36,6 +36,15 @@ export function useInspection(group,reader){
       if(token!==serial.current||origin.current)return
       if(reader.current)reader.current.scrollTop=prior.scroll
       if(after)return after()
+      if(prior.range&&composer.current?.isConnected){
+        const box=composer.current
+        box.focus({preventScroll:true})
+        if(box.value===prior.range.text){
+          box.setSelectionRange(prior.range.start,prior.range.end,prior.range.direction)
+          box.scrollTop=prior.range.scroll
+        }
+        return
+      }
       if(prior.trigger?.isConnected)prior.trigger.focus({preventScroll:true})
       else reader.current?.focus({preventScroll:true})
     })
@@ -52,7 +61,9 @@ export function useInspection(group,reader){
     if(!pointer)return dismiss()
     const last=current.current
     if(!origin.current){
-      origin.current={trigger,view:capture.current?.(),scroll:reader.current?.scrollTop||0}
+      const box=pointer.kind==='attached'&&composer.current
+      const range=box?{start:box.selectionStart,end:box.selectionEnd,direction:box.selectionDirection,text:box.value,scroll:box.scrollTop}:null
+      origin.current={trigger,range,view:capture.current?.(),scroll:reader.current?.scrollTop||0}
     }else if(mode==='open'){
       if(last?.value&&last.trigger!==trigger){
         trail.current.push({trigger:last.trigger,items:last.items,index:last.index,view:capture.current?.()})
@@ -66,25 +77,30 @@ export function useInspection(group,reader){
     const next={scope,items,index,token,trigger,depth:trail.current.length,view,mode,prior}
     display(next)
     try{
-      const record=pointer.kind==='review'?await api('work',p.id,p.seq,{
-        v:1,op:'pinRecord',requestId:crypto.randomUUID(),...pointer.target
+      const attached=pointer.kind==='attached'
+      const record=attached||pointer.kind==='review'?await api('work',p.id,p.seq,{
+        v:1,op:attached?'dialogRecord':'pinRecord',requestId:crypto.randomUUID(),...pointer.target
       }):null
       if(record&&(['request','item','epoch','attempt','thread'].some(k=>record[k]!==pointer.target[k])||
-          record.thread!==group.thread.id||record.value?.citation?.proof!==record.ref?.proof))
+          record.thread!==group.thread.id||attached&&(record.ref?.proof!==pointer.target.proof||record.index!==pointer.target.index)||record.value?.citation?.proof!==record.ref?.proof))
         throw Error('原任务或复核轮次不符，请核对原记录。')
       const value=record?record.value:await api('inspectReference',p.id,p.seq,{
         ...pointer,thread:group.thread.id,project:p.id,board:p.board,revision:p.rev,variant:p.variant,
         stamp:group.stamp,doc:p.g?.doc??null
       })
       if(token!==serial.current)return
-      if(value.project!==p.id||value.thread!==group.thread.id||value.stamp!==group.stamp||value.kind!==(record?'pins':pointer.kind))
+      if(value.project!==p.id||value.thread!==group.thread.id||value.stamp!==group.stamp||value.kind!==(attached?pointer.expectedKind:record?'pins':pointer.kind))
         throw Error('当前工程或对话已变化，请重新核对。')
-      display({...next,value,record})
+      display({...next,value,record:attached?null:record})
     }catch(e){
       if(token===serial.current)display({...next,error:e.message.replace(/^[A-Z_]+ · /,'')})
     }
   }
   function record(trigger,target){
+    if(target.link){
+      const {link,...owner}=target
+      return inspect(trigger,[{kind:'attached',target:{...owner,proof:link.proof,index:link.index},expectedKind:link.kind,key:link.label}])
+    }
     return inspect(trigger,[{kind:'review',target,key:'复核记录'}])
   }
   function track(result){
@@ -109,8 +125,8 @@ export function EvidenceLink({kind,target,turn,task,stale=false,offer,row,childr
     kind==='price'?offer?.file||p.files.parts?.hash:kind==='sample'?group.stamp:file?.hash
   const text=children||target
   if(stale||turn&&turn.basis!==group.stamp)return <span className="ixOld">{text} · 旧版，需重新核对</span>
-  if(kind==='part'&&!part)return <span className="ixOld">{target} · 本板无此位号</span>
-  if(!hash)return <span className="ixOld">{text} · 对应原件缺失</span>
+  if(kind==='part'&&(!part||!hash))return <span title="缺少这颗器件的板图定位依据">{target}</span>
+  if(!hash)return <span className="ixOld">{text} · {kind==='price'?'没有报价依据':kind==='net'?'没有网络端点记录':'对应资料未提供'}</span>
   const pointer={kind,key:target,hash,...ownerOf(turn,task)}
   if(part)pointer.object=part.id
   if(kind==='price')Object.assign(pointer,{lot:offer.lot,part:row.part,record:row.line})
@@ -126,7 +142,7 @@ export function Citation({turn,value}){
   const kind=r.type==='object'&&r.origin==='pcb'?'part':r.type
   const key=kind==='file'?Object.keys(p.files).find(k=>p.files[k].hash===r.fileHash):r.ref
   if(['file','sample','part','net'].includes(kind))return <EvidenceLink kind={kind} target={key} turn={turn}>{r.label}</EvidenceLink>
-  if(turn.basis!==group.stamp||r.projectId!==p.id||r.source!==group.source)
+  if(turn.basis!==group.stamp||r.projectId!==p.id||r.source&&r.source!==group.source)
     return <span className="ixOld">{r.label} · 引用已失效</span>
   return <button type="button" onClick={e=>follow(r,e.currentTarget)}>{r.label}</button>
 }
@@ -148,7 +164,7 @@ export function PinLink({rows,turn,task,stale,net,children}){
     title="在右侧对照板端和固件原行" onClick={e=>inspection.inspect(e.currentTarget,items,index)}>{text}</button>
 }
 
-function PinActions({value,token}){
+function CarrySource({value,token}){
   const {cite,composer,inspection,group,flush,getCurrent}=useDesk()
   const [saving,set]=useState(false)
   const r=value.citation
@@ -174,7 +190,7 @@ function PinActions({value,token}){
   return <div className="ixChosen" data-proof={r.proof}>
     <strong>{r.label}</strong>
     <button type="button" disabled={saving} className="dOutline" onClick={carry}>{saving?'正在核对…':'带回草稿'}</button>
-    <PinAction selection={r}/>
+    {r.type==='pin'&&<PinAction selection={r}/>}
   </div>
 }
 export function InspectionHeader(){
@@ -209,8 +225,9 @@ export function InspectionHeader(){
         <span>固件 <strong>{value.firmwarePin}</strong></span>
         <span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>
       </div>}
-    {value?.citation&&<PinActions key={token} value={value} token={token}/>}
-    {value?.citation&&<PinProgress selection={value.citation}/>}
+    {value?.citation?.type==='pin'&&<CarrySource key={token} value={value} token={token}/>}
+    {value?.citation?.type==='pin'&&<PinProgress selection={value.citation}/>}
+    {value?.citation?.type==='quote'&&<CarrySource key={token} value={value} token={token}/>}
     {pinned&&<div className="bpPinned">已固定原视野，图中选区保持不变。<button className="dLink" onClick={()=>edit({pinned:false})}>取消固定并定位</button></div>}
   </header>
 }

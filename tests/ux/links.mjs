@@ -23,6 +23,13 @@ await run('links',async({page,app,p,root,group,visit,click,check,shot})=>{
   await shot('01-C8')
   await back()
   for(const label of ['160','报价记录 2',p.parts[0].part]){
+    // The duplicate part number now lives inside the original quote details.
+    // Gap and source record still open in a single click from the conclusion.
+    if(label===p.parts[0].part){
+      const details=t.locator('details.bpRecords').filter({hasText:label}).first()
+      check('U03','料号只显示在明细，缺口与原行保留直达',!await button(t,label).isVisible()&&await button(t,'160').isVisible()&&await button(t,'报价记录 2').isVisible())
+      await details.locator('summary').first().click()
+    }
     await click(label,t)
     const text=await body()
     check('U03',label+' 一次直达算式和报价原行',text.includes('360 × 1 − 200 = 160')&&text.includes('教学库存')&&

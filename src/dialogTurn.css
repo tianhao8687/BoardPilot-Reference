@@ -7,3 +7,11 @@
 .bdTurn .dActions:empty{display:none}
 .dComposerWrap .dPop{max-height:min(60vh,460px);overflow:auto}
 .dComposerWrap .dPop p{white-space:normal;overflow-wrap:anywhere}
+.bdPreview,.bdSources,.bdFact{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.55}
+.bdPreview{padding:6px 9px;max-height:min(55vh,398px);overflow-y:auto}
+.bdPreview label{display:grid;grid-template-columns:minmax(4.6em,auto) 1fr;gap:9px;align-items:center}
+.bdPreview select{color:inherit;border:1px solid var(--d-line);background:#fff;border-radius:6px;font:inherit;width:100%;min-width:0;padding:4px}
+.bdFact{background:#f2f6fa;padding:7px 9px;border-radius:6px;gap:2px;margin-top:5px}
+.bdSources{justify-items:start}
+.bdSources summary,.bdPreview summary{cursor:pointer;color:var(--d-help)}
+.bdSources .ixLink{max-width:100%;white-space:normal;text-align:left}

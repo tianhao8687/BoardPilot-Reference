@@ -235,7 +235,7 @@ export function Workbench({fatal}) {
   const composer=useRef(), columns=useRef(),reader=useRef(), current=useRef()
   const showLeft=compact?drawer:left
   const [parallel,setParallel]=useState(false)
-  const inspection=useInspection(group,reader)
+  const inspection=useInspection(group,reader,composer)
   useContinuation(app,store,inspection,reader,composer)
   useEffect(()=>{
     if(group&&desk.current.firstThread===group.thread.id){
@@ -293,9 +293,9 @@ export function Workbench({fatal}) {
   function follow(r,trigger){
     if(!r || !group)return
     if(r.source&&r.source!==group.source)return toast('此引用属于旧图纸，请在资料中重新核对。',true)
-    if(r.type==='pin'){
+    if(['pin','quote'].includes(r.type)){
       if(r.thread!==group.thread.id||r.projectId!==p.id||r.pointer?.stamp!==group.stamp||!r.proof)
-        return toast('焊盘引用与当前对话或版本不符，请回到原消息重新核对。',true)
+        return toast('引用与当前对话或版本不符，请回到原消息重新核对。',true)
       return inspection.inspect(trigger,[{...r.pointer,expected:r.proof}])
     }
     if(r.type==='file')viewTab('files')

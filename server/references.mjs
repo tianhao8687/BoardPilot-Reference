@@ -264,8 +264,26 @@ export function checkedPin(db,p,ref,thread){
   check(value.citation&&jsonHash(value.citation)===jsonHash(ref),stale)
   return value
 }
+// Quote identity follows the originating message and source record even if the
+// PCB has no matching component. A price row is never a geometry reference.
+function quoteIdentity(p,d,v){
+  if(v.pooled||v.issue||!v.line||!v.text||v.truncated||!Number.isSafeInteger(v.lot))return null
+  const {expected,...pointer}=d
+  const identity={type:'quote',projectId:p.id,revision:p.rev,variant:p.variant,board:p.board,thread:d.thread,
+    origin:'parts',pointer,ref:d.key,fileHash:v.hash,line:v.line,lineHash:jsonHash([v.line,v.text]),
+    docId:'parts:'+v.hash,objectId:jsonHash([pointer,v.line,v.qty,v.stock,v.demand,v.gap]),
+    label:d.key+' · '+v.lot+' 块 · 报价第 '+v.line+' 行'}
+  return {...identity,proof:jsonHash(identity)}
+}
+export function checkedQuote(db,p,ref,thread){
+  check(ref?.type==='quote'&&ref.pointer?.kind==='price'&&thread&&thread===ref.thread&&ref.pointer.thread===thread&&
+    typeof ref.proof==='string'&&!Object.hasOwn(ref.pointer,'expected'),denied)
+  const value=inspectReference(db,p,p.seq,{...ref.pointer,expected:ref.proof})
+  check(value.citation&&jsonHash(value.citation)===jsonHash(ref),stale)
+  return value
+}
 const fields={pins:['geometry','firmware','net','line','conflicts','expected'],original:['key','hash'],part:['key','hash','object'],
-  price:['key','hash','lot','record','part'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
+  price:['key','hash','lot','record','part','expected'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
 export function inspectReference(db,p,seq,d){
   const keys=['kind','project','board','doc','revision','variant','stamp','thread','turn','item','attempt','epoch','input']
   check(typeof d?.kind==='string'&&Object.hasOwn(fields,d.kind)&&exact(d,[...keys,...fields[d.kind]]),denied)
@@ -279,8 +297,8 @@ export function inspectReference(db,p,seq,d){
       truncated:rows.length>20||preview.some((v,i)=>v.text!==rows[i])}
   }
   const value=d.kind==='pins'?pins(db,p,d,ctx):resolveDetails(db,p,d,ctx)
-  if(d.kind==='pins'){
-    value.citation=pinIdentity(db,p,d,value,ctx)
+  if(['pins','price'].includes(d.kind)){
+    value.citation=d.kind==='pins'?pinIdentity(db,p,d,value,ctx):quoteIdentity(p,d,value)
     if(Object.hasOwn(d,'expected'))check(value.citation&&value.citation.proof===d.expected,stale)
   }
   return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,...value}

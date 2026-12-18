@@ -7,6 +7,9 @@ export const currentCodex=db=>{
  const age=Date.now()-Date.parse(v?.at)
  return v?.status==='ready'&&v?.account&&age>=0&&age<1800000?v.account:null
 }
+export function attachmentLinks(j){
+  return j?.sources?.map(({ref},index)=>({index,proof:ref.proof,kind:ref.pointer.kind,label:ref.label}))
+}
 export function canSeeJob(j,identity,buddy){
  if(!j)return false
  if(j.provider==='codex')return !!identity&&!!j.account&&j.account===identity
@@ -18,7 +21,8 @@ export function publicAttempt(j,identity,buddy){
     const {id,requirement,request,thread,project,role,provider,epoch,input,baseline,created,started,ended,state,model,reasoningEffort}=j
     return {id,requirement,request,thread,project,role,provider,epoch,input,baseline,created,started,ended,state,model,reasoningEffort,restricted:true,reason:identityNote}
  }
- const {account,session,workspace,raw,prompt,outputSchema,...visible}=j
+ const {account,session,workspace,raw,prompt,outputSchema,sources,...visible}=j
+ if(sources)visible.links=attachmentLinks(j)
  return visible
 }
 export function localOnly(t){

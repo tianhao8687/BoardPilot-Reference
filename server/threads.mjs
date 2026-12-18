@@ -1,5 +1,5 @@
 import {resolveEstimate,estimateText,sourceIssue,evidenceById,lastEvidence,verifyEstimate,annotateEstimates} from './estimates.mjs'
-import {checkedPin} from './references.mjs'
+import {checkedPin,checkedQuote} from './references.mjs'
 import {requestedBus} from '../core/signal-scope.mjs'
 import {extractFacts,jsonHash} from './agents/facts.mjs'
 import {quoteTime,omitted}from'../core/pricing.mjs'
@@ -121,6 +121,7 @@ export function readThreads(db,p,d={}) {
   return {thread:current, all, turns, owner,stamp:basis,source:drawingKey(db,p)}
 }
 function canonicalRef(db,p,r,thread) {
+  if(r?.type==='quote')return checkedQuote(db,p,r,thread).citation
   if(r?.type==='pin')return checkedPin(db,p,r,thread).citation
   check(r && typeof r==='object' && r.projectId===p.id && r.revision===p.rev && r.variant===p.variant,'引用属于另一工程版本')
   check(!r.board||r.board===p.board,'引用的板卡身份不一致，请重新选择')
@@ -379,7 +380,7 @@ export function editThread(db,p,d) {
     let ref=d.ref
     if (ref.type==='net') ref={...ref,fileHash:finger(p.pcb.filter(n=>n.name===ref.ref))}
     if (ref.type==='sample') ref={...ref,fileHash:finger(check(p.samples.find(s=>s.id===ref.ref),'没有该样机'))}
-    return canonicalRef(db,p,ref.type==='pin'?ref:{...brief(p),...ref},t.id)
+    return canonicalRef(db,p,['pin','quote'].includes(ref.type)?ref:{...brief(p),...ref},t.id)
   }
   if (d.op==='save') return saveUI(db,t,d.version,nextView(db,p,t,d.ui))
   if (d.op==='seen'){

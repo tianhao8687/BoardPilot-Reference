@@ -51,7 +51,7 @@ export function useAssignments(store,active){
            if(selected.item&&Array.from(card.querySelectorAll('[data-item]')).some(el=>el.dataset.item===selected.item)){
               focusTask(card,selected.item)
               if(selected.record&&selected.record.thread===thread){
-                const trigger=card.querySelector('.ixLink')
+                const trigger=card.querySelector(selected.record.link?'[data-source-index="'+selected.record.link.index+'"]':'.ixLink')
                 desk.current.pinRecord?.(trigger,selected.record)
               }
            }else{
