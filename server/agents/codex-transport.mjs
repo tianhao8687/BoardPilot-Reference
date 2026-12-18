@@ -84,6 +84,7 @@ export class CodexTransport extends EventEmitter{
    }else q.resolve(x.result)
  }
  challenge({method,id,params}){
+   if(this.dialogRequests?.attach({method,id,params}))return
    const type=method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'
    if(method==='item/fileChange/requestApproval'&&this.fileReview){
       const request={method,id,params}

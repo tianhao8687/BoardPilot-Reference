@@ -32,7 +32,11 @@ await run('navigation',async({page,app,p,group,root,visit,click,check,receipt,sh
   db.prepare('INSERT INTO projects VALUES(?,?,?)').run(twin.id,twin.seq,JSON.stringify(twin))
   db.close()
   const other=await desk(app,twin)
-  const theirs=await other.plan('另一组按 480 块板核算 C8 库存。',{},'local')
+  // Keep the ambiguous form as a negative check before confirming the total.
+  let blocked=false
+  try{await other.plan('另一组按 480 块板核算 C8 库存。',{},'local')}catch(e){blocked=String(e).includes('AMBIGUOUS_TARGET')}
+  check('U05','核算前的多余限定不能绕过明确总数确认',blocked&&!(await other.list()).list.length)
+  const theirs=await other.plan('按 480 块板核算 C8 库存。',{},'local')
   const protectedData=()=>{
     const db=new DatabaseSync(join(root,'boardpilot.sqlite'),{readOnly:true})
     try{

@@ -97,6 +97,7 @@ export const localHost=()=>{
      }
      this.dialogEnabled=h.enabled
      this.toolsEnabled=h.tools===true
+     this.dialogCapabilities={resume:true,steer:true,questions:true,history:true,...h.capabilities}
      return base.call(this,p,seq,d)
    })
  }

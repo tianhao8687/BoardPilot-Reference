@@ -1,3 +1,4 @@
+import {pauseFollow,promoteAfter,followCommand} from './live-dialog.mjs'
 import {toolHome} from './codex-transport.mjs'
 import {callTool,toolNames} from './read-tools.mjs'
 import {previewSelection,attachmentRecord} from './attachments.mjs'
@@ -154,6 +155,9 @@ export class Work{
  constructor(db,desktop,opts={}){
    this.db=db;this.desktop=desktop;this.closed=false
    this.pinOffline=process.env.BOARDPILOT_OFFLINE==='1'&&!opts.factory
+   this.dialogCapabilities={resume:process.env.BOARDPILOT_CODEX_RESUME==='preview',
+     steer:process.env.BOARDPILOT_CODEX_STEER==='preview',questions:process.env.BOARDPILOT_CODEX_QUESTIONS==='preview',
+     history:process.env.BOARDPILOT_CODEX_HISTORY==='preview'}
    this.toolsEnabled=!opts.factory&&!!toolHome()
    this.dialogEnabled=opts.factory?opts.dialog===true:!this.pinOffline&&process.env.BOARDPILOT_CODEX_CHAT==='preview'&&process.env.BOARDPILOT_CODEX!=='off'
    this.executors=new Map();this.concurrency=2;this.factory=opts.factory||((j,c)=>new CodexRun(db,j,c))
@@ -166,6 +170,7 @@ export class Work{
      for(const row of db.data.attempts.interrupted()){
        const j=body(row)
        j.accept=false
+       if(j.dialog){pauseFollow(j);delete j.live}
        if(j.review||j.dialog)this.retire(j)
        j.state=(j.review||j.dialog)&&j.state==='queued'?'cancelled':j.state==='queued'?'paused':'unknown'
        if(j.state==='cancelled')j.ended=now()
@@ -226,7 +231,7 @@ export class Work{
        if(!engine.job?.dialog||engine.job.account!==current)continue
        const j=findAttempt(db,engine.job.project,engine.job.id)
        if(!['running','sending'].includes(j.state))continue
-       j.accept=false;j.state='stopping'
+       j.accept=false;j.state='stopping';pauseFollow(j);delete j.live
        db.transaction(()=>{this.retire(j);storeAttempt(db,j)})
        Promise.resolve().then(()=>engine.interrupt()).catch(()=>{})
      }
@@ -238,7 +243,7 @@ export class Work{
    if(d.op==='previewDialog'||d.op==='dialogRecord'){
      check(p.seq===seq,'STALE_BASE · 版本有变化，请刷新。')
      if(d.op==='dialogRecord')return attachmentRecord(db,p,d)
-     const {refs,...preview}=previewSelection(db,p,d,dialogStatus(db,p,d.thread,this.dialogEnabled))
+     const {refs,...preview}=previewSelection(db,p,d,dialogStatus(db,p,d.thread,this.dialogEnabled,this.dialogCapabilities))
      if(d.tools){
        check(d.tools===true&&this.toolsEnabled,'SCOPE_DENIED · 独立工具未启用。可改为附选中资料。')
        preview.tools=toolNames(refs,d.selection)
@@ -251,7 +256,7 @@ export class Work{
      const r=body(memo)
      check(r.attempt&&!r.retiredOnRestore&&r.thread===d.thread,'SCOPE_DENIED · 原消息不匹配。')
      const j=findAttempt(db,key,r.attempt)
-     check(j.dialog?.command===d.command&&canSeeJob(j,currentCodex(db),this.buddy),identityNote)
+     check((j.dialog?.command===d.command||r.entry&&j.followUps?.some(f=>f.id===r.entry&&f.command===d.command))&&canSeeJob(j,currentCodex(db),this.buddy),identityNote)
      return {...r,replay:true}
    }
    if(d.op==='previewPin'||d.op==='pinRecord'){
@@ -317,7 +322,8 @@ export class Work{
      if(d.op==='permissionDecision')return this.permission.decide(key,d)
      if(d.op==='newWorkflow')return this.workflow(cur,d,true)
      if(d.op==='commitInputs'||d.op==='commitQuestion')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
-     if(d.op==='sendDialog')return startDialog(db,cur,d,this.dialogEnabled,this.toolsEnabled)
+     if(['followDialog','changeFollow','answerDialog'].includes(d.op))return followCommand(this,cur,d,fn=>{action=fn})
+     if(d.op==='sendDialog')return startDialog(db,cur,d,this.dialogEnabled,this.toolsEnabled,this.dialogCapabilities)
      if(d.op==='planTrial'){
        const turn=trialEstimate(db,cur,d)
        const result=fromEstimate(db,cur,{thread:d.thread,turn,confirm:true},(row,req)=>initialize(db,cur,req,row,this.buddy))
@@ -365,6 +371,10 @@ export class Work{
         if(t.input!==stateKey(db,p,t,v)||v.baseline.id!==current.id&&['layout','silk'].includes(t.role))t.state='stale'
         const {id,role,state,epoch,provider,title}=t
         const task={id,role,state,epoch,provider,title,phase:attempt?.state,attempt:attempt?.id,restricted}
+        if(v.dialog&&!restricted){
+          task.pending=attempt?.followUps?.filter(f=>['paused','uncertain','waiting'].includes(f.state)).length||0
+          task.waitingForUser=this.executors.get(attempt?.id)?.engine?.questions?.visible().length||0
+        }
         if(v.dialog&&!restricted&&attempt?.sources)task.links=attachmentLinks(attempt)
         if(v.pinReview&&attempt){
           task.finding=!restricted?attempt.finding:null
@@ -390,12 +400,12 @@ export class Work{
       if(view?.verified)for(const t of tasks)if(['layout','silk'].includes(t.role))t.copy=true
       const active=tasks.some(q=>q.state==='active'||livePhase(q.phase))
       const complete=!issue&&!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.assessment?.open)
-      const retired=v.dialog&&tasks.every(t=>['returned','interrupted','cancelled','superseded'].includes(t.phase))||v.pinReview&&tasks.every(t=>['cancelled','interrupted','superseded'].includes(t.phase))
+      const retired=v.dialog&&!tasks.some(t=>t.pending)&&tasks.every(t=>['returned','interrupted','cancelled','superseded'].includes(t.phase))||v.pinReview&&tasks.every(t=>['cancelled','interrupted','superseded'].includes(t.phase))
       const group=active?'active':later||retired?'history':complete?'closed':'attention'
       if(group!=='history')counts[group]++
       counts.all++
       const tags=[]
-      if(v.pinReview||tasks.some(t=>t.links?.length))tags.push('records')
+      if(v.pinReview||tasks.some(t=>t.links?.length||t.pending))tags.push('records')
       if(tasks.some(t=>t.phase==='returned'&&!t.restricted&&t.state!=='stale'))tags.push('results')
       if(tasks.some(t=>t.state==='failed'||['rejected','failed','unknown'].includes(t.phase)))tags.push('failed')
       for(const tag of tags)counts[tag]++
@@ -432,7 +442,9 @@ export class Work{
      const rows=db.data.requirements.forRequest(req.id).map(body)
      const items=rows.map(t=>{
        const input=stateKey(db,p,t,req)
-       const attempts=db.data.attempts.forItem(t.id).map(o=>{const j=publicAttempt(body(o),identity,this.buddy);access.set(j.id,!j.restricted);const engine=this.executors.get(j.id)?.engine;if(engine instanceof BuddyRun&&j.accept&&input===t.input)j.assist=engine.feedback();return j})
+       const attempts=db.data.attempts.forItem(t.id).map(o=>{const j=publicAttempt(body(o),identity,this.buddy);access.set(j.id,!j.restricted);const engine=this.executors.get(j.id)?.engine;if(engine instanceof BuddyRun&&j.accept&&input===t.input)j.assist=engine.feedback()
+         if(j.dialog&&!j.restricted&&j.accept&&j.state==='running'&&engine?.questions&&input===t.input)j.questions=engine.questions.visible()
+         return j})
        if(!attempts.length)refreshAvailability(t,req,services,this.buddy)
        const kept=t.input===input
        const changed=req.baseline.id!==current.id
@@ -448,7 +460,7 @@ export class Work{
      return {...r,summary:summary(db,p,r)}
    })
    const events=db.data.events.since(p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
-   return {list,total,dialog:{...dialogStatus(db,p,d.thread,this.dialogEnabled),tools:this.dialogEnabled&&this.toolsEnabled},testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
+   return {list,total,dialog:{...dialogStatus(db,p,d.thread,this.dialogEnabled,this.dialogCapabilities),tools:this.dialogEnabled&&this.toolsEnabled},testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
  }
  create(p,d,approval){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
@@ -644,6 +656,7 @@ export class Work{
    check(d.op==='interrupt'||d.op==='withdraw','SCOPE_DENIED · 不支持工具自授权、跨工程读取或直接写板')
    check(['queued','paused','running','sending','unknown'].includes(j.state),'STALE_ATTEMPT · 该轮次不能再次中断')
    j.accept=false
+   if(j.dialog){pauseFollow(j);delete j.live}
    const unsent=['queued','paused'].includes(j.state)
    j.state=unsent?'cancelled':j.state==='unknown'?'unknown':'stopping'
    if(unsent)j.ended=now()
@@ -694,6 +707,7 @@ export class Work{
            (!j.dialog||authorizedDialog(db,project,j,this.dialogEnabled))&&
            (!req.estimate||!planWarning(db,project,req,threadStamp(project)))&&stateKey(db,project,t,req)===j.input
          if(!authorized){
+           if(j.dialog)pauseFollow(j)
            j.state='cancelled';j.accept=false;j.ended=now()
            j.reason='STALE_BASE · 范围、许可或工程已变化，未发送'
            this.retire(j);storeAttempt(db,j)
@@ -714,6 +728,17 @@ export class Work{
  run(j){
    const db=this.db
    const control={
+     frame:frame=>{
+       if(this.closed)return
+       db.transaction(()=>{
+         const cur=findAttempt(db,j.project,j.id)
+         if(!cur.dialog||!cur.accept||cur.state!=='running'||!this.granted(cur)||frame.instance!==cur.dialog.instance||
+           frame.remote!==cur.remote||frame.turn!==cur.turn||frame.progress<=(cur.live?.progress||0)||cur.account!==currentCodex(db))return
+         cur.live={item:frame.item,progress:frame.progress,text:frame.text,turn:frame.turn}
+         storeAttempt(db,cur)
+         event(db,cur.project,cur.request,cur.id,'dialog.snapshot',{progress:frame.progress,length:frame.text.length,turn:frame.turn})
+       })
+     },
      query:(binding,call)=>callTool(db,j,binding,call,(p,cur)=>{
        const t=findItem(db,cur.project,cur.requirement)
        return this.toolsEnabled&&!this.closed&&this.executors.has(cur.id)&&this.granted(cur)&&
@@ -738,6 +763,7 @@ export class Work{
      audit:(kind,data,key)=>{
        if(this.closed)return
        const current=findAttempt(db,j.project,j.id)
+       if(kind==='delta'&&j.dialog)return
        if(kind==='turn.sending'){
          check(current.accept&&this.granted(current)&&current.state==='sending','SCOPE_DENIED · 本轮授权已失效')
          const t=findItem(db,j.project,j.requirement)
@@ -878,6 +904,11 @@ export class Work{
          t.state=j.pausing&&j.state==='interrupted'?'paused':'blocked';t.reason=j.reason||({interrupted:'主机已确认中断',failed:'主机执行失败',unknown:'主机状态未知，请对账'})[j.state]||'该次未采纳'
        }
      }
+     if(j.dialog){
+       delete j.live
+       if(j.state!=='returned')pauseFollow(j)
+       else for(const f of j.followUps||[])if(f.state==='sending'){f.state='uncertain';f.revision++}
+     }
      if(j.review&&j.state==='returned'){
        const [row]=t.result?.checks||t.result?.evidence||[]
        if(row)j.finding={net:row.net,line:row.line,state:row.state,boardPin:row.boardPin,firmwarePin:row.firmwarePin}
@@ -887,6 +918,7 @@ export class Work{
      db.data.threads.notify(now(),db.option('thread:'+p.id,''),r.thread)
      event(db,j.project,j.request,jid,'attempt.'+j.state,{state:j.state,turn:j.turn,receiveHash:j.receiveHash,reason:j.reason},'terminal:'+j.state)
    })
+   if(job.dialog&&state==='returned'&&!reconciled)promoteAfter(this,jid,job.project)
    this.pump()
  }
 }

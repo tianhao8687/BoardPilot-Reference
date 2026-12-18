@@ -371,6 +371,9 @@ export function Composer(){
   const {assignments:a}=useDesk()
   const remote=ui.model==='codex',c=a.dialog
   const [authorization,permit]=useState(null)
+  const activeTurn=remote&&c?.control&&['running','sending','queued'].includes(c.status)
+  const waitingLabel=c?.lastScope==='text'&&c.capabilities?.resume?'等这轮结束再发':'先排队，稍后确认'
+  const readyForFollow=activeTurn&&c.ready&&authorization?.session===c.session
   const sourceKey=JSON.stringify([ui.draft,ui.refs.map(r=>r.proof)])
   const chooseCodex=(connection,fresh,attached=null)=>{
     edit({model:'codex'})
@@ -412,15 +415,26 @@ export function Composer(){
   async function issue(op){
     if(waiting||busy||sending.current||!ui.draft.trim()||composing)return
     if(op!=='note'&&missing)return toast('引用属于旧图纸，请移除后重新选择。',true)
+    if((activeTurn&&op==='send'||op==='steer')&&remote){
+      if(!readyForFollow)return M('dialog')
+      if(ui.refs.length)return toast('补充和排队只发送文字。请移除新引用，或等本轮结束后另行授权。',true)
+      M('');sending.current=true;W(true)
+      try{
+        const ok=await a.act('followDialog',{...c.control,session:c.session,mode:op==='steer'?'steer':'queue',consent:true})
+        if(ok)focusInput()
+        else toast('原轮已变化。请查看草稿和原消息，未自动另发。',true)
+      }finally{sending.current=false;W(false)}
+      return
+    }
     if(op==='send'&&remote){
       const attached=authorization?.attached
-      if(!c?.ready||authorization?.session!==c.session||c.active||c.needsNew&&!authorization.fresh)return M('dialog')
+      if(!c?.ready||authorization?.session!==c.session||c.active&&!(c.status==='unknown'&&authorization.fresh)||c.needsNew&&!authorization.fresh)return M('dialog')
       if(attached?(authorization.sourceKey!==sourceKey||authorization.previous!==c.previous):
         (ui.refs.length||c.lastScope&&c.lastScope!=='text'&&!authorization.fresh))return M('dialog')
       if(authorization.fresh&&authorization.previous!==c.previous)return M('dialog')
       M('');sending.current=true;W(true)
       try{
-        const ok=await a.act('sendDialog',{session:c.session,provider:'codex',previous:c.previous,alias:c.alias,fresh:authorization.fresh,consent:true,...attached})
+        const ok=await a.act('sendDialog',{session:c.session,provider:'codex',previous:c.previous,alias:c.alias,fresh:authorization.fresh,consent:true,...(c.status==='unknown'?{separate:true}:{}),...attached})
         if(ok){permit({session:c.session,fresh:false});focusInput()}
         else{toast('未确认发送。请查看原记录或连接，工作台不会自动重发。',true);M('dialog')}
       }finally{sending.current=false;W(false)}
@@ -476,6 +490,11 @@ export function Composer(){
         <button aria-label={'移除引用 '+r.label} onClick={()=>edit({refs:ui.refs.filter((_,j)=>j!==i)})}><X size={13}/></button>
       </span>)}
     </div>}
+    {remote&&a.warn?.startsWith('状态未确认')&&<small className="bdWait" role="status">{a.warn}</small>}
+    {activeTurn&&<div className="bdWait">
+      <span>{waitingLabel} · 回车</span>
+      {c.status==='running'&&c.capabilities?.steer&&c.control.turn&&<button type="button" className="dLink" disabled={!ui.draft.trim()||waiting||ui.refs.length>0} onClick={()=>issue('steer')}>现在补充</button>}
+    </div>}
     <textarea ref={composer} aria-label="对话草稿" rows={1} maxLength={4000} value={ui.draft} disabled={waiting}
       placeholder="描述下一步，或从右侧引用工程对象…" onCompositionStart={()=>C(true)} onCompositionEnd={()=>C(false)}
       onBlur={()=>flush()} onChange={e=>edit({draft:e.target.value},80)} onKeyDown={e=>{
@@ -489,7 +508,7 @@ export function Composer(){
       <span className="dGrow"/>
       <button className="bpMode" aria-label={remote?'切换接收者，当前为 Codex':undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
         {remote?'发给 Codex':protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
-      <button className="dSend" aria-label={remote?'发给 Codex':protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
+      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?'发给 Codex':protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
   <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?ui.refs.length?(authorization.attached&&authorization.sourceKey===sourceKey?authorization.attached.tools?'Codex · 仅本轮查询 · 可能耗费额度':'Codex · 附所选资料 · 可能耗费额度':'Codex · 需核对摘录'):'Codex · 只发正文 · 可能耗费额度':'Codex · 需确认连接') :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>

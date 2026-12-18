@@ -1,3 +1,4 @@
+import {TurnQuestions,LiveText,history} from './turn-events.mjs'
 import {questionPrompt,answerSchema}from'./question.mjs'
 import {mkdirSync,mkdtempSync,lstatSync,existsSync,readdirSync}from'node:fs'
 import {join,resolve}from'node:path'
@@ -85,6 +86,10 @@ export class CodexRun{
    if(this.done)return
    if(this.channel)await checkTools(client,this.channel)
    const j=this.job
+   if(j.dialog){
+     this.live=new LiveText(this)
+     if(j.dialog.capabilities?.questions)this.questions=client.dialogRequests=new TurnQuestions(this)
+   }
    client.on('notice',(kind,x)=>this.onEvent(kind,x))
    client.on('denied',x=>this.control.audit('tool.denied',{method:x.method,id:x.id}))
    client.on('disconnect',()=>{if(!this.done)this.finish('unknown','','连接已中断，请读原线程对账。')})
@@ -96,7 +101,7 @@ export class CodexRun{
    if(j.remote){
      const old=await client.request('thread/read',{threadId:j.remote,includeTurns:true})
      check(old.thread.id===j.remote&&old.thread.cwd===this.cwd,'原生工作目录或线程已改变')
-     const last=old.thread.turns.at(-1)
+     const last=j.dialog?await history(client,j,old.thread,true):old.thread.turns.at(-1)
      check(last?.id===j.parentTurn&&!['inProgress','running'].includes(last.status),'旧轮次与主机不符，不能接续')
    }
    if(this.requestedStop||this.done)return this.finish('interrupted','','发出前本地停止')
@@ -108,8 +113,10 @@ export class CodexRun{
    if(j.dialog){
      check(v.model===j.dialog.requestedModel&&(!j.dialog.effort||v.reasoningEffort===j.dialog.effort),
        'MODEL_UNAVAILABLE · 宿主未确认所选模型或推理档位，未发送正文。')
-     if(j.remote)check(v.thread.turns?.at(-1)?.id===j.parentTurn&&v.thread.turns.at(-1).status==='completed',
-       'STALE_ATTEMPT · 远端已有其他消息，请另开空白会话。')
+     if(j.remote){
+       const last=await history(client,j,v.thread,true)
+       check(last?.id===j.parentTurn&&last.status==='completed','STALE_ATTEMPT · 远端已有其他消息，请另开空白会话。')
+     }
      else check(!v.thread.turns?.length,'SCOPE_DENIED · 新会话已有其他内容。')
    }
    check(v.sandbox?.type==='readOnly'&&v.sandbox.networkAccess!==true,'SCOPE_DENIED · 主机不确认只读限制')
@@ -148,6 +155,7 @@ export class CodexRun{
    if(this.channel&&kind==='model/rerouted'&&(!x?.threadId||!this.remote||x.threadId===this.remote))
      return this.finish('unknown','','模型发生变化，查询授权已关闭。')
    if(this.done||!this.remote||x?.threadId!==this.remote)return
+   if(kind==='serverRequest/resolved'){this.questions?.remove(x.requestId);return}
    if(!this.turn){
      if(this.missed.length<250)this.missed.push([kind,x])
      else this.finish('unknown','','先到通知过多，请核对原轮次。')
@@ -164,6 +172,7 @@ export class CodexRun{
     }
     if(kind==='item/started')this.control.audit(kind,{type:x.item?.type,id:x.item?.id},'item-start:'+x.item?.id)
     if(kind==='item/agentMessage/delta'&&typeof x.delta==='string'&&!this.completed.has(x.itemId)){
+       this.live?.update(x)
        this.deltaSize=(this.deltaSize||0)+x.delta.length
        if(this.deltaSize<18000)this.control.audit('delta',{item:x.itemId,length:x.delta.length})
     }
@@ -171,8 +180,9 @@ export class CodexRun{
        const it=x.item
        if(it.type==='agentMessage'&&it.id&&typeof it.text==='string'){
           const old=this.completed.get(it.id)
-          if(old&&old.text!==it.text)throw Error('VERIFY_FAILED · 同一原生消息编号出现冲突')
+          if(old&&old.text!==it.text&&!this.job.dialog)throw Error('VERIFY_FAILED · 同一原生消息编号出现冲突')
           this.completed.set(it.id,it)
+          this.live?.update(it,true)
        }
        this.control.audit(kind,{type:it.type,id:it.id,length:it.text?.length||0},'item-end:'+it.id)
     }
@@ -183,7 +193,7 @@ export class CodexRun{
        const item=finalItem(t)||finalItem({items:[...this.completed.values()]})
        if(state==='returned'&&item){
           const existing=this.completed.get(item.id)
-          if(existing&&item.text!==existing.text)throw Error('VERIFY_FAILED · 终态正文与原生消息不符')
+          if(existing&&item.text!==existing.text&&!this.job.dialog)throw Error('VERIFY_FAILED · 终态正文与原生消息不符')
           this.control.bind({message:messageRef(this.remote,t.id,item)})
        }
        this.finish(state,item?.text||'',state==='failed'?'主机返回失败 · '+(problem(t)||safe(t.error?.message,160)):'')
@@ -194,16 +204,20 @@ export class CodexRun{
    const a=await this.client.account()
    check(a.loggedIn&&a.kind==='chatgpt'&&a.ref===this.job.account,'AUTH_REQUIRED · 账号已变化，不能继续原轮次。')
  }
- async steer(note,expected){
+ async steer(note,expected,before){
     await this.verifyIdentity()
-    check(!this.done&&this.turn&&this.turn===expected,'STALE_ATTEMPT · 原生轮次已变化')
+    check(!this.done&&!this.requestedStop&&this.turn&&this.turn===expected,'STALE_ATTEMPT · 原生轮次已变化')
+    before?.()
     const r=await this.client.request('turn/steer',{threadId:this.remote,expectedTurnId:expected,input:[{type:'text',text:note}]})
     check(r.turnId===expected,'追加未被原轮次确认')
-    this.control.audit('turn.steer.confirmed',{turn:expected,note})
+    this.control.audit('turn.steer.confirmed',{turn:expected,digest:jsonHash(note)})
  }
  async interrupt(){
     this.requestedStop=true
+    this.questions?.close()
+    this.live?.close()
     this.channel?.close()
+    if(this.job.dialog&&!this.sent&&!this.done)return this.finish('cancelled','','尚未发出，已取消。')
     if(!this.turn||this.done||this.interrupting)return
     if(!this.active){
        this.control.audit('interrupt.queued',{turn:this.turn},'interrupt.wait:'+this.turn)
@@ -221,7 +235,7 @@ export class CodexRun{
      const r=await c.request('thread/read',{threadId:j.remote,includeTurns:true})
      check(r.thread.id===j.remote&&r.thread.cwd===this.cwd,'SCOPE_DENIED · 会话目录或归属不符')
      if(lastOnly)check(r.thread.turns?.at(-1)?.id===j.turn&&r.thread.turns.at(-1).status==='completed','THREAD_BUSY · 远端已有更新，不会读入其他轮次')
-     const items=r.thread.turns.filter(t=>j.turn?t.id===j.turn:j.dialog?t.items?.some(i=>i.type==='userMessage'&&i.id===j.id):t.items?.some(i=>i.type==='userMessage'&&i.content?.some(m=>m.text?.includes('关联 '+j.id))))
+     const items=j.dialog?await history(c,j,r.thread):r.thread.turns.filter(t=>j.turn?t.id===j.turn:j.dialog?t.items?.some(i=>i.type==='userMessage'&&i.id===j.id):t.items?.some(i=>i.type==='userMessage'&&i.content?.some(m=>m.text?.includes('关联 '+j.id))))
      if(items.length!==1)return {state:'unknown',reason:'没有找到唯一归属的轮次。'}
      const t=items[0],state=({completed:'returned',interrupted:'interrupted',failed:'failed'})[t.status]||'unknown'
      const item=finalItem(t)
@@ -231,8 +245,9 @@ export class CodexRun{
  finish(state,raw,reason){
     if(this.done)return
     this.done=true
+    this.questions?.close();this.live?.close()
     this.channel?.close()
     try{this.control.end(state,raw,reason)}finally{this.client?.close()}
  }
- close(){this.done=true;this.channel?.close();this.client?.close()}
+ close(){this.done=true;this.questions?.close();this.live?.close();this.channel?.close();this.client?.close()}
 }

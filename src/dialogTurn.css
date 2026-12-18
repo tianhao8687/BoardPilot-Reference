@@ -20,3 +20,11 @@
 .bdTools{border-left:3px solid #678dae;background:#f6f9fd;padding:10px 12px;display:grid;gap:6px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .bdTools .bdFact{padding:0;margin:0;background:transparent}
 .bdTools summary{cursor:pointer;color:var(--d-help)}
+.bdWait,.bdNative,.bdFollow{font-size:13px;line-height:1.5;min-width:0;overflow-wrap:anywhere}
+.bdWait{display:flex;align-items:center;justify-content:space-between;padding:5px 9px;gap:10px;color:#255885}
+.bdFollow,.bdNative{display:grid;gap:6px;padding:9px 12px;border-left:3px solid #89abc1;background:#f3f7fb;white-space:pre-wrap}
+.bdNative{border-color:#cc8121;background:#fff8ec}
+.bdNative label{display:grid;gap:4px}
+.bdNative input,.bdNative select,.bdFollow textarea{padding:6px;min-width:0;width:100%;font:inherit;border:1px solid var(--d-line);border-radius:6px}
+.bdStreaming small{display:block;margin-top:4px}
+.bdFollow[data-follow=withdrawn],.bdFollow[data-follow=sent]{padding:3px 10px}

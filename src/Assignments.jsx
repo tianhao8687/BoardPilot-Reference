@@ -32,6 +32,7 @@ export function useAssignments(store,active){
      const state=await remote('list',{lastSeq:ctx.cursor,limit:ctx.limit,anchor})
      if(!ctx.active||ctx.serial!==serial)return
      const session=state.providers.map(v=>[v.provider,v.status,v.alias].join('/')).join('|')
+     if(ctx.offline){ctx.offline=false;W('')}
      if(ctx.session&&ctx.session!==session)ctx.events=[]
      ctx.session=session
      const attention=state.list.flatMap(r=>r.items.filter(t=>t.role==='signal'||t.role==='procurement'||t.native||t.attempts[0]?.state==='unknown')
@@ -65,8 +66,15 @@ export function useAssignments(store,active){
      clearTimeout(ctx.expires)
      const codex=state.providers.find(s=>s.provider==='codex'&&s.status==='ready')
      if(codex)ctx.expires=setTimeout(()=>refresh(ctx),Math.min(1801000,Math.max(2000,Date.parse(codex.at)+1800500-Date.now())))
-     if(running||state.events.length===400)ctx.timer=setTimeout(()=>refresh(ctx),state.events.length===400?50:650)
-   }catch(e){if(ctx.active)W(e.message)}
+     if(running||state.events.length===400)ctx.timer=setTimeout(()=>refresh(ctx),state.events.length===400?50:state.dialog?.active?350:650)
+   }catch(e){
+     if(ctx.active&&ctx.serial===serial){
+       W('状态未确认，正在重连。未重发消息。')
+       ctx.offline=true
+       clearTimeout(ctx.timer)
+       ctx.timer=setTimeout(()=>refresh(ctx),1500)
+     }
+   }
  }
  useEffect(()=>{
     if(!thread||!active)return
@@ -86,7 +94,7 @@ export function useAssignments(store,active){
     if(op==='interrupt'||op==='withdraw')stop(fields.attempt)
     const ctx=ref.current
     try{
-      const answer=['plan','sendDialog'].includes(op)?await store.send(op,{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
+      const answer=['plan','sendDialog','followDialog'].includes(op)?await store.send(op,{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
       if(!ctx.active)return
       if(['probe','wbAuth','lockCodex'].includes(op)){
          ctx.cursor=0;ctx.events=[]
@@ -172,6 +180,7 @@ export function Providers(){
      return <div key={id} title={v?.note}><b>{names[id]}</b><span>{v?.version} {channel(v)}</span></div>
    })}
    <small>普通对话{a.dialog?.ready?'已连接':'未连接'} · 工程工具{a.dialog?.tools?'允许预览，每轮另行核对隔离与授权':'未启用'}</small>
+   {a.dialog?.ready&&<small>接续{a.dialog.capabilities?.resume?'已启用':'未启用'} · 追加{a.dialog.capabilities?.steer?'已启用':'未启用'} · 原生回问{a.dialog.capabilities?.questions?'已启用':'未启用'}</small>}
    {a.testProfile&&<small>Codex 接入测试指定 6.3a · 中档。宿主未确认时停止。</small>}
    <button className="dSubtle" disabled={!!a.busy} onClick={()=>a.act('probe')}><RefreshCw size={14}/>{a.busy==='probe'?'正在检查授权…':'检测外部 Agent'}</button>
    {a.providers.filter(v=>v.provider.startsWith('workbuddy-')&&v.channel).map(v=><BuddyConnection key={v.channel} v={v}/>)}

@@ -25,7 +25,7 @@ function latest(db,p,thread){
   check(j.dialog&&r.id===j.request&&j.thread===thread&&j.requirement===r.dialog.item,changed)
   return {j,r}
 }
-export function dialogStatus(db,p,thread,enabled){
+export function dialogStatus(db,p,thread,enabled,capabilities={}){
   const host=body(db.data.providers.profile('codex'))
   const account=currentCodex(db)
   const ready=!!(enabled&&host?.alias&&account&&account===host.account&&host.model&&host.version)
@@ -36,27 +36,28 @@ export function dialogStatus(db,p,thread,enabled){
   const j=pair?.j
   const active=!!j&&busy.has(j.state)
   const same=ready&&j&&j.account===account&&j.dialog.profile===current&&dialogKey(p,pair.r)===j.input
-  const resumable=!!(same&&!j.tools&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
+  const resumable=!!(same&&capabilities.resume!==false&&!j.tools&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
   const session=ready?jsonHash(['dialog-v1',current,host.at,p.id,thread,threadStamp(p)]):null
   return {enabled,ready,reason,session,alias:ready?host.alias:null,model:ready?host.model:null,
     effort:ready?host.reasoningEffort||null:null,version:ready?host.version:null,
+    capabilities,control:same&&active?{item:j.requirement,attempt:j.id,epoch:j.epoch,turn:j.turn,instance:j.dialog.instance}:null,
     previous:j?.id||null,active,resumable,needsNew:!!j&&!active&&!resumable,
     lastScope:same?j.dialog.scope:null,mode:'text',status:j?.state||null,request:j?.request||null}
 }
-export function startDialog(db,p,d,enabled,toolsEnabled=false){
+export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},waiting=null){
   const {thread,version,text}=d
   check(d.consent===true&&d.provider==='codex'&&typeof d.fresh==='boolean',denied)
   check(typeof text==='string'&&text.trim().length&&text.length<=4000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text),denied)
   check(db.option('current')===p.id&&db.option('thread:'+p.id)===thread&&db.data.threads.openKind(p.id,thread),
      'SCOPE_DENIED · 请回到当前工程与原对话。')
-  const s=dialogStatus(db,p,thread,enabled)
+  const s=dialogStatus(db,p,thread,enabled,capabilities)
   check(s.ready,'AUTH_REQUIRED · '+s.reason)
   check(s.session===d.session&&s.previous===d.previous&&s.alias===d.alias,changed)
-  check(!s.active,'CALL_UNKNOWN · 请等待原轮结束，或先核对原记录。')
+  check(!s.active||s.status==='unknown'&&d.fresh&&d.separate===true,'CALL_UNKNOWN · 请等待原轮结束，或先核对原记录。')
   check(d.fresh||!s.needsNew,'AUTH_REQUIRED · 不能恢复先前范围。请明确选择开启空白会话。')
   const t=readThreads(db,p,{thread}).thread
-  check(t.id===thread&&t.version===version&&t.ui.draft===text&&t.ui.model==='codex','STALE_BASE · 发送前草稿或接收者已改变。')
-  const selected=t.ui.refs.length?previewSelection(db,p,d,s):null
+  check(t.id===thread&&(waiting||t.version===version&&t.ui.draft===text&&t.ui.model==='codex'),'STALE_BASE · 发送前草稿或接收者已改变。')
+  const selected=!waiting&&t.ui.refs.length?previewSelection(db,p,d,s):null
   check(selected?d.digest===selected.digest&&(!selected.fresh||d.fresh):!d.selection&&!d.digest,
     'SCOPE_DENIED · 原会话范围或待发送资料已改变，请重新预览。')
   check(d.tools===undefined||d.tools===true&&selected&&d.fresh&&toolsEnabled,'SCOPE_DENIED · 暂不能启动独立查询，请使用附带摘录。')
@@ -78,6 +79,8 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false){
     workspace:parent?.workspace||id(),remote:parent?.remote||null,parentTurn:parent?.turn||null,turn:null,timeout:150000,
     dialog:{v:1,command:d.requestId,profile,session:s.session,requestedModel:s.model,effort:s.effort,host:s.version,
       previous:parent?.id||null,instance:id(),scope}}
+  j.dialog.capabilities={...capabilities}
+  if(waiting)j.followUps=waiting
   if(d.tools)j.tools=newTools(selected.refs,selected.selection)
   if(selected)j.sources=selected.refs.map((ref,i)=>({ref,mode:selected.selection[i].mode}))
   db.data.requests.create(request,p.id,thread,base.id,at,r)
@@ -85,8 +88,10 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false){
   storeAttempt(db,j)
   db.data.grants.issue(id(),p.id,attempt,j.contextHash,new Date(Date.now()+300000).toISOString())
   db.data.queue.enqueue(attempt,'queued',at)
-  const saved=db.data.threads.finishPlan(at,label,thread,version)
-  check(saved.changes===1,'STALE_BASE · 草稿已改变。')
+  if(!waiting){
+    const saved=db.data.threads.finishPlan(at,label,thread,version)
+    check(saved.changes===1,'STALE_BASE · 草稿已改变。')
+  }
   event(db,p.id,request,attempt,'dialog.enqueued',{thread,provider:'codex',scope,continued:!!parent,epoch:1})
   return {thread,request,item,attempt,epoch:1,version:version+1}
 }

@@ -149,9 +149,10 @@ export function useThreads(active) {
       await flush(b)
       if(b.error)throw Error(b.error)
       const ui=b.ui
-      const cmd=op==='plan'||op==='sendDialog'?'work':op==='model'?'threadPlan':'thread'
+      const dialogue=op==='sendDialog'||op==='followDialog'
+      const cmd=op==='plan'||dialogue?'work':op==='model'?'threadPlan':'thread'
       const data={op,thread:b.id,version:b.version,...fields}
-      if(op==='sendDialog'){
+      if(dialogue){
         data.text=ui.draft
         const key=JSON.stringify({...data,requestId:null})
         if(b.lastCommand?.key===key)data.requestId=b.lastCommand.id
@@ -160,12 +161,12 @@ export function useThreads(active) {
       let r
       try{r=await request(cmd,data)}
       catch(e){
-        if(op!=='sendDialog')throw e
+        if(!dialogue)throw e
         const status=await request('work',{op:'dialogReceipt',v:1,thread:b.id,command:data.requestId}).catch(()=>null)
         if(!status?.attempt)throw e
         r=status
       }
-      if(op==='sendDialog')b.lastCommand=null
+      if(dialogue)b.lastCommand=null
       ownReply.current={thread:b.id,id:r.turn||r.request}
       b.version=r.version
       b.ui=b.ui.draft===ui.draft?{...b.ui,draft:'',refs:[]}:b.ui

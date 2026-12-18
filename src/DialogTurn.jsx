@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react'
 import {useApp} from './shared'
 import {useDesk} from './Studio'
 import {stamp} from './shared'
+import {NativeQuestion,FollowUp} from './LiveTurn'
 import './dialogTurn.css'
 
 const fields={pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
@@ -63,6 +64,23 @@ function SendSources({c,choose}){
 function sourceTarget(r,j,link){
   return {request:r.id,thread:r.thread,item:r.dialog.item,epoch:j.epoch,attempt:r.dialog.attempt,link}
 }
+function ResumeSummary({connection:c,choose}){
+  const {assignments:a,ui,edit}=useDesk()
+  const prior=a.list.find(x=>x.dialog?.attempt===c.previous)
+  const j=prior?.items[0]?.attempts.find(x=>x.id===c.previous)
+  const [shown,toggle]=useState(false)
+  if(!j||j.restricted||j.state!=='returned'||!j.answer||!c.needsNew||c.lastScope!=='text'||ui.refs.length)return null
+  const text='上次的问题\n'+j.context.text.slice(0,260)+'\n上次答复节选（未核验）\n'+j.answer.slice(0,360)
+  const draft=text+'\n\n'+ui.draft
+  return <>
+    <button type="button" onClick={()=>toggle(!shown)}>{shown?'收起摘要':'预览接续摘要'}</button>
+    {shown&&<div className="bdPreview">
+      <div className="bdAnswer" style={{whiteSpace:'pre-wrap'}}>{text}</div>
+      <small>只把以上节选放入草稿。请核对后再发送，不沿用旧许可。</small>
+      <button type="button" disabled={draft.length>4000} onClick={()=>{edit({draft});choose(c,true)}}>带入新会话草稿</button>
+    </div>}
+  </>
+}
 export function DialogMenu({choose,close}){
   const {assignments:a,pop,ui}=useDesk()
   const c=a.dialog
@@ -70,9 +88,14 @@ export function DialogMenu({choose,close}){
     <strong>Codex 对话 · 预览</strong>
     {!c?.ready?<p role="status">{c?.reason||'正在核对连接。'} 草稿仍在本机。</p>:<>
       <p>{c.alias} · {c.model} {c.effort||''} · 可能消耗额度，费用上限未知。{ui.refs.length?'仅使用本轮确认的字段。':'仅发正文。'}无文件和写入权限。</p>
-      {c.active?<p>请先在原消息查看本轮状态。</p>:ui.refs.length?<SendSources c={c} choose={choose}/>:<>
+      {c.active?<>{c.status==='unknown'?<>
+        <p>上一轮结果未确认。可先查原记录，或另开会话，仅发送草稿正文。</p>
+        <button disabled={!!ui.refs.length} onClick={()=>choose(c,true)}>使用新的空白会话</button>
+      </>:c.control&&['sending','running','queued'].includes(c.status)?
+        <button onClick={()=>choose(c,false)}>继续当前对话 · 只发文字</button>:<p>请先查看原消息的状态。</p>}</>:ui.refs.length?<SendSources c={c} choose={choose}/>:<>
         {(c.needsNew||c.lastScope&&c.lastScope!=='text')&&<p>原会话已结束或范围变化。只能新开空白会话，不搬运旧消息。</p>}
         {!c.needsNew&&(!c.lastScope||c.lastScope==='text')&&<button onClick={()=>choose(c,false)}>选择 Codex · 仅发正文</button>}
+        <ResumeSummary connection={c} choose={choose}/>
         {c.previous&&<button onClick={()=>choose(c,true)}>新开空白 Codex 会话</button>}
       </>}
     </>}
@@ -111,6 +134,9 @@ export function DialogTurn({r}){
       {!j.restricted&&text&&<div className="dRequest bdQuestion">{text}</div>}
       <div className="bdMeta" role="status" data-phase={state}>Codex　{states[state]||'待核对'} · {stamp(j.created)}</div>
       {j.restricted?<p className="dCaution">已隐藏原账号的记录。请重新检测原账号。</p>:<>
+        {j.live&&state==='running'&&<div className="bdAnswer bdStreaming" data-progress={j.live.progress}>{j.live.text}<small>正在生成，内容待确认</small></div>}
+        {j.questions?.map(q=><NativeQuestion key={q.token} q={q} j={j}/>)}
+        {j.followUps?.map(f=><FollowUp key={f.id+'-'+f.revision} f={f} j={j}/>)}
         {j.tools&&<ToolEvidence j={j} stale={t.state==='stale'}/>}
         {state==='returned'&&j.answer&&<div className="bdAnswer">{j.answer}</div>}
         {j.links?.length>0&&<div className="bdSources">
@@ -123,6 +149,7 @@ export function DialogTurn({r}){
         {j.reason&&<p className="dFine">{j.reason}</p>}
         {state==='returned'&&<small>对话回答 · 未核验工程 · 未改板</small>}
       </>}
+      {state==='unknown'&&!j.restricted&&<p className="dFine">先核对原轮。无法继续时，可在输入框选择新会话，旧权限不会转交。</p>}
       <div className="dActions">
         {active&&<button type="button" className="dOutline" disabled={!!a.busy} onClick={()=>action('interrupt')}>停止回答</button>}
         {state==='stopping'&&<small>等待本轮结束回执，记录保留。</small>}
@@ -140,6 +167,8 @@ export function DialogQueue({r,locate}){
     <span>{states[t.phase]||'核对记录'} · {t.restricted?'原账号受限':r.dialog.mode==='query'?'只读查询':t.links?.length?'附带资料':'仅文字'}</span>
     <button className="dLink" data-queue-item={t.id} onClick={()=>locate(r,t.id)}>{r.archived?'恢复并回到原消息':'回到原消息'}</button>
     </div>
+    {t.pending>0&&<small>有 {t.pending} 条待处理消息</small>}
+    {t.waitingForUser>0&&<small>等你答复 · {t.waitingForUser} 项</small>}
     {t.links?.map(link=><button type="button" className="ixLink" key={link.proof} data-source-index={link.index}
        onClick={()=>locate(r,t.id,sourceTarget(r,t,link))}>{link.label}</button>)}
   </div>

@@ -2,11 +2,11 @@
 
 在同一个工程里安排任务、对照嘉立创原理图和 PCB、复核引脚和备料，把经过确认的变更交给下一步。
 
-**v0.8.11 公开参考版**。独立项目。内置公开设计和教学数据，适合本机评审，不可直接投产。
+**v0.8.12 公开参考版**。独立项目。内置公开设计和教学数据，适合本机评审，不可直接投产。
 
 ![真实运行截图。左侧选中 Qwiic 工程，中间核对 J2 与 BUS2 的位移和 C8 缺料，右侧为 PCB](docs/img/workbench.png)
 
-本版更新　[**按本轮许可查询引脚与物料，试算不改变批量**](docs/v0.8.11.md)　独立 MCP 子进程已做离线协议验收。真实 Codex 自主查询未验证，默认关闭。
+本版更新　[**原消息内补充、排队、停止和找回回答**](docs/v0.8.12.md)　排队的文字可编辑和撤回。原生回问、控制与恢复仅做离线回放，实机开关默认关闭。
 
 ## 快速启动
 
@@ -70,6 +70,7 @@ npm run start:offline
 | npm run verify:dialog | [普通对话与明确批量](docs/v0.8.9.md) |
 | npm run verify:attachments | [按所选资料提问与返回原消息](docs/v0.8.10.md) |
 | npm run verify:tools | [独立工具进程与只读查询](docs/v0.8.11.md) |
+| npm run verify:live | [运行中追加、排队和停止](docs/v0.8.12.md) |
 | npm run ui:feel | [返回、视野、窄屏和乱序响应](docs/v0.7.5.md)。需要 Chrome，追加 -- desktop 可单独检查桌面 |
 | npm run ui:workbench | GH07。需安装 Chrome，在新工作区执行上述委托、重启和截图 |
 | npm run ui:inputs | 桌面补资料。追加 -- --phone 可用 390 像素视窗复核 |
