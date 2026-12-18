@@ -1,3 +1,4 @@
+import {PadMarker,renderedPad,centerPad} from './PadMarker'
 import {captureView,restoreView,remember} from './viewMemory'
 import React,{useEffect,useRef,useState,useLayoutEffect} from 'react'
 import {Maximize,Layers,NotebookPen,ArrowUpRight,ScanLine,CornerDownLeft,MoveHorizontal,Undo2,FileWarning,ChevronDown,MousePointer2,RefreshCw} from 'lucide-react'
@@ -19,6 +20,8 @@ export function Drawing({hidden,pinned}){
   const [ready,R]=useState(0),[epoch,E]=useState(0),[boot,B]=useState(0),[error,F]=useState(''),[busy,L]=useState(true)
   const [spot,S]=useState(null),[snapshot,track]=useState(null),[noteError,NE]=useState(''),[noteStatus,NS]=useState('')
   const [zoom,Z]=useState(0)
+  const [mark,showMark]=useState(null)
+  const [padState,padStatus]=useState(null)
   const recenter=useRef(false)
   const requested=group.source, visible=active&&!hidden, drawing=source?.key===requested?source:null
   const [warmed,warm]=useState('')
@@ -136,7 +139,7 @@ export function Drawing({hidden,pinned}){
     chrome(controller.current.api,ui)
   },[ui.notes,ui.layers,boot])
   useEffect(()=>{
-    if (!visible||!drawing||!boot||!controller.current)return
+    if (!visible||!drawing||!boot||!controller.current||peek&&!peek.value)return
     const {api:v,docs}=controller.current
     const token=++sequence.current
     const current=()=>token===sequence.current
@@ -150,7 +153,10 @@ export function Drawing({hidden,pinned}){
     const draw=async()=>{
       if(!current())return
       if(!doc)throw Error(groupDocs.length?'此工程有多个图页，请先选择要看的图页。':'没有对应图页，请补齐同版原理图后重新导入。')
-      await v.open(doc.nodeId)
+      const prev=peek?.prior
+      const step=focus?.pad&&prev?.ref===focus.id&&prev.view?.key===drawing.key&&prev.view.doc===doc.id&&
+        v.getContext().currentDocument?.id===doc.id?prev.view:null
+      if(!step)await v.open(doc.nodeId)
       if(!current())return
       if(v.getContext().currentDocument?.id!==doc.id)throw Error('当前文档已切换，请重新定位')
       const file=doc.title+(pcb?'.epcb2':'.esch2')
@@ -159,14 +165,14 @@ export function Drawing({hidden,pinned}){
       recenter.current=false
       const prior=saved?.key===drawing.key&&saved.doc===doc.id?saved:null
       if(!c.defaults.has(doc.id))c.defaults.set(doc.id,v.listLayers().map(({id,visible})=>({id,visible})))
-      if(!prior){
+      if(!prior&&!step){
         const currentLayers=new Map(v.listLayers().map(r=>[r.id,r.visible]))
         for(const layer of c.defaults.get(doc.id)){
           if(currentLayers.has(layer.id)&&currentLayers.get(layer.id)!==layer.visible)v.setLayerVisible(layer.id,layer.visible)
         }
       }
-      v.clearSelection()
-      if(!prior)v.fit()
+      if(!step)v.clearSelection()
+      if(!prior&&!step)v.fit()
       let reason='',match=0
       if(annotation) {
         if(!v.exportAnnotations().annotations.some(a=>a.id===annotation&&a.documentId===doc.id))reason='批注已删除或已换版'
@@ -176,7 +182,7 @@ export function Drawing({hidden,pinned}){
         if(focus&&(!onBoard||onBoard.id!==focus.id||workPart?.id!==focus.id))reason='图纸与当前器件编号不符，无法定位'
         else if(ambiguous)reason='同名位号不唯一，请先核对文档和图元'
         else{
-          match=await v.selectByDesignators([ref])
+          match=step?1:await v.selectByDesignators([ref])
           if(!match)reason='这张图上没有 '+ref+'，请核对图页和版本'
           if(pcb && zoom===0&&!peek&&!prior)v.fit()
         }
@@ -192,13 +198,25 @@ export function Drawing({hidden,pinned}){
         if(!current())return
         restoreView(frame.current,c,prior)
       }
+      const pad=match&&!reason&&pcb&&focus?.pad?renderedPad(frame.current,c,drawing,focus):null
+      if(pad){
+        if(!step)v.clearSelection()
+        centerPad(pad,(step||prior)?.view)
+      }else if(step){
+        match=await v.selectByDesignators([ref])
+        if(!current())return
+      }
+      const restored=prior&&pcb&&!peek&&frame.current?.contentWindow?.__ev?.shell?.selected
+      // Returning to a hand-selected track or pad must not offer to cite the old component.
+      const manual=restored&&restored.kind!=='component'&&prior.selection?.id===restored.id?
+        ({track:'走线',pad:'焊盘',primitive:'图元'}[restored.kind]||'图元'):null
       if(!peek)inspection.restore.current=null
-      S({doc,file,ref:selectedRef,reason,match,annotation,token,memoryKey,inspecting:!!peek})
+      S({doc,file,ref:selectedRef,reason,match,annotation,token,memoryKey,inspecting:!!peek,entry:peek?.token,pad,manual})
       L(false)
     }
     scene.current=scene.current.then(draw).catch(e=>{if(current()){F(e.message);L(false)}})
     return ()=>{sequence.current++}
-  },[visible,boot,drawing?.key,ui.tab,ui.sheet,ref,group.thread.id,command,zoom,peek?.token])
+  },[visible,boot,drawing?.key,ui.tab,ui.sheet,ref,group.thread.id,command,zoom,peek?.token,!!peek?.value])
   useEffect(()=>{
     const el=frame.current
     if(!el||!visible)return
@@ -213,6 +231,24 @@ export function Drawing({hidden,pinned}){
     observer.observe(el)
     return ()=>observer.disconnect()
   },[visible,boot,!!peek,memoryKey,busy])
+  useLayoutEffect(()=>{
+    if(!pinned||!visible||!boot)return
+    const shell=frame.current?.contentWindow?.__ev?.shell
+    if(typeof shell?.userView==='boolean')shell.userView=true
+  },[pinned,visible,boot])
+  const entry=inspection.entry
+  const pointer=entry?.value?.focus
+  useLayoutEffect(()=>{
+    if(!visible||!pcb||!pointer?.pad||!spot||busy||error||!controller.current||
+        spot.memoryKey!==memoryKey||(!pinned&&spot.entry!==entry.token)){
+      showMark(null)
+      return
+    }
+    const pad=pinned?renderedPad(frame.current,controller.current,drawing,pointer):spot.pad
+    showMark(pad?{target:pad,token:entry.token}:null)
+  },[visible,pcb,pointer,spot,busy,error,memoryKey,pinned,drawing?.key,entry?.token])
+  const marker=mark&&mark.token===entry?.token&&pointer?.pad&&visible&&!busy&&pcb?mark.target:null
+  const state=marker&&padState?.token===entry?.token?padState.state:null
   const retry=()=>{E(n=>n+1);R(0)}
   function citeFocused() {
     if(!spot||spot.reason||busy||!drawing)return
@@ -228,7 +264,7 @@ export function Drawing({hidden,pinned}){
     setTimeout(()=>URL.revokeObjectURL(a.href),1200)
   }
   const sheets=drawing?.docs?.filter(a=>a.group==='schematic')||[]
-  const shown=spot && !spot.reason && (spot.match||spot.annotation)
+  const shown=spot && !spot.reason && !spot.manual && (spot.match||spot.annotation)
   const refLabel=shown?(spot.annotation?'图上批注':spot.ref):spot?.file
   const selectedPart=shown&&spot.ref!==ref?drawing?.parts.find(v=>v.ref===spot.ref):onBoard
   const role=({port:'接口',sensor:'传感器',control:'主控',cap:'电容',test:'测试点',key:'按键'})[p.g?.parts.find(v=>v.ref===spot?.ref)?.kind]
@@ -248,6 +284,7 @@ export function Drawing({hidden,pinned}){
     {noteError&&<div className="dCaution">{noteError} <button onClick={saveNotes}>下载批注</button> <button onClick={retry}>重载原图</button></div>}
     <div className="dFrame">
       {loadFrame&&<iframe title="EasyEDA Viewer 工程查看器" ref={frame} key={requested+':'+epoch} src="/viewer" onLoad={()=>R(x=>x+1)}/>}
+      {marker&&<PadMarker key={entry.token} target={marker} focus={pointer} token={entry.token} onState={padStatus}/>}
       {(!requested||error||busy)&&<div className="dOverlay">{!requested?<PaneMessage text={p.g?'此板仅有单独的几何资料，可在工作台画布定位。':'读入工程目录或 ZIP 后，可在这里查看原理图与 PCB。'} action={p.g?'打开工作台画布':'读取嘉立创工程'} click={()=>p.g?go('board'):go('tools')}/>:error?<PaneMessage text={error} action="重新读取" click={retry}/>:<PaneMessage text="正在读取本机工程…" busy/>}</div>}
     </div>
     {visibleUnits.length>0&&shown&&!spot.annotation&&<div className="dAdvice">
@@ -259,17 +296,23 @@ export function Drawing({hidden,pinned}){
       </label>
     </div>}
     {peek&&<div className="dSpot" role="status">
-      <div className="dSpotText"><b>{busy?'正在定位…':shown?'已定位器件 '+spot.ref+(focus?.pin?'，焊盘位置待确认':''):spot?.reason||'缺少可定位的同版器件'}</b>
-      {focus&&<small>板端 {focus.ref}{focus.pin?'.'+focus.pin:''}{focus.line?' · PCB 原件第 '+focus.line+' 行':''}</small>}</div>
+      <div className="dSpotText"><b className={state==='ready'?'bpPadStatus':''}>{busy||!peek.value||spot?.entry!==peek.token?'正在定位…':
+        !shown?spot?.reason||'缺少可定位的同版器件':!focus?.reason&&!focus?.pad?'已定位器件 '+spot.ref:
+        state==='ready'?'已定位器件 '+spot.ref+' · 第 '+focus.pin+' 脚 · 焊盘 '+focus.pad.id:
+        state==='outside'?'目标焊盘在视野外':state==='hidden'?'焊盘图层已隐藏':
+        marker&&!state?'正在核对焊盘…':'仅定位到 '+spot.ref+'，焊盘待确认'}</b>
+      {focus&&<small>{state==='ready'?'PCB 第 '+focus.pad.linkLine+' 行 → 封装第 '+focus.pad.padLine+' 行':
+         focus.reason||(focus.pad?'请核对当前图页、图层和封装':'板端 '+focus.ref+(focus.line?' · PCB 原件第 '+focus.line+' 行':''))}</small>}</div>
+      {state==='outside'&&<button type="button" className="dLink" onClick={()=>centerPad(marker)}>回到焊盘</button>}
     </div>}
     {!peek&&!!drawing&&<div className="dSpot">
-      <div className="dSpotText"><b>{spot?.reason||refLabel||'正在定位'}{shown&&role&&!spot.annotation?' · '+role:''}</b>
-      <small>{spot?.reason?'未引用，请选择其他对象':spot?.annotation?'按文档批注定位':ref&&shown?
+      <div className="dSpotText"><b>{spot?.manual?'已恢复手选'+spot.manual:spot?.reason||refLabel||'正在定位'}{shown&&role&&!spot.annotation?' · '+role:''}</b>
+      <small>{spot?.manual?'可重新定位对话中的器件':spot?.reason?'未引用，请选择其他对象':spot?.annotation?'按文档批注定位':ref&&shown?
         (spot.ref===ref?'对话定位 · ':'保留选区 · ')+(pcb && selectedPart?'X '+fmt(selectedPart.x):spot.file):'只读图纸，可引用整页'}</small></div>
       <div className="dSpotButtons">
         {ref&&<Icon label={'重新定位 '+ref} icon={ScanLine} onClick={()=>{recenter.current=true;locate(ref,ui.tab);Z(x=>x+1)}}/>}
-        {canAdjust&&<button className="dSubtle" onClick={()=>showAdjust()}><MoveHorizontal size={15}/>调整位置</button>}
-        <button className="dSubtle" disabled={!spot||!!spot.reason||busy||!!(units.length&&shown&&!spot.annotation&&!selectedUnit)} onClick={citeFocused}><CornerDownLeft size={15}/>引用{shown&&!spot.annotation?' '+spot.ref:spot?.annotation?'批注':'本页'}</button>
+        {canAdjust&&!spot?.manual&&<button className="dSubtle" onClick={()=>showAdjust()}><MoveHorizontal size={15}/>调整位置</button>}
+        <button className="dSubtle" disabled={!spot||!!spot.reason||!!spot.manual||busy||!!(units.length&&shown&&!spot.annotation&&!selectedUnit)} onClick={citeFocused}><CornerDownLeft size={15}/>引用{shown&&!spot.annotation?' '+spot.ref:spot?.annotation?'批注':'本页'}</button>
       </div>
     </div>}
     <div className="dStatus" hidden={!!peek}><span><i className={boot&&!error?'good':''}/>{boot&&!error?'EasyEDA Viewer':'图纸未就绪'}</span>

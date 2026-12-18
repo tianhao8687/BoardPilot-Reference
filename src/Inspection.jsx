@@ -60,7 +60,8 @@ export function useInspection(group,reader){
         origin.current.scroll=reader.current?.scrollTop||0
       }
     }
-    const next={scope,items,index,token,trigger,depth:trail.current.length,view,mode}
+    const prior=mode==='step'&&last?.value?.focus?.pad?{ref:last.value.focus.id,view:capture.current?.()}:null
+    const next={scope,items,index,token,trigger,depth:trail.current.length,view,mode,prior}
     display(next)
     try{
       const value=await api('inspectReference',p.id,p.seq,{
@@ -160,7 +161,7 @@ export function InspectionHeader(){
     {error?<p role="alert">{error}</p>:!value?<p role="status">正在核对 {title} 的当前版本…</p>:
       value.kind!=='pins'?<div className="ixFinding" aria-live="polite"><b>{value.title}</b>
         <span>{{part:'PCB 器件',net:'PCB 端点 · '+value.ends?.length+' 处',sample:'样机记录',file:'原始资料',price:'用量与报价'}[value.kind]}</span>
-      </div>:<div className="ixFinding" aria-live="polite"><b>{value.net}</b><span>板端 <strong>{value.boardPin}</strong></span>
+      </div>:<div className="ixFinding" aria-live="polite"><b>{value.net}</b><span>{value.physical?'板端':'网络提示'} <strong>{value.boardPin}</strong></span>
         <span>固件 <strong>{value.firmwarePin}</strong></span>
         <span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>
       </div>}
@@ -173,6 +174,7 @@ export function InspectionDetail(){
   if(!r)return null
   if(r.kind!=='pins')return <ObjectDetail r={r}/>
   return <section className="ixDetail" aria-label="板端与固件原行">
+    {!r.physical&&<p className="ixNotice">仅有网络提示，未确认物理引脚。</p>}
     <div className="ixEnds"><b>PCB 端点</b>{r.ends.map(t=><span key={t.ref+'.'+t.pin}
       className={r.focus?.ref===t.ref&&r.focus.pin===t.pin?'ixTarget':''}>{t.ref}.{t.pin}</span>)}</div>
     <div className="ixCode">

@@ -8,6 +8,7 @@ import {threadStamp,assertThreadRefs} from './threads.mjs'
 import {assertLatest,body,findAttempt,findItem,findReq} from './agents/ledger.mjs'
 import {inputKey,inspectPins,jsonHash} from './agents/facts.mjs'
 import {sha} from './eda.mjs'
+import {padLocation} from './native/pad-location.mjs'
 import {raw as decode} from './project.mjs'
 
 const stale='STALE_BASE · 工程或引用已换版，请回到当前版本重新核对。'
@@ -80,15 +81,18 @@ function pins(db,p,d,ctx){
   const row=chosen[0],branch=activeConfig(p)
   const mapped=branch?resolvePorts(p,branch).pins.find(x=>x.net===row.net):null
   const ends=p.pcb.filter(r=>r.name===row.net&&r.board===p.board&&r.scope!=='local')
-  const target=mapped?ends.find(r=>r.ref===mapped.ref&&r.pin===mapped.pin):ends.find(r=>r.pin===row.boardPin)
+  const candidates=ends.filter(r=>mapped?r.ref===mapped.ref&&r.pin===mapped.pin:r.pin===row.boardPin)
+  const target=candidates.length===1?candidates[0]:null
   check(ends.length>0,invalid)
   const part=target&&p.g?.parts.filter(c=>c.ref===target.ref)
-  const focus=part?.length===1?{ref:part[0].ref,id:part[0].id,pin:target.pin,line:target.line}:null
+  const physical=target&&mapped&&mapped.port===row.boardPin&&mapped.source.line===row.line&&mapped.source.pin===row.firmwarePin
+  const location=padLocation(db,p,physical?mapped:null,target)
+  const focus=part?.length===1?{ref:part[0].ref,id:part[0].id,pin:physical?target.pin:null,line:target.line,...location}:null
   const lines=readSource(db,p,d.firmware,row.line,mapped?.source.text||p.fw.text.split(/\r?\n/)[row.line-1],1)
   const declarations=new Set(allowed.map(v=>v.line))
   const code=lines.filter(v=>declarations.has(v.line)||branch&&/^#(if|elif|else|endif)\b/.test(v.text.trim()))
   return {net:row.net,line:row.line,state:row.state,boardPin:row.boardPin,firmwarePin:row.firmwarePin,
-    focus,ends:ends.map(v=>({ref:v.ref,pin:v.pin})),code,file:p.files.fw.name,hash:d.firmware}
+    physical:!!physical,focus,ends:ends.map(v=>({ref:v.ref,pin:v.pin})),code,file:p.files.fw.name,hash:d.firmware}
 }
 // CSV line numbers in saved results count non-empty records, not physical lines.
 // Use the importer's delimiter rules and the parser's cursor to preserve quoted newlines.

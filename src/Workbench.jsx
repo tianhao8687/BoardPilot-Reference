@@ -352,7 +352,7 @@ export function Workbench({fatal}) {
               {small?<Icon icon={ArrowLeft} label="回到任务" onClick={toggle}/>:<Icon icon={enlarged?Minimize2:Maximize2} label={enlarged?'恢复对话':'专注看板'} onClick={()=>big(!enlarged)}/>}
             </div>
             {peek&&<InspectionHeader/>}
-            <Drawing pinned={keepDrawing} hidden={peek?!keepDrawing&&!peek.value?.focus&&peek.value?.kind!=='pins':!showRight||!['pcb','sch'].includes(ui.tab)}/>
+            <Drawing pinned={keepDrawing} hidden={peek?!keepDrawing&&(!!peek.error||!peek.value?.focus&&peek.items[peek.index]?.kind!=='pins'):!showRight||!['pcb','sch'].includes(ui.tab)}/>
             {peek&&<InspectionDetail/>}
             {!peek&&ui.tab==='changes'&&<Changes key={thread.id}/>}
             {!peek&&ui.tab==='files'&&<Materials/>}

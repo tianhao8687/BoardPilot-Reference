@@ -1,0 +1,18 @@
+.bpPadOverlay{pointer-events:none;user-select:none;position:absolute;inset:0;overflow:hidden;z-index:1;contain:strict}
+.bpPadMark{position:absolute;left:0;top:0;box-sizing:border-box;border-radius:999px;outline:2px solid #37edff;box-shadow:0 0 0 4px #082334,0 0 0 5px #e2fdff80;will-change:transform}
+.bpPadMark[data-shape="RECT"]{border-radius:3px}
+.bpPadMark[data-shape="ELLIPSE"]{border-radius:50%}
+.bpPadMark .bpPadCenter{position:absolute;inset:0;pointer-events:none}
+.bpPadMark .bpPadCenter::before,.bpPadMark .bpPadCenter::after{content:"";position:absolute;left:50%;transform:translateX(-50%);background:#37edff;box-shadow:0 0 0 1px #061f32;width:3px;height:6px;border-radius:1px}
+.bpPadMark .bpPadCenter::before{bottom:calc(100% + 2px)}
+.bpPadMark .bpPadCenter::after{top:calc(100% + 2px)}
+.bpPadMark[data-small="true"]{outline-width:1px;box-shadow:0 0 0 2px #071d2c}
+.bpPadMark[data-small="true"] .bpPadCenter{display:none}
+.bpPadMark span{position:absolute;top:50%;transform:translateY(-50%);font:600 13px/22px Consolas,monospace;box-sizing:border-box;background:#052635;color:#edffff;border:1.5px solid #46eefd;padding:1px 7px;border-radius:5px;white-space:nowrap;box-shadow:0 1px 5px #0006}
+.bpPadMark span::before{content:"";position:absolute;top:50%;width:13px;height:2px;transform:translateY(-50%);background:#37edff;box-shadow:0 1px 1px #031f29}
+.bpPadMark[data-edge="right"] span{left:calc(100% + 13px)}
+.bpPadMark[data-edge="right"] span::before{right:100%}
+.bpPadMark[data-edge="left"] span{right:calc(100% + 13px)}
+.bpPadMark[data-edge="left"] span::before{left:100%}
+.bpPadMark[data-edge="none"] span{display:none}
+.ixOpen .bpPadStatus{color:#075976}

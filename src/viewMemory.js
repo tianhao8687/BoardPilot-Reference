@@ -16,7 +16,8 @@ export function captureView(iframe,controller,parts){
   const explicit=selected?.rec?.designator||selected?.rec?.ref||selected?.label
   const ref=parts?.find(v=>selected?.kind==='component'&&v.id===selected.id)?.ref||
     parts?.find(v=>v.ref===explicit)?.ref
-  return {key:controller.key,doc,view,ref,layers:controller.api.listLayers().map(({id,visible})=>({id,visible}))}
+  const selection=selected?{kind:selected.kind,id:selected.id}:null
+  return {key:controller.key,doc,view,ref,selection,layers:controller.api.listLayers().map(({id,visible})=>({id,visible}))}
 }
 export function restoreView(iframe,controller,prior){
   const camera=iframe?.contentWindow?.__ev?.shell?.camera
@@ -25,6 +26,16 @@ export function restoreView(iframe,controller,prior){
   for(const layer of prior.layers){
     if(actual.has(layer.id)&&actual.get(layer.id)!==layer.visible)controller.api.setLayerVisible(layer.id,layer.visible)
   }
+  const shell=iframe.contentWindow.__ev.shell
+  if(Object.hasOwn(prior,'selection')&&shell.select&&Array.isArray(shell.objects)){
+    const sel=prior.selection
+    const matches=sel?shell.objects.filter(v=>v.kind===sel.kind&&v.id===sel.id):[]
+    const object=matches.length===1?matches[0]:null
+    if((shell.selected||null)!==object)shell.select(object)
+  }
+  // A restored view is explicit even if the initial view was obtained with Fit.
+  // Otherwise the viewer's own observer may immediately fit the entire board.
+  if(typeof shell.userView==='boolean')shell.userView=true
   camera.setView(prior.view)
   return true
 }
