@@ -1,3 +1,4 @@
+import {dialogKey,dialogStatus,startDialog,authorizedDialog,finishDialog} from './dialog.mjs'
 import {review,livePhase} from '../../core/findings.mjs'
 import {readSource} from '../references.mjs'
 import {previewPin,startPin,reviewRecord,assertReviewSource,localPinEngine} from './pin-review.mjs'
@@ -13,7 +14,7 @@ import {localModels,isPlanner,includePlanners,plannerInput,plannerEngine,validat
 import {attach}from'./bind.mjs'
 import {command,scopedRead,logRefusal}from'./permissions.mjs'
 import {check,clean,trace}from'../../core/sources.mjs'
-import {planWarning}from'../estimates.mjs'
+import {planWarning,literalTrial}from'../estimates.mjs'
 import {requirements,estimateIntent}from'../../core/request.mjs'
 import {id,now}from'../store.mjs'
 import {readThreads,assertThreadRefs,threadStamp,trialEstimate}from'../threads.mjs'
@@ -105,6 +106,8 @@ function prepare(db,p,d,buddy) {
  const scope=netScope(p,d.scope)
  const plan=requirements(p,text,t.ui.refs,t.ui.target)
  const intent=estimateIntent(text,t.ui.refs)
+ if(plan.requirements.some(t=>t.role==='procurement')&&(!literalTrial(text,intent)||intent?.amounts.length&&!intent.mentions.length&&!intent.cited.length))
+   throw Error('AMBIGUOUS_TARGET · 请在报价旁明确输入总数再生成本机计划。')
  if(intent?.invalid||intent?.pieces||intent?.amounts.some(a=>a.operation!=='total')||
    /每批数量须|请先在原对话|数量的单位|换算后超出/.test(plan.supply?.error||''))
    throw Error('AMBIGUOUS_TARGET · 请在对话中先核对增减量与单位，再按确认的总批量生成计划。')
@@ -134,6 +137,7 @@ function prepare(db,p,d,buddy) {
  return {request:rid,version:d.version+1}
 }
 const stateKey=(db,p,q,r)=>{
+  if(r.dialog)return dialogKey(p,r)
   try{
      if(['signal','layout','silk','question','review','bench'].includes(q.role)&&db.option('desktop-drift:'+p.id,null))return null
      if(r.pinReview&&r.refs[0]?.pointer?.stamp!==threadStamp(p))return null
@@ -146,6 +150,7 @@ export class Work{
  constructor(db,desktop,opts={}){
    this.db=db;this.desktop=desktop;this.closed=false
    this.pinOffline=process.env.BOARDPILOT_OFFLINE==='1'&&!opts.factory
+   this.dialogEnabled=opts.factory?opts.dialog===true:!this.pinOffline&&process.env.BOARDPILOT_CODEX_CHAT==='preview'&&process.env.BOARDPILOT_CODEX!=='off'
    this.executors=new Map();this.concurrency=2;this.factory=opts.factory||((j,c)=>new CodexRun(db,j,c))
    install(db)
    this.buddy=opts.buddy||new BuddyGateway(process.env.BOARDPILOT_OFFLINE==='1'?'':process.env.BOARDPILOT_WB_GATEWAY)
@@ -156,8 +161,8 @@ export class Work{
      for(const row of db.data.attempts.interrupted()){
        const j=body(row)
        j.accept=false
-       if(j.review)this.retire(j)
-       j.state=j.review&&j.state==='queued'?'cancelled':j.state==='queued'?'paused':'unknown'
+       if(j.review||j.dialog)this.retire(j)
+       j.state=(j.review||j.dialog)&&j.state==='queued'?'cancelled':j.state==='queued'?'paused':'unknown'
        if(j.state==='cancelled')j.ended=now()
        j.reason=j.state==='cancelled'?'重启时尚未发送，队列已取消。':'重启后待对账，不自动重发'
        storeAttempt(db,j)
@@ -212,10 +217,27 @@ export class Work{
      const current=currentCodex(db)
      check(d.confirm===true&&current&&current.slice(0,9)===d.alias&&p.seq===seq,'STALE_BASE · 账号或当前项目已变化，请刷新')
      this.probing=null
+     for(const {engine} of this.executors.values()){
+       if(!engine.job?.dialog||engine.job.account!==current)continue
+       const j=findAttempt(db,engine.job.project,engine.job.id)
+       if(!['running','sending'].includes(j.state))continue
+       j.accept=false;j.state='stopping'
+       db.transaction(()=>{this.retire(j);storeAttempt(db,j)})
+       Promise.resolve().then(()=>engine.interrupt()).catch(()=>{})
+     }
      db.data.providers.clearCodex()
      this.permission.pending?.complete('decline')
      db.audit(p.id,'provider-lock','隐藏本机 Codex 记录。未操作外部账号或原生客户端。')
      return {locked:true}
+   }
+   if(d.op==='dialogReceipt'){
+     const memo=typeof d.command==='string'&&db.data.commands.record(d.command)
+     if(!memo||memo.project!==key)return {pending:true}
+     const r=body(memo)
+     check(r.attempt&&!r.retiredOnRestore&&r.thread===d.thread,'SCOPE_DENIED · 原消息不匹配。')
+     const j=findAttempt(db,key,r.attempt)
+     check(j.dialog?.command===d.command&&canSeeJob(j,currentCodex(db),this.buddy),identityNote)
+     return {...r,replay:true}
    }
    if(d.op==='previewPin'||d.op==='pinRecord'){
      check(p.seq===seq,'STALE_BASE · 请刷新工程，核对原件。')
@@ -280,6 +302,7 @@ export class Work{
      if(d.op==='permissionDecision')return this.permission.decide(key,d)
      if(d.op==='newWorkflow')return this.workflow(cur,d,true)
      if(d.op==='commitInputs'||d.op==='commitQuestion')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
+     if(d.op==='sendDialog')return startDialog(db,cur,d,this.dialogEnabled)
      if(d.op==='planTrial'){
        const turn=trialEstimate(db,cur,d)
        const result=fromEstimate(db,cur,{thread:d.thread,turn,confirm:true},(row,req)=>initialize(db,cur,req,row,this.buddy))
@@ -316,6 +339,7 @@ export class Work{
       const issue=v.estimate&&planWarning(db,p,v,threadStamp(p))
       if(issue)r.estimateWarning=issue
       if(v.pinReview)r.pinReview=v.pinReview
+      if(v.dialog)r.dialog=v.dialog
       const items=db.data.requirements.forRequest(r.id).map(body)
       const tasks=items.map(t=>{
         const row=db.data.attempts.byEpoch(t.id,t.epoch)
@@ -350,7 +374,7 @@ export class Work{
       if(view?.verified)for(const t of tasks)if(['layout','silk'].includes(t.role))t.copy=true
       const active=tasks.some(q=>q.state==='active'||livePhase(q.phase))
       const complete=!issue&&!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.assessment?.open)
-      const retired=v.pinReview&&tasks.every(t=>['cancelled','interrupted','superseded'].includes(t.phase))
+      const retired=v.dialog&&tasks.every(t=>['returned','interrupted','cancelled','superseded'].includes(t.phase))||v.pinReview&&tasks.every(t=>['cancelled','interrupted','superseded'].includes(t.phase))
       const group=active?'active':later||retired?'history':complete?'closed':'attention'
       if(group!=='history')counts[group]++
       counts.all++
@@ -408,10 +432,11 @@ export class Work{
      return {...r,summary:summary(db,p,r)}
    })
    const events=db.data.events.since(p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
-   return {list,total,testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
+   return {list,total,dialog:dialogStatus(db,p,d.thread,this.dialogEnabled),testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
  }
  create(p,d,approval){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
+   check(!req.dialog,'SCOPE_DENIED · 普通对话不能转为工程任务。')
    if(req.pinReview){
      check(approval?.proof===req.pinReview.proof&&approval.epoch===t.epoch+1&&approval.readOnly&&
        approval.provider===t.provider&&approval.digest===d.digest,'SCOPE_DENIED · 需确认本轮精确复核。')
@@ -577,7 +602,7 @@ export class Work{
        log('reconcile.local',{epoch:j.epoch,state:j.state})
        return {state:j.state}
      }
-     if(j.review)check(canSeeJob(j,currentCodex(db),this.buddy)&&!this.pinOffline,identityNote)
+     if(j.review||j.dialog)check(canSeeJob(j,currentCodex(db),this.buddy)&&!this.pinOffline&&(!j.dialog||this.dialogEnabled),identityNote)
      check(j.state==='unknown'&&!handle&&['codex','workbuddy'].includes(j.provider),'STALE_ATTEMPT · 仅核对结果未知的原生任务')
      log('reconcile.requested',{turn:j.turn})
      after(()=>this.reconcile(j))
@@ -650,6 +675,7 @@ export class Work{
          const t=findItem(db,j.project,j.requirement),req=findReq(db,j.project,t.request)
          const project=db.read(j.project)
          const authorized=canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&
+           (!j.dialog||authorizedDialog(db,project,j,this.dialogEnabled))&&
            (!req.estimate||!planWarning(db,project,req,threadStamp(project)))&&stateKey(db,project,t,req)===j.input
          if(!authorized){
            j.state='cancelled';j.accept=false;j.ended=now()
@@ -676,6 +702,7 @@ export class Work{
         const t=findItem(db,j.project,j.requirement)
         check(!this.closed&&t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 运行已结束或材料已变化')
         check(canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request),identityNote)
+        if(j.dialog)check(authorizedDialog(db,db.read(j.project),findAttempt(db,j.project,j.id),this.dialogEnabled),'SCOPE_DENIED · 已撤权或连接发生改变。')
         if(j.review){
           const p=db.read(j.project),req=findReq(db,j.project,j.request)
           assertReviewSource(db,p,req)
@@ -736,7 +763,7 @@ export class Work{
    this.executors.set(j.id,{engine,timer})
    Promise.resolve().then(()=>engine.start()).catch(e=>{
      if(this.closed||!this.executors.has(j.id))return
-     const uncertain=engine.sent||/CALL_UNKNOWN/.test(e.message)
+     const uncertain=engine.sent||engine.opening||/CALL_UNKNOWN/.test(e.message)
      this.finish(j,uncertain?'unknown':'failed','',publicError(e))
      engine.close()
    })
@@ -751,7 +778,7 @@ export class Work{
      if(this.closed)return
      const current=findAttempt(this.db,j.project,j.id)
      if(current.state!=='unknown')return
-     if(j.review){
+     if(j.review||j.dialog){
        check(canSeeJob(current,currentCodex(this.db),this.buddy),identityNote)
        check(!r.remote||r.remote===current.remote,'SCOPE_DENIED · 对账线程不一致')
        if(r.state!=='unknown')check(!!current.remote&&!!r.turn&&(!current.turn||current.turn===r.turn)&&
@@ -790,13 +817,17 @@ export class Work{
      if(j.state==='returned'){
         if(!j.accept||!current||!this.granted(j)){
           j.state='superseded';j.reason='仅归档。已撤回、过期或相关资料已改变。'
+          if(j.dialog&&reconciled&&j.message?.turn===j.turn&&j.turn&&j.message.thread===j.remote&&typeof raw==='string'&&raw.length<=160000)j.archivedAnswer=raw
         }else try{
           if(j.review){
              assertReviewSource(db,p,r)
              check(j.review.epoch===j.epoch&&j.review.proof===r.pinReview.proof&&j.review.digest===jsonHash(extractFacts(p,r.scope).context)&&
                canSeeJob(j,currentCodex(db),this.buddy),'SCOPE_DENIED · 返回时账号、授权或复核依据已变化。')
           }
-          if(isPlanner(j)){
+          if(j.dialog){
+             check(canSeeJob(j,currentCodex(db),this.buddy),identityNote)
+             finishDialog(j,t,raw)
+          }else if(isPlanner(j)){
              const value=validatePlanner(j,r,raw)
              check(jsonHash(plannerInput(db,r,t,p))===j.plannerDigest,'STALE_BASE · 复核期间上游模型已变更')
              t.result=value;t.state='verified';t.reason=value.notice

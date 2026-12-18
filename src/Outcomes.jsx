@@ -84,6 +84,21 @@ export function Findings({items=[],turn}){
     {grouped.map(({task,facts},i)=><StockLines key={i} {...{facts,turn,task}}/>)}
   </div>
 }
+export function ExplicitTotal({turn}){
+  const {manage}=useDesk()
+  const [quantity,Q]=useState(''),[busy,B]=useState(false)
+  if(!turn?.reply?.calculation||turn.reply.calculation.unit!=='块板')return null
+  const use=async()=>{
+    if(busy)return
+    B(true)
+    try{await manage('recalculateEstimate',{turn:turn.id,quantity,confirm:true})}finally{B(false)}
+  }
+  return <div className="dActions">
+    <label>{turn.reply.calculation.ref} 总板数 <input style={{width:98}} aria-label="重算总板数" value={quantity} onChange={e=>Q(e.target.value)} inputMode="numeric" maxLength={16}/></label>
+    <button type="button" className="dOutline" disabled={busy||!quantity.trim()} onClick={use}>按 {quantity||'新总数'} 块重算并采用</button>
+    <small>未计损耗，不执行采购。</small>
+  </div>
+}
 function EstimateSummary({turn}){
   const {assignments,group}=useDesk()
   const {toast}=useApp()
@@ -108,7 +123,7 @@ function EstimateSummary({turn}){
       <StockLine fact={fact} turn={turn}/>
       <div className="bpEstimateMath">
         {turn.adoption&&<b>已采用 {c.quantity} {c.unit}，后续追问从这里起算。</b>}
-        {turn.correctionOf&&<b>根据原话重算，旧委托未执行。</b>}
+        {turn.correctionOf&&<b>按确认的总数重算，旧委托保留。</b>}
         {!!c.step&&c.prior&&<b>{c.prior.quantity} {c.step>0?'加':'减'} {Math.abs(c.step)}，共 {c.quantity} {c.unit}。</b>}
         {c.prior&&<span>与上次 {c.prior.quantity} {c.prior.unit} 相比，{c.delta===0?'缺口不变':<>{c.delta>0?'多缺':'少缺'} {price(Math.abs(c.delta),'查看差额 '+Math.abs(c.delta)+' 颗的依据')} 颗</>}。</span>}
         {c.unit!=='块板'&&<span>{c.quantity} {c.unit}，折合 {offer.lot} 块板。</span>}
@@ -117,10 +132,10 @@ function EstimateSummary({turn}){
         <span>原批量未改。</span>
       </div>
     </div>
-    <div className="dActions"><button type="button" className="dOutline" disabled={!!assignments.busy}
-      onClick={continueWork}>{planned?'打开后续委托':'按这个批量接着做'}</button>
-      <span className="dFine">仅生成本机核算委托，不下单</span>
-    </div>
+    {turn.adoption?<div className="dActions"><button type="button" className="dOutline" disabled={!!assignments.busy}
+      onClick={continueWork}>{planned?'打开后续委托':'按 '+c.quantity+' '+c.unit+' 生成本机计划'}</button>
+      <span className="dFine">不下单</span>
+    </div>:<span className="dFine">仅试算，未计损耗。{price('确认总数或换批量','确认总数或换批量')}</span>}
   </section>
 }
 function EstimateChoice({turn}){

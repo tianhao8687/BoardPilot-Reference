@@ -6,6 +6,8 @@ import { existsSync,realpathSync,statSync } from 'node:fs'
 import { basename,isAbsolute,join,resolve } from 'node:path'
 import { limitedEnv } from '../eda.mjs'
 import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
+const clientVersion=createRequire(import.meta.url)('../../package.json').version
 const hash=v=>createHash('sha256').update(v).digest('hex')
 export function codexPath(){
  if(process.env.BOARDPILOT_CODEX==='off'||process.env.BOARDPILOT_OFFLINE==='1')return null
@@ -110,7 +112,7 @@ export class CodexTransport extends EventEmitter{
  async init(){
     if(this.initialized)throw Error('不能重复初始化')
     this.initialized=true
-    await this.request('initialize',{clientInfo:{name:'boardpilot',title:'BoardPilot',version:'0.6.0'},capabilities:{experimentalApi:false}})
+    await this.request('initialize',{clientInfo:{name:'boardpilot',title:'BoardPilot',version:clientVersion},capabilities:{experimentalApi:false}})
     this.send({method:'initialized'})
     return this.account()
  }

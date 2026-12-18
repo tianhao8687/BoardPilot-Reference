@@ -1,4 +1,5 @@
-import {LocalOutcome} from './Outcomes'
+import {DialogMenu} from './DialogTurn'
+import {LocalOutcome,ExplicitTotal} from './Outcomes'
 import {Materials} from './Materials'
 import {engineeringText} from '../core/request.mjs'
 import {PinLink,EvidenceLink,Citation} from './Inspection'
@@ -264,8 +265,7 @@ function Turn({t}){
     {t.estimateWarning?<div className="dCaution" role="status">
       <b>历史核算已暂停</b> · {t.estimateWarning}
       <p>原记录为 {r.calculation.quantity} {r.calculation.unit}，仅供核查。</p>
-      {group.turns.some(v=>v.correctionOf===t.id)?'已另存重算结果。':t.correction&&
-        <button type="button" className="dOutline" onClick={()=>manage('recalculateEstimate',{turn:t.id})}>按原话重算为 {t.correction.quantity} {t.correction.unit}</button>}
+      {group.turns.some(v=>v.correctionOf===t.id)?'已另存重算结果。':<ExplicitTotal turn={t}/>}
     </div>:r&&<div className="dProse">
       {stale?<p className="bpOutdated">历史核对结果，工程输入已变化。请重新核对。</p>:<LocalOutcome turn={t}/>}
       {!stale&&(r.needSignals||r.needQuote)&&<Materials r={{id:t.id,plan:{...r.plan,source:t.text,supply:r.purchase},turn:t}}/>}
@@ -368,6 +368,14 @@ export function Composer(){
   const {ui,group,edit,send,pop,stage,composer,follow,flush,focusInput}=useDesk()
   const [menu,M]=useState(''),[waiting,W]=useState(false),[composing,C]=useState(false)
   const root=useRef(),sending=useRef(false)
+  const {assignments:a}=useDesk()
+  const remote=ui.model==='codex',c=a.dialog
+  const [authorization,permit]=useState(null)
+  const chooseCodex=(connection,fresh)=>{
+    edit({model:'codex'})
+    permit({session:connection.session,fresh,previous:connection.previous})
+    M('');focusInput()
+  }
   const selectionKey=JSON.stringify([p.id,group.thread.id])
   const cursors=desk.current.draftCursors??=new Map()
   useLayoutEffect(()=>{
@@ -381,7 +389,7 @@ export function Composer(){
       if(cursors.size>48)cursors.delete(cursors.keys().next().value)
     }
   },[selectionKey])
-  const text=engineeringText(ui.draft).replace(/(?:不要|不得|禁止|不准|无需|不用|不|别)(?:再)?(?:改板|改固件|外发|发送|写入|上传|下单|烧录|移动|申请改板)/g,'')
+  const text=remote?'':engineeringText(ui.draft).replace(/(?:不要|不得|禁止|不准|无需|不用|不|别)(?:再)?(?:改板|改固件|外发|发送|写入|上传|下单|烧录|移动|申请改板)/g,'')
   const protectedRequest=/codex|workbuddy|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
   const installed=planners.filter(x=>x.installed)
   const model=installed.find(x=>x.id===ui.model)
@@ -403,6 +411,17 @@ export function Composer(){
   async function issue(op){
     if(waiting||busy||sending.current||!ui.draft.trim()||composing)return
     if(op!=='note'&&missing)return toast('引用属于旧图纸，请移除后重新选择。',true)
+    if(op==='send'&&remote){
+      if(!c?.ready||authorization?.session!==c.session||ui.refs.length||c.active||c.needsNew&&!authorization.fresh)return M('dialog')
+      if(authorization.fresh&&authorization.previous!==c.previous)return M('dialog')
+      M('');sending.current=true;W(true)
+      try{
+        const ok=await a.act('sendDialog',{session:c.session,provider:'codex',previous:c.previous,alias:c.alias,fresh:authorization.fresh,consent:true})
+        if(ok){permit({session:c.session,fresh:false});focusInput()}
+        else{toast('未确认发送。请查看原记录或连接，工作台不会自动重发。',true);M('dialog')}
+      }finally{sending.current=false;W(false)}
+      return
+    }
     if(op==='send'){
       if(protectedRequest){M('');return pop('assignment')}
       if(model)return M('grant')
@@ -423,13 +442,15 @@ export function Composer(){
         <button onClick={()=>{M('');open('intake')}}><FileInput size={16}/>读取嘉立创工程</button>
         <button onClick={()=>{M('');open('dispatch',{goal:ui.draft})}}><ClipboardList size={16}/>手动派发任务</button>
       </>}
+      {menu==='dialog'&&<DialogMenu choose={chooseCodex} close={()=>M('')}/>}
       {menu==='model'&&<>
         <strong>本轮处理方式</strong>
-        <button onClick={()=>{edit({model:''});M('');focusInput()}}>本机核对 · 回车即查 {!ui.model&&<Check size={14}/>}</button>
+        <button onClick={()=>M('dialog')}>Codex 对话 · 预览 {remote&&<Check size={14}/>}</button>
+        <button onClick={()=>{permit(null);edit({model:''});M('');focusInput()}}>本机核对 · 回车即查 {!ui.model&&<Check size={14}/>}</button>
         <button disabled={missing} onClick={()=>{M('');pop('assignment')}}><ClipboardList size={15}/>委托</button>
         <button disabled={!ui.draft.trim()} onClick={()=>issue('note')}><NotebookPen size={15}/>保存为本机笔记</button>
         <button onClick={()=>M('safety')}><ShieldCheck size={14}/>写入前确认</button>
-        {ui.model&&!model&&<p role="alert">原选模型不可用。请明确选择处理方式，未改派。</p>}
+        {ui.model&&!model&&!remote&&<p role="alert">原选模型不可用。请明确选择处理方式，未改派。</p>}
         {planners.map(m=><button key={m.id} disabled={!m.installed} onClick={()=>{M('');edit({model:m.id})}}>{m.name} · {m.installed?'只读拆分':'未安装'}{model?.id===m.id&&<Check size={14}/>}</button>)}
         <button onClick={()=>{M('');pop('settings')}}>连接与资料 <ChevronRight size={14}/></button>
       </>}
@@ -462,12 +483,12 @@ export function Composer(){
     <div className="dBar">
       <Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>
       <span className="dGrow"/>
-      <button className="bpMode" title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
-        {protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
-      <button className="dSend" aria-label={protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
+      <button className="bpMode" aria-label={remote?'切换接收者，当前为 Codex':undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
+        {remote?'发给 Codex':protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
+      <button className="dSend" aria-label={remote?'发给 Codex':protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
-  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
+  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?'Codex · 只发正文 · 可能耗费额度':'Codex · 需确认连接') :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':ui.draft||ui.refs.length?'草稿保存在本机':'仅本地草稿 · 未调用模型'}</span>
     <span>{p.slot||p.board} / Rev.{p.rev} · {p.kit?'练习板':p.g?.readOnly?'只读':p.variant}</span></div>
   </div>
 }

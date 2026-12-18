@@ -1,0 +1,96 @@
+// Ordinary text uses the existing command, outbox, attempt and grant ledger.
+// Provider content stays on the identity-guarded attempt. No engineering role,
+// parser, board prompt, file name, draft sibling or approval is inferred here.
+import {check} from '../../core/sources.mjs'
+import {id,now} from '../store.mjs'
+import {threadStamp,readThreads} from '../threads.mjs'
+import {body,event,findAttempt,storeAttempt,storeItem} from './ledger.mjs'
+import {currentCodex} from './account-view.mjs'
+import {jsonHash,snapshot} from './facts.mjs'
+
+const busy=new Set(['queued','paused','sending','running','stopping','unknown'])
+const changed='STALE_ATTEMPT · 原会话或账号已改变。请刷新，核对原记录。'
+const denied='SCOPE_DENIED · 仅允许明确选择的 Codex 收到本轮正文。'
+export function dialogKey(p,r){
+  return jsonHash([threadStamp(p),r.thread,r.dialog,r.id])
+}
+function latest(db,p,thread){
+  const count=db.data.requests.countInThread(p.id,thread).n
+  if(!count)return
+  const r=db.data.requests.inbox(p.id,thread,count).map(body).find(x=>x.dialog)
+  if(!r)return
+  const j=findAttempt(db,p.id,r.dialog.attempt)
+  check(j.dialog&&r.id===j.request&&j.thread===thread&&j.requirement===r.dialog.item,changed)
+  return {j,r}
+}
+export function dialogStatus(db,p,thread,enabled){
+  const host=body(db.data.providers.profile('codex'))
+  const account=currentCodex(db)
+  const ready=!!(enabled&&host?.alias&&account&&account===host.account&&host.model&&host.version)
+  const reason=!enabled?'普通对话预览未启用。仅可在允许外发的独立实例中开启。':
+    !ready?'尚未确认 Codex 账号、版本和模型，请重新检测连接。':''
+  const current=ready?jsonHash([account,host.version,host.model,host.reasoningEffort||null]):null
+  const pair=thread&&latest(db,p,thread)
+  const j=pair?.j
+  const active=!!j&&busy.has(j.state)
+  const same=ready&&j&&j.account===account&&j.dialog.profile===current&&dialogKey(p,pair.r)===j.input
+  const resumable=!!(same&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
+  const session=ready?jsonHash(['dialog-v1',current,host.at,p.id,thread,threadStamp(p)]):null
+  return {enabled,ready,reason,session,alias:ready?host.alias:null,model:ready?host.model:null,
+    effort:ready?host.reasoningEffort||null:null,version:ready?host.version:null,
+    previous:j?.id||null,active,resumable,needsNew:!!j&&!active&&!resumable,
+    mode:'text',status:j?.state||null,request:j?.request||null}
+}
+export function startDialog(db,p,d,enabled){
+  const {thread,version,text}=d
+  check(d.consent===true&&d.provider==='codex'&&typeof d.fresh==='boolean',denied)
+  check(typeof text==='string'&&text.trim().length&&text.length<=4000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text),denied)
+  check(db.option('current')===p.id&&db.option('thread:'+p.id)===thread&&db.data.threads.openKind(p.id,thread),
+     'SCOPE_DENIED · 请回到当前工程与原对话。')
+  const s=dialogStatus(db,p,thread,enabled)
+  check(s.ready,'AUTH_REQUIRED · '+s.reason)
+  check(s.session===d.session&&s.previous===d.previous&&s.alias===d.alias,changed)
+  check(!s.active,'CALL_UNKNOWN · 请等待原轮结束，或先核对原记录。')
+  check(d.fresh||!s.needsNew,'AUTH_REQUIRED · 不能恢复先前范围。请明确选择开启空白会话。')
+  const t=readThreads(db,p,{thread}).thread
+  check(t.id===thread&&t.version===version&&t.ui.draft===text&&t.ui.model==='codex','STALE_BASE · 发送前草稿或接收者已改变。')
+  check(!t.ui.refs.length,'SCOPE_DENIED · 纯文字对话不附工程资料，请先移除引用。')
+  const account=currentCodex(db),parent=s.resumable&&!d.fresh?findAttempt(db,p.id,s.previous):null
+  const request=id(),item=id(),attempt=id(),at=now(),base=snapshot(p)
+  const label='Codex 文字对话'
+  const row={key:'dialog',role:'dialog',provider:'codex',title:label,required:false,dependencies:[],state:'active'}
+  const dialog={v:1,item,attempt,revision:p.rev,board:p.board,variant:p.variant,mode:'text'}
+  const plan={source:label,requirements:[row],constraints:[],unknown:[],preview:true}
+  const r={id:request,project:p.id,thread,seq:p.seq,at,baseline:base,refs:[],scope:{},selected:'',plan,dialog}
+  const input=dialogKey(p,r),context={text}
+  const profile=jsonHash([account,s.version,s.model,s.effort])
+  const j={id:attempt,request,requirement:item,project:p.id,thread,provider:'codex',role:'dialog',epoch:1,
+    created:at,account,input,baseline:base.id,state:'queued',accept:true,cost:null,context,contextHash:jsonHash(context),
+    workspace:parent?.workspace||id(),remote:parent?.remote||null,parentTurn:parent?.turn||null,turn:null,timeout:150000,
+    dialog:{v:1,command:d.requestId,profile,session:s.session,requestedModel:s.model,effort:s.effort,host:s.version,
+      previous:parent?.id||null,instance:id(),scope:'text'}}
+  db.data.requests.create(request,p.id,thread,base.id,at,r)
+  storeItem(db,{...row,id:item,project:p.id,request,epoch:1,budget:1,input})
+  storeAttempt(db,j)
+  db.data.grants.issue(id(),p.id,attempt,j.contextHash,new Date(Date.now()+300000).toISOString())
+  db.data.queue.enqueue(attempt,'queued',at)
+  const saved=db.data.threads.finishPlan(at,label,thread,version)
+  check(saved.changes===1,'STALE_BASE · 草稿已改变。')
+  event(db,p.id,request,attempt,'dialog.enqueued',{thread,provider:'codex',scope:'text',continued:!!parent,epoch:1})
+  return {thread,request,item,attempt,epoch:1,version:version+1}
+}
+export function authorizedDialog(db,p,j,enabled){
+  if(!enabled||!j.dialog||!j.accept||j.account!==currentCodex(db)||!db.data.threads.openKind(p.id,j.thread))return false
+  const s=dialogStatus(db,p,j.thread,enabled)
+  return s.session===j.dialog.session&&s.previous===j.id&&s.ready&&s.model===j.dialog.requestedModel&&
+    s.version===j.dialog.host&&j.contextHash===jsonHash(j.context)
+}
+export function finishDialog(j,t,raw){
+  check(j.message?.item&&j.message.thread===j.remote&&j.turn&&j.message.turn===j.turn,
+    'VERIFY_FAILED · 回答缺少本轮消息标识。')
+  check(typeof raw==='string'&&raw.trim()&&raw.length<=160000,'VERIFY_FAILED · 回答为空或超过长度限制。')
+  j.answer=raw
+  j.message.hash=j.receiveHash
+  t.state='answered'
+  t.reason='仅为对话回复。未核实工程、改板或批准任何操作。'
+}

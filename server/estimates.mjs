@@ -23,8 +23,16 @@ export function lastEvidence(db,p,thread){
   for(let i=turns.length-1;i>=0;i--){
     const t=body(turns[i]),offers=t.reply?.purchase?.rows
     if(!offers?.length&&(!t.reply?.estimateIssue?.ref||/装配板数未知|换算后超出/.test(t.reply.estimateIssue.message)))continue
-    previous={turn:t,offers:offers||[],at:t.at,source:t.reply?.calculation?.work}
-    break
+    // A free-text comparison is read-only. It cannot displace an adopted
+    // quantity, even if the model or a later calculation suggests a new lot.
+    if(t.reply?.calculation&&!t.adoption&&!t.choiceOf&&!literalTrial(t.text,estimateIntent(t.text,t.refs)))continue
+    const record={turn:t,offers:offers||[],at:t.at,source:t.reply?.calculation?.work}
+    if(!previous)previous=record
+    if(t.adoption){
+      if(t.reply.calculation?.ref===previous.offers[0]?.ref)previous=record
+      break
+    }
+    if(!t.reply?.calculation||!t.reply.calculation.prior)break
   }
   if(!db.data.schema.agendaCapabilities().ledger)return previous
   const record=db.data.requests.lastCalculation(p.id,thread)
@@ -117,9 +125,25 @@ function optionsFor(intent,previous){
   return {choices,pair,message:pair?'这 '+amounts[0].quantity+' '+choices[0].unit+' 要和之前的 '+prior[choices[0].index].quantity+' '+choices[0].unit+' 一起算吗？':conflict?'正文和主动引用不一致，请确认本次物料。':
     refs.length>1?'有多个物料，请确认这次算哪一个。':'有多个批量，请确认本次要算或对比的批次。'}
 }
+// Only a literal, single arithmetic expression is safe as a local shortcut.
+// Other phrases can be sent verbatim to a selected agent or tried as a total.
+// This test does NOT authorize a plan, even if the expression is unambiguous.
+export function literalTrial(text,intent){
+  if(!intent?.amounts.length)return true
+  const v=text.normalize('NFKC').replace(/\s/g,'')
+  if(intent.mentions.length){
+    // Allow a material and one explicit total in a plain lookup only.
+    const fields=v.toUpperCase().replace(/[A-Z]{1,7}\d+[A-Z]?/g,'#')
+    if(fields.replace(/#|[?。!:,、;]|数量|还|查询|准备|看看|查|看|按|做|核对|本机|本地|批量|试算|核算|生产|需|共|要|算|买|物料|板子|多少|缺料|库存|的|还缺|缺口|缺|颗|报价|套|片|整拼|块板|块|板|台|呢|吗|[0-9]/g,''))return false
+    return intent.amounts.length===1&&intent.amounts[0].operation==='total'
+  }
+  if(intent.amounts.some(a=>a.operation==='ask'))return true
+  return /^(?:如果|那|那么|这次)?(?:再)?(?:改成|改到|换成|算|按|加|加到|增加|增至|增加至|减|减少|减到|少做|多做|追加|做)?\d[\d,]*(?:块板|块|板|片|台|套|整拼|颗)?(?:呢|吗)?[?。!]*$/.test(v)
+}
 export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null,context=null){
   const intent=estimateIntent(text,refs)
   if(!intent)return null
+  if(!literalTrial(text,intent))return fail('未改批量。请点原缺口，在试算框输入明确总数。未计损耗。')
   const previous=context?context.previous:lastEvidence(db,p,thread)
   // A first question can still use the viewer. Later quantities belong to
   // the verified calculation even if the user has been inspecting the PCB.
@@ -225,7 +249,7 @@ export function verifyEstimate(db,p,thread,turn,stamp,memo=new Map()){
       jsonHash(fresh.prior)===jsonHash(c.prior)&&(!c.words||fresh.step===c.step)&&
       !plan.supply?.error&&plan.supply?.total===1&&plan.requirements.length===1&&
       plan.requirements[0].role==='procurement'&&plan.requirements[0].provider==='local',invalidEstimate)
-    const record={plan,estimate:{turn:key,proof:c.proof,prior:c.prior,ref:c.ref,quantity:c.quantity,unit:c.unit}}
+    const record={plan,adopted:!!t.adoption,estimate:{turn:key,proof:c.proof,prior:c.prior,ref:c.ref,quantity:c.quantity,unit:c.unit}}
     first??=record
     if(previous?.turn?.reply?.calculation&&(c.prior||c.continued))key=previous.turn.id
     else key=null
@@ -234,16 +258,11 @@ export function verifyEstimate(db,p,thread,turn,stamp,memo=new Map()){
   memo.set(turn,first)
   return first
 }
-export function correctedEstimate(db,p,thread,t,stamp){
-  const {calc,previous}=replay(db,p,thread,t,stamp)
-  check(calc?.calculation&&!t.choiceOf,'请写明新总量重新核算。')
-  if(previous?.turn?.reply?.calculation)verifyEstimate(db,p,thread,previous.turn.id,stamp)
-  return calc
-}
 export function planWarning(db,p,req,stamp){
   if(!req.estimate)return ''
   try{
     const verified=verifyEstimate(db,p,req.thread,req.estimate.turn,stamp)
+    check(verified.adopted,'原记录没有明确采用总批量，请输入总数重新试算。')
     check(jsonHash(req.estimate)===jsonHash(verified.estimate)&&req.plan.source===verified.plan.source&&
       jsonHash(req.plan.supply)===jsonHash(verified.plan.supply),invalidEstimate)
     return ''
@@ -256,10 +275,7 @@ export function annotateEstimates(db,p,thread,turns,stamp){
     try{verifyEstimate(db,p,thread,t.id,stamp,memo)}
     catch(e){
       t.estimateWarning=e.message||invalidEstimate
-      try{
-        const c=correctedEstimate(db,p,thread,t,stamp).calculation
-        t.correction={quantity:c.quantity,unit:c.unit,gap:c.gap,ref:c.ref}
-      }catch{}
+      if(t.reply.calculation.unit==='块板')t.needsTotal=true
     }
   }
 }

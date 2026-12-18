@@ -1,4 +1,4 @@
-import {resolveEstimate,estimateText,sourceIssue,evidenceById,lastEvidence,verifyEstimate,annotateEstimates,correctedEstimate} from './estimates.mjs'
+import {resolveEstimate,estimateText,sourceIssue,evidenceById,lastEvidence,verifyEstimate,annotateEstimates} from './estimates.mjs'
 import {checkedPin} from './references.mjs'
 import {requestedBus} from '../core/signal-scope.mjs'
 import {extractFacts,jsonHash} from './agents/facts.mjs'
@@ -309,13 +309,20 @@ function fixEstimate(db,p,d){
   const turns=db.data.threads.history(thread).map(v=>JSON.parse(v.body))
   const old=turns.find(t=>t.id===d.turn)
   check(old?.reply?.calculation&&old.basis===stamp(p),'原核算的依据已变化。')
-  const done=turns.find(t=>t.correctionOf===old.id)
+  const n=boardCount(d.quantity),ref=old.reply.calculation.ref
+  check(n&&typeof d.quantity==='string'&&d.confirm===true&&old.reply.calculation.unit==='块板'&&/^[A-Z]{1,7}\d+[A-Z]?$/.test(ref),
+    '请在原记录下填写并确认总板数。')
+  const text=estimateText({quantity:n,ref,unit:'块板'})
+  const calc=resolveEstimate(db,p,thread,text,[],stamp(p),null,{previous:null})
+  const offer=calc?.plan?.supply?.rows?.[0]
+  check(calc?.calculation?.quantity===n&&offer.ref===ref&&offer.file===old.reply.calculation.file&&
+    offer.rows[0].line===old.reply.calculation.line&&!sourceIssue(db,p,thread,{turn:old},old.reply.purchase.rows[0],stamp(p)),
+    calc?.issue||'原报价或装配条件已改变，请重查当前资料。')
+  const adoption=jsonHash(['explicit',thread,old.id,n,calc.calculation.proof,stamp(p)])
+  const done=turns.find(t=>t.adoption===adoption)
   if(done)return done.id
-  const {text,refs,selected}=old
-  assertThreadRefs(db,p,refs)
-  const fresh=correctedEstimate(db,p,thread,old,stamp(p))
-  const reply=answer(db,p,thread,text,refs,selected,null,fresh)
-  return append(db,p,thread,{kind:'check',text,refs,selected,correctionOf:old.id,reply})
+  const reply=answer(db,p,thread,text,[],ref,null,calc)
+  return append(db,p,thread,{kind:'check',text,refs:[],selected:ref,correctionOf:old.id,adoption,reply})
 }
 function clarification(db,p,t,text){
   const last=db.data.threads.history(t.id).at(-1)

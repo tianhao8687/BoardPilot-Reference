@@ -1,5 +1,5 @@
 import {review,progress,livePhase} from '../core/findings.mjs'
-import {AssignmentOutcome,Concern,taskStatus,focusTask,StockLines,Findings,usePriceClock} from './Outcomes'
+import {ExplicitTotal,AssignmentOutcome,Concern,taskStatus,focusTask,StockLines,Findings,usePriceClock} from './Outcomes'
 import {requirements,engineeringText} from '../core/request.mjs'
 import {PinLink,EvidenceLink,ObjectDetail} from './Inspection'
 import {Materials} from './Materials'
@@ -11,6 +11,7 @@ import{ArrowRight,CalendarCheck2,Check,CircleCheck,Clock,Copy,FileCode2,History,
 import{useDesk,HeaderRow,Icon,Ref}from'./Studio'
 import{useApp,stamp,short}from'./shared'
 import './assignments.css'
+import {DialogTurn,DialogQueue} from './DialogTurn'
 import {PinAssignment,PinQueueRow} from './PinReview'
 
 const names={eda:'嘉立创专业版',qwen:'Qwen3 · 本机',phi:'Phi4 · 本机',auto:'按原文分工',local:'本机规则',codex:'Codex',workbuddy:'WorkBuddy',human:'工程师本人','workbuddy-cloud':'WorkBuddy 云端','workbuddy-local':'WorkBuddy 本机'}
@@ -85,7 +86,7 @@ export function useAssignments(store,active){
     if(op==='interrupt'||op==='withdraw')stop(fields.attempt)
     const ctx=ref.current
     try{
-      const answer=op==='plan'?await store.send('plan',{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
+      const answer=['plan','sendDialog'].includes(op)?await store.send(op,{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
       if(!ctx.active)return
       if(['probe','wbAuth','lockCodex'].includes(op)){
          ctx.cursor=0;ctx.events=[]
@@ -532,13 +533,14 @@ function Brief({r}){
 }
 export function Assignment({r,Purchase}){
  const {assignments:a,follow,edit,ui,focusInput,locate,group,manage}=useDesk()
+ if(r.dialog)return <DialogTurn r={r}/>
  if(r.pinReview)return <PinAssignment r={r} HistoryLog={HistoryLog}/>
  if(r.estimateWarning){
    const prior=group.turns.find(t=>t.id===r.estimate.turn)
    return <article className="dTurn waAssignment" data-request={r.id}>
      <div className="dRequest">{r.plan.source}</div>
      <p className="dCaution">历史计划已拦截 · {r.estimateWarning}</p>
-     {prior?.correction&&<button className="dOutline" onClick={()=>manage('recalculateEstimate',{turn:prior.id})}>按原话重算为 {prior.correction.quantity} {prior.correction.unit}</button>}
+     <ExplicitTotal turn={prior}/>
      <details className="bpRecords"><summary>查看原记录</summary>
        <p>{prior?.text}</p>{r.items.map(t=><p key={t.id}>{t.title} · {t.attempts.length} 次运行记录 · {t.state}</p>)}
      </details>
@@ -755,10 +757,10 @@ export function WorkQueue({records=false}){
       {value?.list.map(r=><div key={r.id} className="waQueueRow" data-queue={r.id}>
         <div className="dRow"><small>{r.title}　·　{stamp(r.at)}</small><span className="dGrow"/>{r.archived===1&&<small>已归档</small>}</div>
         <b>{r.original}</b>{r.successor&&<small>已接续 · 原委托保留历史</small>}
-        {r.pinReview?<PinQueueRow r={r} locate={locate} onChange={()=>R(n=>n+1)}/>:
+        {r.dialog?<DialogQueue r={r} locate={locate}/>:r.pinReview?<PinQueueRow r={r} locate={locate} onChange={()=>R(n=>n+1)}/>:
           r.estimateWarning?<p className="dCaution">历史计划已拦截 · {r.estimateWarning}</p>:
           <QueueTasks {...{r,filter,locate,interrupt}} busy={busy||a.busy} peek={q=>showQuote({...q,seq:p.seq,project:p.id})}/>}
-        <button className="dLink" onClick={()=>locate(r,r.archived?r.tasks.find(v=>v.state!=='verified')?.id:null)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>
+        {!r.dialog&&<button className="dLink" onClick={()=>locate(r,r.archived?r.tasks.find(v=>v.state!=='verified')?.id:null)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>}
       </div>)}
       {(offset>0||value?.more)&&<div className="dActions">
         <button className="dLink" disabled={!offset} onClick={()=>O(n=>Math.max(0,n-30))}>上一页</button>

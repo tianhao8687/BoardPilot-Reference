@@ -28,7 +28,8 @@ export function fromEstimate(db,p,d,init){
     db.option('current')===p.id&&db.option('thread:'+p.id)===d.thread&&db.data.threads.openKind(p.id,d.thread),
     'SCOPE_DENIED · 请回到本工程的原对话并确认批量。')
  const basis=threadStamp(p)
- const {plan,estimate}=verifyEstimate(db,p,d.thread,d.turn,basis)
+ const {plan,estimate,adopted}=verifyEstimate(db,p,d.thread,d.turn,basis)
+ check(adopted,'SCOPE_DENIED · 只读试算不能直接建单，请先核对并采用明确总数。')
  const existing=db.data.requests.byEstimate(p.id,d.thread,d.turn)
  if(existing){
    const issue=planWarning(db,p,findReq(db,p.id,existing.id),basis)
