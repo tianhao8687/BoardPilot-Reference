@@ -3,6 +3,7 @@ import {ArrowLeft,ChevronLeft,ChevronRight,FileCode2} from 'lucide-react'
 import {useApp} from './shared'
 import {useDesk,Icon,fmt} from './Studio'
 import './inspection.css'
+import {PinAction,PinProgress} from './PinReview'
 
 // Keep a peek out of the saved thread state. Closing it must not change the source selection.
 export function useInspection(group,reader){
@@ -65,19 +66,32 @@ export function useInspection(group,reader){
     const next={scope,items,index,token,trigger,depth:trail.current.length,view,mode,prior}
     display(next)
     try{
-      const value=await api('inspectReference',p.id,p.seq,{
+      const record=pointer.kind==='review'?await api('work',p.id,p.seq,{
+        v:1,op:'pinRecord',requestId:crypto.randomUUID(),...pointer.target
+      }):null
+      if(record&&(['request','item','epoch','attempt','thread'].some(k=>record[k]!==pointer.target[k])||
+          record.thread!==group.thread.id||record.value?.citation?.proof!==record.ref?.proof))
+        throw Error('原任务或复核轮次不符，请核对原记录。')
+      const value=record?record.value:await api('inspectReference',p.id,p.seq,{
         ...pointer,thread:group.thread.id,project:p.id,board:p.board,revision:p.rev,variant:p.variant,
         stamp:group.stamp,doc:p.g?.doc??null
       })
       if(token!==serial.current)return
-      if(value.project!==p.id||value.thread!==group.thread.id||value.stamp!==group.stamp||value.kind!==pointer.kind)
+      if(value.project!==p.id||value.thread!==group.thread.id||value.stamp!==group.stamp||value.kind!==(record?'pins':pointer.kind))
         throw Error('当前工程或对话已变化，请重新核对。')
-      display({...next,value})
+      display({...next,value,record})
     }catch(e){
       if(token===serial.current)display({...next,error:e.message.replace(/^[A-Z_]+ · /,'')})
     }
   }
-  return {entry,inspect,back,dismiss,isCurrent:token=>token===serial.current,capture,restore,original:()=>origin.current?.view,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
+  function record(trigger,target){
+    return inspect(trigger,[{kind:'review',target,key:'复核记录'}])
+  }
+  function track(result){
+    if(!entry||entry.token!==serial.current||result.thread!==group.thread.id)return
+    display({...entry,record:result})
+  }
+  return {entry,inspect,record,track,back,dismiss,isCurrent:token=>token===serial.current,capture,restore,original:()=>origin.current?.view,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
 }
 
 function ownerOf(turn,task){
@@ -160,6 +174,7 @@ function PinActions({value,token}){
   return <div className="ixChosen" data-proof={r.proof}>
     <strong>{r.label}</strong>
     <button type="button" disabled={saving} className="dOutline" onClick={carry}>{saving?'正在核对…':'带回草稿'}</button>
+    <PinAction selection={r}/>
   </div>
 }
 export function InspectionHeader(){
@@ -195,6 +210,7 @@ export function InspectionHeader(){
         <span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>
       </div>}
     {value?.citation&&<PinActions key={token} value={value} token={token}/>}
+    {value?.citation&&<PinProgress selection={value.citation}/>}
     {pinned&&<div className="bpPinned">已固定原视野，图中选区保持不变。<button className="dLink" onClick={()=>edit({pinned:false})}>取消固定并定位</button></div>}
   </header>
 }

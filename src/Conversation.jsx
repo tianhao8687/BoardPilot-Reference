@@ -167,7 +167,7 @@ function Intro(){
     :kind==='signal'?(p.index?'核对所选图页和器件对应关系':(sensor?'核对 '+sensor.ref+' 的信号、测试点与固件引脚':'对照当前图页上的网络和测试点'))
     :kind==='procurement'?'按 '+p.lot+' 套核算 '+p.ref+' 的缺料和替代成本'
     :p.plan.source
-  return <section className="dTurn">
+  return <section className="dTurn" data-summary={group.thread.id}>
     {prompt&&<div className="dRequest" title={kind==='layout'?'工程任务原文':'依据当前工程整理的任务范围'}>{prompt}</div>}
     <Tasks items={jobs} caption={jobs.length+' 项工程任务 · '+jobs.filter(t=>t.result&&!['superseded','failed'].includes(t.state)).length+' 项有结果'}/>
     <div className="dProse">

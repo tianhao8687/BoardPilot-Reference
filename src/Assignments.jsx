@@ -11,12 +11,14 @@ import{ArrowRight,CalendarCheck2,Check,CircleCheck,Clock,Copy,FileCode2,History,
 import{useDesk,HeaderRow,Icon,Ref}from'./Studio'
 import{useApp,stamp,short}from'./shared'
 import './assignments.css'
+import {PinAssignment,PinQueueRow} from './PinReview'
 
 const names={eda:'嘉立创专业版',qwen:'Qwen3 · 本机',phi:'Phi4 · 本机',auto:'按原文分工',local:'本机规则',codex:'Codex',workbuddy:'WorkBuddy',human:'工程师本人','workbuddy-cloud':'WorkBuddy 云端','workbuddy-local':'WorkBuddy 本机'}
 const status={planned:'待执行',paused:'已暂停',queued:'排队中',active:'运行中',verified:'核验通过',checking:'待复核',blocked:'待处理',stale:'已失效',returned:'已返回',superseded:'仅归档',cancelled:'已取消',stopping:'等待中断回执',unknown:'主机状态未知',sending:'正在连接',running:'执行中',interrupted:'已中断',failed:'执行失败',rejected:'核验未过'}
 const empty={list:[],events:[],lastSeq:0,providers:[]}
 export function useAssignments(store,active){
- const {p,api,toast,load,refreshAgenda}=useApp()
+ const {p,api,toast,load,refreshAgenda,desk}=useApp()
+ const [stopping,stop]=useState(null)
  const [value,V]=useState(empty),[busy,B]=useState(''),[warn,W]=useState('')
  const thread=store.group?.thread.id, key=[p.id,thread,p.seq].join('/')
  const ref=useRef({}),lock=useRef(false),jump=useRef(null)
@@ -47,6 +49,10 @@ export function useAssignments(store,active){
            if(!card)return
            if(selected.item&&Array.from(card.querySelectorAll('[data-item]')).some(el=>el.dataset.item===selected.item)){
               focusTask(card,selected.item)
+              if(selected.record&&selected.record.thread===thread){
+                const trigger=card.querySelector('.ixLink')
+                desk.current.pinRecord?.(trigger,selected.record)
+              }
            }else{
              card.scrollIntoView({block:'start'})
              card.querySelector('button')?.focus({preventScroll:true})
@@ -67,13 +73,16 @@ export function useAssignments(store,active){
     W('');refresh(ctx)
     const visible=()=>{if(!document.hidden)refresh(ctx)}
     const notice=e=>{if(e.key==='boardpilot.access.changed'){ctx.events=[];ctx.cursor=0;V(empty);refresh(ctx)}}
+    const online=()=>refresh(ctx)
+    window.addEventListener('online',online)
     document.addEventListener('visibilitychange',visible)
     window.addEventListener('storage',notice)
-    return()=>{ctx.active=false;clearTimeout(ctx.timer);clearTimeout(ctx.expires);document.removeEventListener('visibilitychange',visible);window.removeEventListener('storage',notice)}
+    return()=>{window.removeEventListener('online',online);ctx.active=false;clearTimeout(ctx.timer);clearTimeout(ctx.expires);document.removeEventListener('visibilitychange',visible);window.removeEventListener('storage',notice)}
  },[key,active])
  async function act(op,fields={}){
     if(lock.current)return
     lock.current=true;B(op);W('')
+    if(op==='interrupt'||op==='withdraw')stop(fields.attempt)
     const ctx=ref.current
     try{
       const answer=op==='plan'?await store.send('plan',{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
@@ -98,15 +107,15 @@ export function useAssignments(store,active){
         try{localStorage.setItem('boardpilot.access.changed',crypto.randomUUID())}catch{}
       }
       if(ctx.active){toast(e.message,true);W(e.message);if(e.message.includes('STALE_BASE'))await load(p.id);else await refresh(ctx)}
-    }finally{lock.current=false;B('')}
+    }finally{lock.current=false;stop(null);B('')}
  }
  const data=value.key===key?value:empty
- function target(thread,request,item){
-   jump.current={thread,request,item}
+ function target(thread,request,item,record){
+   jump.current={thread,request,item,record}
    if(ref.current.key===key)refresh()
  }
  function earlier(){ref.current.limit=Math.min(300,ref.current.limit+40);return refresh()}
- return {...data,target,earlier,act,busy,warn,remote,refresh:()=>refresh(),latest:data.events.findLast(e=>e.kind!=='delta')?.seq||0}
+ return {...data,target,earlier,act,busy,stopping,warn,remote,refresh:()=>refresh(),latest:data.events.findLast(e=>e.kind!=='delta')?.seq||0}
 }
 function channel(v){
  if(v?.status==='ready')return '检测通过 · '+(v.alias||'已登录')
@@ -351,7 +360,7 @@ function Authorize({t,run,prior}){
     </div></>}
  </div>
 }
-const eventNames={'workbuddy.progress':'WorkBuddy 状态更新','workbuddy.acp.permission':'云端请求权限','workbuddy.confirmed':'处理外部确认','workbuddy.pc.sent':'消息已提交','workbuddy.acp.loaded':'云任务已加载','workbuddy.acp.end':'云任务结束','attempt.queued':'加入队列','dispatch.start':'开始派发','host.bound':'主机绑定','turn/started':'轮次开始','turn.sending':'发送最小资料','item/started':'主机开始处理','item/completed':'主机已处理','turn/completed':'主机结束','turn.steer.confirmed':'主机确认追加','turn.steer.requested':'发起追加','turn.steer.rejected':'追加被拒','acceptance.withdrawn':'撤回采纳权','evidence.checked':'复算原件','local.rules':'本机规则','restart.review':'重启待核','reconcile.history':'读取主机历史','interrupt.queued':'等待主机就绪后中断'}
+const eventNames={'pin.confirmed':'授权本轮焊盘复核','reconcile.local':'本机记录已核对','workbuddy.progress':'WorkBuddy 状态更新','workbuddy.acp.permission':'云端请求权限','workbuddy.confirmed':'处理外部确认','workbuddy.pc.sent':'消息已提交','workbuddy.acp.loaded':'云任务已加载','workbuddy.acp.end':'云任务结束','attempt.queued':'加入队列','dispatch.start':'开始派发','host.bound':'主机绑定','turn/started':'轮次开始','turn.sending':'发送最小资料','item/started':'主机开始处理','item/completed':'主机已处理','turn/completed':'主机结束','turn.steer.confirmed':'主机确认追加','turn.steer.requested':'发起追加','turn.steer.rejected':'追加被拒','acceptance.withdrawn':'撤回采纳权','evidence.checked':'复算原件','local.rules':'本机规则','restart.review':'重启待核','reconcile.history':'读取主机历史','interrupt.queued':'等待主机就绪后中断'}
 function downloadTransfer(doc,kind='交接'){
  const file=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'})
  const a=document.createElement('a')
@@ -523,6 +532,7 @@ function Brief({r}){
 }
 export function Assignment({r,Purchase}){
  const {assignments:a,follow,edit,ui,focusInput,locate,group,manage}=useDesk()
+ if(r.pinReview)return <PinAssignment r={r} HistoryLog={HistoryLog}/>
  if(r.estimateWarning){
    const prior=group.turns.find(t=>t.id===r.estimate.turn)
    return <article className="dTurn waAssignment" data-request={r.id}>
@@ -576,7 +586,7 @@ export function Assignment({r,Purchase}){
  </article>
 }
 
-const category={attention:'待我确认',active:'进行中',all:'全部',closed:'已核验'}
+const category={attention:'待我确认',active:'进行中',all:'全部',closed:'已核验',results:'有结果',failed:'失败或未知',records:'复核记录'}
 function labelFor(t){
  if(t.phase==='stopping')return '等待停止回执'
  if(t.phase==='unknown')return '状态未知 · 先对账'
@@ -644,10 +654,10 @@ function QueueTasks({r,filter,busy,locate,peek,interrupt}){
      <div className="waTaskLines">{r.tasks.filter(t=>!urgent(t)).map(render)}</div></details>}
  </>
 }
-export function WorkQueue(){
+export function WorkQueue({records=false}){
  const {assignments:a,pop,choose,manage,savedVersion}=useDesk()
  const {p,run,desk,agenda,go,open,refreshAgenda,busy}=useApp(),modal=useRef()
- const initial=desk.current.inbox?.project===p.id?desk.current.inbox:null
+ const initial=records?{filter:'records'}:desk.current.inbox?.project===p.id?desk.current.inbox:null
  const [filter,F]=useState(initial?.filter||'attention'),[search,S]=useState(initial?.search||''),[offset,O]=useState(initial?.offset||0)
  const [value,V]=useState(),[problem,P]=useState(''),[refresh,R]=useState(0)
  const restore=useRef(initial?.scroll||0)
@@ -692,12 +702,12 @@ export function WorkQueue(){
    return()=>{active=false;clearTimeout(timer);window.removeEventListener('storage',notice)}
  },[p.id,p.seq,filter,search,offset,refresh])
  function clear(){V(undefined);restore.current=0;O(0)}
- async function locate(r,item){
+ async function locate(r,item,record){
    if(!Number.isInteger(await savedVersion()))return P('请先处理草稿保存冲突。')
    if(r.archived&&!await manage('restore',{thread:r.thread}))return P('请先保存草稿，再恢复原对话。')
    save()
    delete desk.current.batchReturn
-   a.target(r.thread,r.id,item)
+   a.target(r.thread,r.id,item,record)
    await choose(p.id,r.thread)
  }
  async function batch(page){
@@ -745,7 +755,8 @@ export function WorkQueue(){
       {value?.list.map(r=><div key={r.id} className="waQueueRow" data-queue={r.id}>
         <div className="dRow"><small>{r.title}　·　{stamp(r.at)}</small><span className="dGrow"/>{r.archived===1&&<small>已归档</small>}</div>
         <b>{r.original}</b>{r.successor&&<small>已接续 · 原委托保留历史</small>}
-        {r.estimateWarning?<p className="dCaution">历史计划已拦截 · {r.estimateWarning}</p>:
+        {r.pinReview?<PinQueueRow r={r} locate={locate} onChange={()=>R(n=>n+1)}/>:
+          r.estimateWarning?<p className="dCaution">历史计划已拦截 · {r.estimateWarning}</p>:
           <QueueTasks {...{r,filter,locate,interrupt}} busy={busy||a.busy} peek={q=>showQuote({...q,seq:p.seq,project:p.id})}/>}
         <button className="dLink" onClick={()=>locate(r,r.archived?r.tasks.find(v=>v.state!=='verified')?.id:null)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>
       </div>)}

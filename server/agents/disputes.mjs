@@ -35,6 +35,8 @@ function inherited(db,t,j,r){
 }
 function current(db,p,{item,attempt,req}){
  const t=JSON.parse(item),j=JSON.parse(attempt),r=JSON.parse(req)
+ // A one-pad receipt cannot authorize a bus-level firmware proposal.
+ if(r.pinReview)return
  if(!t.result?.proof||!j.accept||j.state!=='returned'||!inherited(db,t,j,r)||t.request!==r.id||
     r.project!==p.id||j.project!==p.id||j.thread!==r.thread||j.role!==t.role||j.provider!==t.provider||!j.remote||!j.turn||!j.message?.item||
     j.message.thread!==j.remote||j.message.turn!==j.turn||t.input!==j.input||j.receiveHash!==j.message.hash||jsonHash(j.raw)!==j.receiveHash||

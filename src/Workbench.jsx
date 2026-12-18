@@ -138,6 +138,7 @@ function Finder({kind,selected}){
   }
   if(['search','tools'].includes(kind)){
     if(kind==='search'||keyword){
+      if(keyword)add('records',History,'复核记录','回到原消息与焊盘',()=>pop('records'),'引脚复核 焊盘复核 任务记录 复查记录')
       add('queue',Inbox,'待处理','F8',()=>pop('queue'),'委托 停止 进行中 待我确认 未确认 待办 F8')
       add('settings',SlidersHorizontal,'连接与资料','设置',()=>pop('settings'),'模型与连接 接入 连接 模型 配置')
     }
@@ -322,6 +323,7 @@ export function Workbench({fatal}) {
   }
   useLayoutEffect(()=>{
     desk.current.anchor=assignments.target
+    desk.current.pinRecord=inspection.record
     desk.current.showPanel=k=>{delete desk.current.nextPanel;pop(k)}
     desk.current.openQueue=()=>pop('queue')
     desk.current.showCopy=expose
@@ -419,7 +421,7 @@ export function Workbench({fatal}) {
         </div>
         {connect&&<Connections/>}
       </div>
-      {overlay==='assignment'?<PlanDialog/>:overlay==='queue'?<WorkQueue/>:overlay&&<Finder key={overlay} kind={overlay} selected={selected}/>}
+      {overlay==='assignment'?<PlanDialog/>:['queue','records'].includes(overlay)?<WorkQueue records={overlay==='records'}/>:overlay&&<Finder key={overlay} kind={overlay} selected={selected}/>}
     </div>
   </Studio.Provider>
 }

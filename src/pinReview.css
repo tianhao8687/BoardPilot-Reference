@@ -1,0 +1,37 @@
+.prConsent>div{max-height:88dvh;overflow:auto;line-height:1.65;overflow-wrap:anywhere}
+.prConsent h3{font-size:17px;margin:16px 0 0}
+.prConsent p{margin:6px 0 12px}
+.prScope{background:var(--d-bg,#f7f9fc);border:1px solid var(--d-line);padding:12px 14px;border-radius:8px;display:grid;gap:6px;font-size:14px;grid-template-columns:minmax(0,1fr)}
+.prScope pre,.prTurn pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:27vh;overflow:auto;font:12px/1.5 Consolas,monospace}
+.prScope small,.prScope details,.prBy,.prActivity small,.prHistory{font-size:12px;color:var(--d-help,#526682)}
+.prScope summary,.prTurn summary,.prInbox summary{cursor:pointer}
+.prActor,.prStatus,.prActivity{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;overflow-wrap:anywhere}
+.prActor{font-size:14px;margin:14px 0 8px}
+.prActor svg{color:#17735b}
+.prStatus{font-size:14px;line-height:1.55}
+.prStatus .prRisk,.prStatus[data-phase=failed] b,.prStatus[data-phase=rejected] b{color:#a33710}
+.prStatus[data-phase=stopping] b,.prStatus[data-phase=unknown] b{color:#8e5909}
+.prStatus[data-phase=returned] b{color:#116955}
+.prProgress{padding-top:6px;font-size:13px;overflow-wrap:anywhere}
+.prProgress .prStatus{font-size:13px}
+.prProgress .dLink{min-height:27px}
+.ixChosen .dPrimary{min-height:34px;font-size:13px;padding:5px 10px}
+.prTurn>section,.prInbox{display:grid;gap:7px;grid-template-columns:minmax(0,1fr);justify-items:start;overflow-wrap:anywhere}
+.prTurn>section{border-left:3px solid #7b99bf;padding:4px 0 4px 14px}
+.prTurn>section:focus,.dTurn[tabindex="-1"]:focus{outline:2px solid #aac6f4;outline-offset:3px}
+.prTurn .dActions,.prInbox .dActions{margin:0;flex-wrap:wrap}
+.prTurn p,.prTurn .bpRecords{margin:0}
+.prTurn .ixLink{text-align:left}
+.prRows{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;margin:6px 0}
+.prRows button{justify-content:flex-start;flex-wrap:wrap;text-align:left;line-height:1.55;gap:4px 12px;min-height:36px;overflow-wrap:anywhere}
+@container (max-width:430px){
+ .prActivity{gap:2px 8px}
+ .prActivity .prStatus{gap:2px 6px}
+ .prProgress .prStatus span:last-child:not(.prRisk){font-size:12px}
+ .ixChosen strong{flex-basis:100%}
+ .ixChosen button:first-of-type{margin-left:0}
+}
+@media(max-width:520px){
+ .prConsent .dActions{flex-wrap:wrap}
+ .prConsent .dActions button,.prTurn button,.prInbox button{min-height:38px}
+}

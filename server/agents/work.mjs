@@ -1,5 +1,6 @@
 import {review,livePhase} from '../../core/findings.mjs'
 import {readSource} from '../references.mjs'
+import {previewPin,startPin,reviewRecord,assertReviewSource,localPinEngine} from './pin-review.mjs'
 import{busInputs,stageInputs,commitInputs}from'./materials.mjs'
 import {currentCodex,canSeeJob,publicAttempt,localOnly,identityNote,visibleEvent} from './account-view.mjs'
 import {summary,briefReport,confirmedPins}from'./report.mjs'
@@ -59,7 +60,8 @@ function localResult(db,p,req,item){
  }
  if(item.role==='signal'){
    const result=inspectPins(p,req.scope,req.plan)
-   return {state:result.missing.length?'blocked':'checking',result,note:result.missing.join('、')||result.scope}
+   if(req.pinReview)check(result.checks.length===1&&result.checks[0].state!=='unknown','VERIFY_FAILED · 本轮原件不再唯一对应')
+   return {state:result.missing.length?'blocked':req.pinReview?'verified':'checking',result,note:result.missing.join('、')||result.scope}
  }
  if(item.role==='layout'||item.role==='silk'){
    const valid=r.move&&!r.move.error&&!r.move.overlaps?.length
@@ -98,7 +100,8 @@ function prepare(db,p,d,buddy) {
  check(t.id===d.thread&&Number.isInteger(d.version)&&t.version===d.version,'STALE_BASE · 草稿已改变，未创建委托')
  const text=t.ui.draft.trim()
  check(text.length>0&&text.length<=2500,'请填写 1 至 2500 字的委托')
- assertThreadRefs(db,p,t.ui.refs)
+ assertThreadRefs(db,p,t.ui.refs,t.id)
+ check(!t.ui.refs.some(r=>r.type==='pin'),'SCOPE_DENIED · 请从精确焊盘引用点“请复核”，仅授权这一脚。检查整条总线前需另行选择范围。')
  const scope=netScope(p,d.scope)
  const plan=requirements(p,text,t.ui.refs,t.ui.target)
  const intent=estimateIntent(text,t.ui.refs)
@@ -133,6 +136,7 @@ function prepare(db,p,d,buddy) {
 const stateKey=(db,p,q,r)=>{
   try{
      if(['signal','layout','silk','question','review','bench'].includes(q.role)&&db.option('desktop-drift:'+p.id,null))return null
+     if(r.pinReview&&r.refs[0]?.pointer?.stamp!==threadStamp(p))return null
      if(q.role==='question')assertThreadRefs(db,p,r.refs)
      if(['layout','silk'].includes(q.role)&&r.baseline.id!==snapshot(p).id)return null
      return inputKey(p,q.role,r.scope,r.plan)
@@ -141,6 +145,7 @@ const stateKey=(db,p,q,r)=>{
 export class Work{
  constructor(db,desktop,opts={}){
    this.db=db;this.desktop=desktop;this.closed=false
+   this.pinOffline=process.env.BOARDPILOT_OFFLINE==='1'&&!opts.factory
    this.executors=new Map();this.concurrency=2;this.factory=opts.factory||((j,c)=>new CodexRun(db,j,c))
    install(db)
    this.buddy=opts.buddy||new BuddyGateway(process.env.BOARDPILOT_OFFLINE==='1'?'':process.env.BOARDPILOT_WB_GATEWAY)
@@ -150,8 +155,11 @@ export class Work{
    db.transaction(()=>{
      for(const row of db.data.attempts.interrupted()){
        const j=body(row)
-       j.accept=false;j.state=j.state==='queued'?'paused':'unknown'
-       j.reason='重启后待对账，不自动重发'
+       j.accept=false
+       if(j.review)this.retire(j)
+       j.state=j.review&&j.state==='queued'?'cancelled':j.state==='queued'?'paused':'unknown'
+       if(j.state==='cancelled')j.ended=now()
+       j.reason=j.state==='cancelled'?'重启时尚未发送，队列已取消。':'重启后待对账，不自动重发'
        storeAttempt(db,j)
        const t=findItem(db,j.project,j.requirement)
        if(t.epoch===j.epoch)storeItem(db,{...t,state:'blocked',reason:j.reason})
@@ -208,6 +216,10 @@ export class Work{
      this.permission.pending?.complete('decline')
      db.audit(p.id,'provider-lock','隐藏本机 Codex 记录。未操作外部账号或原生客户端。')
      return {locked:true}
+   }
+   if(d.op==='previewPin'||d.op==='pinRecord'){
+     check(p.seq===seq,'STALE_BASE · 请刷新工程，核对原件。')
+     return d.op==='pinRecord'?reviewRecord(db,p,d):previewPin(db,p,d,this.pinOffline)
    }
    if(d.op==='permissions')return {probe:this.permission.latest(key),text:probeText}
    if(d.op==='attach')return attach(this,p,seq,d)
@@ -275,6 +287,8 @@ export class Work{
      }
      if(d.op==='continueEstimate')return fromEstimate(db,cur,d,(row,req)=>initialize(db,cur,req,row,this.buddy))
      if(d.op==='revise')return deriveRequest(db,cur,d,(row,req)=>initialize(db,cur,req,row,this.buddy),stateKey)
+     if(d.op==='runPin')return startPin(db,cur,d,this.pinOffline,
+       (row,req)=>initialize(db,cur,req,row,this.buddy),(input,approval)=>this.create(cur,input,approval))
      if(d.op==='plan')return prepare(db,cur,d,this.buddy)
      if(d.op==='start')return this.create(cur,d)
      return this.control(cur,d,fn=>{action=fn})
@@ -294,13 +308,14 @@ export class Work{
    const offset=Number.isInteger(d.offset)&&d.offset>=0?d.offset:0
    const search=typeof d.search==='string'?d.search.trim().slice(0,80).toLowerCase():''
    const rows=db.data.requests.searchIndex(p.id)
-   const counts={all:0,active:0,attention:0,closed:0},services=available(db,this.buddy)
+   const counts={all:0,active:0,attention:0,closed:0,records:0,results:0,failed:0},services=available(db,this.buddy)
    const list=[],identity=currentCodex(db),current=snapshot(p)
    let nextChange=null
    for(const r of rows){
       const v=findReq(db,p.id,r.id),later=successor(db,p.id,r.id)
       const issue=v.estimate&&planWarning(db,p,v,threadStamp(p))
       if(issue)r.estimateWarning=issue
+      if(v.pinReview)r.pinReview=v.pinReview
       const items=db.data.requirements.forRequest(r.id).map(body)
       const tasks=items.map(t=>{
         const row=db.data.attempts.byEpoch(t.id,t.epoch)
@@ -311,6 +326,13 @@ export class Work{
         if(t.input!==stateKey(db,p,t,v)||v.baseline.id!==current.id&&['layout','silk'].includes(t.role))t.state='stale'
         const {id,role,state,epoch,provider,title}=t
         const task={id,role,state,epoch,provider,title,phase:attempt?.state,attempt:attempt?.id,restricted}
+        if(v.pinReview&&attempt){
+          task.finding=!restricted?attempt.finding:null
+          task.rounds=db.data.attempts.forItem(id).map(row=>{
+            const j=body(row)
+            return {id:j.id,epoch:j.epoch,state:j.state,at:j.created}
+          })
+        }
         if(later)return task
         const result=review({...t,restricted,attempts:attempt?[attempt]:[]})
         for(const fact of result.stock){
@@ -322,16 +344,22 @@ export class Work{
         }
         return {...task,assessment:result,conflicts:result.conflicts}
       })
-      if(search&&![r.title,r.original,r.id,...tasks.flatMap(a=>[a.provider,a.title,a.attempt,
+      if(search&&![r.title,r.original,r.id,...tasks.flatMap(a=>[a.provider,a.title,a.attempt,...(a.rounds||[]).map(j=>j.id),
         ...(a.assessment?.stock.flatMap(f=>[f.label,...(f.refs||[])])||[])])].some(x=>x?.toLowerCase().includes(search)))continue
       const view=summary(db,p,{...v,items:items.map((t,i)=>({...t,restricted:tasks[i].restricted})),successor:later})
       if(view?.verified)for(const t of tasks)if(['layout','silk'].includes(t.role))t.copy=true
       const active=tasks.some(q=>q.state==='active'||livePhase(q.phase))
       const complete=!issue&&!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.assessment?.open)
-      const group=active?'active':later?'history':complete?'closed':'attention'
+      const retired=v.pinReview&&tasks.every(t=>['cancelled','interrupted','superseded'].includes(t.phase))
+      const group=active?'active':later||retired?'history':complete?'closed':'attention'
       if(group!=='history')counts[group]++
       counts.all++
-      if(!Object.hasOwn(counts,d.filter)||d.filter==='all'||group===d.filter)list.push({...r,tasks,group,successor:later})
+      const tags=[]
+      if(v.pinReview)tags.push('records')
+      if(tasks.some(t=>t.phase==='returned'&&!t.restricted&&t.state!=='stale'))tags.push('results')
+      if(tasks.some(t=>t.state==='failed'||['rejected','failed','unknown'].includes(t.phase)))tags.push('failed')
+      for(const tag of tags)counts[tag]++
+      if(!Object.hasOwn(counts,d.filter)||d.filter==='all'||group===d.filter||tags.includes(d.filter))list.push({...r,tasks,group,successor:later})
    }
    if(d.filter==='attention')list.sort((a,b)=>priority(b)-priority(a))
    function priority(r){
@@ -382,8 +410,13 @@ export class Work{
    const events=db.data.events.since(p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
    return {list,total,testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
  }
- create(p,d){
+ create(p,d,approval){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
+   if(req.pinReview){
+     check(approval?.proof===req.pinReview.proof&&approval.epoch===t.epoch+1&&approval.readOnly&&
+       approval.provider===t.provider&&approval.digest===d.digest,'SCOPE_DENIED · 需确认本轮精确复核。')
+     assertReviewSource(db,p,req)
+   }
    const issue=planWarning(db,p,req,threadStamp(p))
    check(!issue,issue)
    check(!t.inherited,'SCOPE_DENIED · 已沿用核验事实，原委托保留完整历史')
@@ -429,6 +462,7 @@ export class Work{
      epoch:t.epoch+1,input:t.input,baseline:snapshot(p).id,account,accept:true,created:now(),state:d.pause?'paused':'queued',cost:null,
      context:t.context,contextHash:t.context&&jsonHash(t.context),workspace:d.resume?last.workspace:id(),
      remote:d.resume?last.remote:null,parentTurn:d.resume?last.turn:null,turn:null,timeout:150000}
+   if(approval)job.review=approval
    if(buddy){
       if(d.resume)check(t.context.channel==='cloud'&&last.message?.stopReason==='end_turn'&&last.session===buddy.session&&last.state==='returned','STALE_ATTEMPT · 仅当前授权会话正常结束的云端轮次可追加')
       Object.assign(job,{session:buddy.session,lowRisk:t.context.channel==='local'&&d.lowRisk===true,timeout:230000,previous:d.resume?last.id:undefined})
@@ -535,6 +569,15 @@ export class Work{
      return {pending:true}
    }
    if(d.op==='reconcile'){
+     if(j.review&&j.provider==='local'){
+       check(j.state==='unknown'&&!handle,'STALE_ATTEMPT · 只能核对本机已退出的原轮次。')
+       j.accept=false;j.state='superseded';j.ended=now()
+       j.reason='本机执行已退出，未找到完成回执。未重新运行。'
+       this.retire(j);storeAttempt(db,j);storeItem(db,{...t,state:'blocked',reason:j.reason})
+       log('reconcile.local',{epoch:j.epoch,state:j.state})
+       return {state:j.state}
+     }
+     if(j.review)check(canSeeJob(j,currentCodex(db),this.buddy)&&!this.pinOffline,identityNote)
      check(j.state==='unknown'&&!handle&&['codex','workbuddy'].includes(j.provider),'STALE_ATTEMPT · 仅核对结果未知的原生任务')
      log('reconcile.requested',{turn:j.turn})
      after(()=>this.reconcile(j))
@@ -616,7 +659,7 @@ export class Work{
            event(db,j.project,j.request,j.id,'dispatch.refused',{reason:j.reason})
            return false
          }
-         j.state='sending';j.started=now()
+         j.state=j.review&&j.provider==='local'?'running':'sending';j.started=now()
          storeAttempt(db,j)
          event(db,j.project,j.request,j.id,'dispatch.start',{provider:j.provider,epoch:j.epoch})
          return j
@@ -633,6 +676,13 @@ export class Work{
         const t=findItem(db,j.project,j.requirement)
         check(!this.closed&&t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 运行已结束或材料已变化')
         check(canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request),identityNote)
+        if(j.review){
+          const p=db.read(j.project),req=findReq(db,j.project,j.request)
+          assertReviewSource(db,p,req)
+          const facts=extractFacts(p,req.scope)
+          check(!facts.unsafe&&!facts.missing.length&&jsonHash(facts.context)===j.review.digest&&
+            j.contextHash===j.review.digest,'SCOPE_DENIED · 复核原件或本轮授权已经失效。')
+        }
         return scopedRead(db,j,q)
      },
      audit:(kind,data,key)=>{
@@ -667,7 +717,8 @@ export class Work{
      },
      end:(state,raw,reason)=>this.finish(j,state,raw,reason)
    }
-   const engine=isPlanner(j)?plannerEngine(db,j,control):j.provider==='local'?{
+   const engine=j.review&&j.provider==='local'?localPinEngine(db,j,control,localResult):
+   isPlanner(j)?plannerEngine(db,j,control):j.provider==='local'?{
      close(){},interrupt(){},
      start:async()=>{
        const p=db.read(j.project),r=findReq(db,j.project,j.request),t=findItem(db,j.project,j.requirement)
@@ -700,6 +751,12 @@ export class Work{
      if(this.closed)return
      const current=findAttempt(this.db,j.project,j.id)
      if(current.state!=='unknown')return
+     if(j.review){
+       check(canSeeJob(current,currentCodex(this.db),this.buddy),identityNote)
+       check(!r.remote||r.remote===current.remote,'SCOPE_DENIED · 对账线程不一致')
+       if(r.state!=='unknown')check(!!current.remote&&!!r.turn&&(!current.turn||current.turn===r.turn)&&
+         (!r.message||r.message.thread===current.remote&&r.message.turn===r.turn),'SCOPE_DENIED · 缺少对应轮次的回执。')
+     }
      if(r.remote&&j.provider==='workbuddy'&&!current.remote){current.remote=r.remote;storeAttempt(this.db,current)}
      if(r.turn&&current.turn&&current.turn!==r.turn)throw Error('SCOPE_DENIED · 对账轮次不一致')
      if(r.turn&&(!current.turn||current.turn===r.turn)){
@@ -734,6 +791,11 @@ export class Work{
         if(!j.accept||!current||!this.granted(j)){
           j.state='superseded';j.reason='仅归档。已撤回、过期或相关资料已改变。'
         }else try{
+          if(j.review){
+             assertReviewSource(db,p,r)
+             check(j.review.epoch===j.epoch&&j.review.proof===r.pinReview.proof&&j.review.digest===jsonHash(extractFacts(p,r.scope).context)&&
+               canSeeJob(j,currentCodex(db),this.buddy),'SCOPE_DENIED · 返回时账号、授权或复核依据已变化。')
+          }
           if(isPlanner(j)){
              const value=validatePlanner(j,r,raw)
              check(jsonHash(plannerInput(db,r,t,p))===j.plannerDigest,'STALE_BASE · 复核期间上游模型已变更')
@@ -761,6 +823,10 @@ export class Work{
        if(current||j.epoch===t.epoch){
          t.state=j.pausing&&j.state==='interrupted'?'paused':'blocked';t.reason=j.reason||({interrupted:'主机已确认中断',failed:'主机执行失败',unknown:'主机状态未知，请对账'})[j.state]||'该次未采纳'
        }
+     }
+     if(j.review&&j.state==='returned'){
+       const [row]=t.result?.checks||t.result?.evidence||[]
+       if(row)j.finding={net:row.net,line:row.line,state:row.state,boardPin:row.boardPin,firmwarePin:row.firmwarePin}
      }
      if(t.epoch===j.epoch)storeItem(db,t)
      this.retire(j);storeAttempt(db,j)

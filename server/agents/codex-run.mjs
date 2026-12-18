@@ -113,7 +113,8 @@ export class CodexRun{
  onEvent(kind,x){
    if(this.done||!this.remote||x?.threadId!==this.remote)return
    if(!this.turn){if(this.missed.length<250)this.missed.push([kind,x]);return}
-   if((x.turnId||x.turn?.id)!==this.turn)return
+   if((x.turnId||x.turn?.id)!==this.turn||x.turn?.id&&x.turn.id!==this.turn)return
+   if(kind==='turn/completed'&&x.turn?.id!==this.turn)return
    try{
     if(kind==='turn/started'){this.announced=true;this.control.audit(kind,{id:this.turn},'started:'+this.turn)}
     if(kind==='item/started'&&!this.active){

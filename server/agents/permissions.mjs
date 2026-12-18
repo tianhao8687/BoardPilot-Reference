@@ -6,6 +6,8 @@ import{now}from'../store.mjs'
 const task=['item','attempt','epoch']
 const mapped=['raw','entry','read','scope','ref','lot']
 const ops={
+ previewPin:['ref','provider'],runPin:['ref','provider','alias','ticket','digest','epoch','confirm','consent'],
+ pinRecord:['request',...task],
  continueEstimate:['turn','confirm'],planTrial:['origin','proof','quantity','token','confirm'],
  reviewQuestion:['previous','base','materials'],commitQuestion:['previous','base','materials','ticket','confirm'],
  reviewInputs:['previous','base','materials'],commitInputs:['previous','base','materials','ticket','confirm'],
@@ -22,6 +24,10 @@ export function command(db,key,d){
  const common=['v','op','thread','requestId']
  check(typeof d?.op==='string'&&Object.hasOwn(ops,d.op)&&Object.keys(d).every(n=>common.includes(n)||ops[d.op].includes(n)),'SCOPE_DENIED · 不允许未声明字段、自授权、跨项目读取、脚本或直接写板')
  if(d.scope!=null)check(typeof d.scope==='object'&&!Array.isArray(d.scope)&&Object.keys(d.scope).every(n=>['nets','controller','parts','channel'].includes(n)),'SCOPE_DENIED · 只接收选定范围的参数')
+ if(['reviewInputs','commitInputs','revise','exportWorkflow'].includes(d.op)){
+   const id=d.op==='exportWorkflow'?d.request:d.previous
+   check(!findReq(db,key,id).pinReview,'SCOPE_DENIED · 单脚复核不能借用旧授权或转成另一范围。')
+ }
  if(d.item||d.attempt||d.thread){
    check(typeof d.thread==='string'&&db.data.threads.inProject(key,d.thread),'SCOPE_DENIED · 需要绑定同一工程的对话')
    let req
@@ -31,6 +37,8 @@ export function command(db,key,d){
      check(!d.item||a.requirement===d.item,'SCOPE_DENIED · 任务和运行的归属不一致')
      req=findReq(db,key,a.request)
    }
+   if(req?.pinReview)check(['history','pinRecord','interrupt','withdraw','reconcile'].includes(d.op),
+     'SCOPE_DENIED · 单脚复核只可查询、停止或对账。再次执行请从焊盘重新授权。')
    if(req)check(d.thread===req.thread,'SCOPE_DENIED · 任务不属于这段对话')
    if(req&&['start','budget','attach','adopt','steer','handoff','human','continue','wbDecision'].includes(d.op))assertLatest(db,key,req.id)
  }

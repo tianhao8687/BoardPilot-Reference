@@ -32,7 +32,7 @@ function context(db,p,seq,d){
   if(d.item!=null){
     check(id(d.item)&&id(d.attempt)&&Number.isInteger(d.epoch),denied)
     const task=findItem(db,p.id,d.item),req=findReq(db,p.id,task.request)
-    check(req.thread===thread.id,denied)
+    check(req.thread===thread.id&&!req.pinReview,denied)
     assertLatest(db,p.id,req.id)
     const attempt=findAttempt(db,p.id,d.attempt)
     const inherited=task.inherited
