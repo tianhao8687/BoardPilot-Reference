@@ -48,7 +48,7 @@ import {
 import { Findings } from './Findings'
 import { Binding, Mapping } from './Binding'
 export function Projects() {
-  const { projects, p, open, swap, go, comparison } = useApp()
+  const { visibleProjects:projects, p, open, swap, go, comparison } = useApp()
   return (
     <>
       <Toolbar title="项目与版本" detail="每个分支独立保存审批、资料和样机。">

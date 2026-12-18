@@ -7,7 +7,7 @@ import {chromium} from 'playwright-core'
 import {bundle,isStable,compare,unpack,readJSON,hash,sameBundle} from '../../server/updates/release.mjs'
 import {binding} from '../../server/updates/library.mjs'
 import {verifyRunning,fingerprint} from '../../server/instance.mjs'
-import {dir,folder,version,check,logs,write,details,copySeed,official,running,connection,refuse} from './helpers.mjs'
+import {dir,folder,version,check,logs,write,details,copySeed,oldSeed,official,running,connection,refuse} from './helpers.mjs'
 
 const value=label=>({name:label,exact:true})
 const signature=async(page,zoom)=>page.locator('iframe').evaluate((frame,zoom)=>{
@@ -40,6 +40,12 @@ function priorHost(){
 export async function interaction(){
   const {profile,root,fixture}=copySeed('button')
   const {previous,older}=priorHost(),{zip}=official()
+  const secondary=older==='0.8.0'?oldSeed('0.6.0'):null
+  if(secondary){
+    const sibling=join(folder,'BoardPilot-Reference-0.6.0')
+    cpSync(secondary.old,sibling,{recursive:true})
+    cpSync(secondary.source,join(sibling,'data-v06'),{recursive:true})
+  }
   // The installer's dependency set is unchanged and the test deliberately avoids the npm cache.
   cpSync(join(dir,'node_modules'),join(previous,'node_modules'),{recursive:true})
   mkdirSync(join(previous,'dist'))
@@ -174,6 +180,17 @@ export async function interaction(){
       await local.click()
       await modal.getByText('查看核对结果').click()
       await record(page,'04-verified')
+      if(secondary){
+        await close()
+        for(const [id,text] of [[secondary.fixture.project,secondary.fixture.ui.draft],[fixture.project,finalDraft]]){
+          const ready=page.waitForEvent('domcontentloaded',{timeout:36000})
+          await page.locator('[data-project="'+id+'"] .dProject').click()
+          await ready
+          await draft.waitFor()
+          check('D2','原版一键更新后直接从项目栏打开对应工程，未弹选库窗口',await draft.inputValue()===text&&
+            !await page.locator('dialog[open]').count()&&binding(profile).managed&&binding(profile).version===version)
+        }
+      }
     })
   }catch(e){
     console.log('browser failure',e.message.slice(0,180),await page.locator('body').innerText({timeout:1500}).then(s=>s.slice(-730)).catch(()=>'closed'))

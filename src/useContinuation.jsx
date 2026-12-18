@@ -5,9 +5,9 @@ export function useContinuation(app,store,inspection,reader,composer){
   const desk=app.desk.current
   const {group,ui}=store
   useLayoutEffect(()=>{
-    desk.checkpoint=async()=>{
+    desk.checkpoint=async(projectChange=false)=>{
       const el=reader.current,field=composer.current
-      if(!group||!el||!field||app.busy||app.tools)return null
+      if(!group||!el||!field||app.busy&&!projectChange||app.tools&&!projectChange)return null
       const rect=el.getBoundingClientRect()
       const first=[...el.querySelectorAll('[data-turn],[data-request]')].find(t=>t.getBoundingClientRect().bottom>rect.top)
       const peek=inspection.entry

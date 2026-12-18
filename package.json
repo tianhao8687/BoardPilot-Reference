@@ -1,6 +1,6 @@
 {
   "name": "boardpilot-local-lab",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "description": "BoardPilot 硬件 Agent 工作台 · 公开参考版",
@@ -33,7 +33,8 @@
     "ui:feel": "node tests/ux/feel.mjs",
     "verify:upgrade": "node tests/updates/verify.mjs",
     "ui:findings": "node tests/ux/findings.mjs",
-    "ui:pads": "node tests/ux/pads.mjs"
+    "ui:pads": "node tests/ux/pads.mjs",
+    "verify:recovery": "node tests/updates/verify.mjs recovery"
   },
   "dependencies": {
     "diff": "9.0.0",

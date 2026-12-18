@@ -6,6 +6,7 @@ const {verifyFolder,bundle}=await import('../../server/updates/release.mjs')
 const {inheritance,paths,failures,conversion}=await import('./history.mjs')
 const {interaction}=await import('./interaction.mjs')
 const all={inheritance,paths,failures,conversion,interaction}
+if(process.argv.includes('recovery'))all.recovery=(await import('./recovery.mjs')).recovery
 const requested=process.argv.slice(2)
 console.log('evidence',folder)
 try{

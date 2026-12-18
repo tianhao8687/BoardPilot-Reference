@@ -14,16 +14,27 @@ if(process.argv.includes('--preflight')){
   try{await checkAssets('http://127.0.0.1:'+service.address().port,bundle())}
   finally{await new Promise(done=>service.close(done))}
 }else if(process.send){
-  let service,control,closing=false
+  let service,control,config,closing=false,delegated=false
   const close=async next=>{
+    if(delegated){process.emit('SIGINT');return}
     if(closing)return
     closing=true
     if(service?.listening)await new Promise(resolve=>{service.close(resolve);service.closeIdleConnections()})
-    if(process.connected&&next)process.send({type:'switch',next})
+    // A pre-0.8.1 launcher understands release switches only. Keep its profile
+    // lock and delegate workspace handoff to the current signed supervisor.
+    if(next?.workspace&&!config.launcher&&process.connected){
+      delegated=true
+      process.off('SIGINT',cancel)
+      try{
+        const {supervise}=await import('../server/updates/supervisor.mjs')
+        await supervise({port:config.port,profile:config.profile,open:()=>{},inherited:next})
+      }catch(e){console.error(e.message);process.exitCode=1}
+    }else if(process.connected&&next)process.send({type:'switch',next})
     if(process.connected)process.disconnect()
   }
   process.on('disconnect',()=>close())
-  process.on('SIGINT',()=>close())
+  const cancel=()=>close()
+  process.on('SIGINT',cancel)
   process.on('SIGTERM',()=>close())
   process.on('message',async message=>{
     if(message.type==='stop')return close()
@@ -34,6 +45,7 @@ if(process.argv.includes('--preflight')){
     }
     if(message.type!=='start'||control)return
     try{
+      config=message
       const {row,port,plan}=message
       if(!row.fresh)ensure(sameLibrary(row,inspectLibrary(row.path)),'资料库身份不一致，停止启动')
       control=new UpdateControl({...message,onSwitch:close})

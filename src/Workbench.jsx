@@ -21,7 +21,7 @@ const relative=(at)=>{
   return dt<1?'刚刚':dt<60?Math.floor(dt)+' 分':dt<1440?Math.floor(dt/60)+' 小时':stamp(at).slice(0,5)
 }
 function LeftSide(){
-  const {p,projects,agenda,go,open,available}=useApp()
+  const {p,visibleProjects:projects,agenda,go,open,available}=useApp()
   const {group,closeLeft,choose,newThread,pop,manage,threadDialog,small,copyright}=useDesk()
   const [fold,F]=useState({}),[filter,G]=useState('all'),[menu,M]=useState('')
   const current=group.thread
@@ -84,7 +84,7 @@ function LeftSide(){
 }
 
 function Finder({kind,selected}){
-  const {p,projects,links,go,available,open,planners,load,nav,agenda}=useApp()
+  const {p,visibleProjects:projects,links,go,available,open,planners,load,nav,agenda}=useApp()
   const {pop,group,choose,locate,viewTab,manage,cite,newThread,showConnect}=useDesk()
   const [q,Q]=useState(kind==='rename'?selected.title:'')
   const ref=useRef(), keyword=q.trim().toLocaleLowerCase()

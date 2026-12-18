@@ -14,3 +14,4 @@
  .bpVersions span{display:flex;justify-content:space-between}
  .bpUpdateActions button{min-height:40px}
 }
+.bpOpening{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(244,248,255,.9);color:#16458b;font:600 16px system-ui}

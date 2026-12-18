@@ -2,6 +2,7 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {findRelease,download,compare,ensure,unpack,verifyFolder,prepare,writeRecord,readJSON,sameBundle,bundle} from './release.mjs'
+import {projectIndex} from './projects.mjs'
 import {attachIdentity,binding} from './library.mjs'
 import {inspectBeforeOpening,safeToStop} from './safety.mjs'
 
@@ -18,7 +19,9 @@ export function validatePoint(store,project,seq,body){
   return {project,thread,version,point}
 }
 export class UpdateControl{
-  constructor({profile,id,plan,notice,session,position,onSwitch}){
+  constructor({profile,id,plan,notice,session,position,onSwitch,entry,autoIndex,resume}){
+    this.indexOptions={profile,entry,autoIndex}
+    this.resume=resume
     this.profile=profile
     this.id=id
     this.plan=plan
@@ -44,11 +47,17 @@ export class UpdateControl{
     }
   }
   before(root){inspectBeforeOpening(root,this.plan)}
-  attach(store){attachIdentity(store,this.id)}
+  attach(store){
+    attachIdentity(store,this.id)
+    if(this.resume)ensure(store.list().some(p=>p.id===this.resume),'项目已改变，暂停打开。')
+    this.store=store
+  }
   launch(){
     const position=this.position
     this.position=null
-    return {runtime:this.runtime,continuation:position,updateNotice:this.notice}
+    if(this.resume){this.store.set('current',this.resume);this.resume=null}
+    this.index??=projectIndex(this.indexOptions,this.store)
+    return {runtime:this.runtime,continuation:position,updateNotice:this.notice,continuedProjects:this.index.projects,unavailable:this.index.unavailable}
   }
   status(){
     return {running:this.runtime,published:this.published?.version,prepared:this.prepared?.version,online:online(),
@@ -59,6 +68,18 @@ export class UpdateControl{
     if(op==='status')return this.status()
     ensure(!this.phase,'正在准备更新，请稍候')
     this.failure=''
+    if(op==='continueProject'){
+      const current=binding(this.profile)
+      ensure(current?.id===this.id&&current.session===this.session,'工程已切换，请重新连接。')
+      const workspace=this.index?.find(body.projectTo)
+      ensure(workspace&&quiet(),'其他写入还未完成，请稍后再打开工程。')
+      safeToStop(store)
+      const saved=validatePoint(store,project,seq,body)
+      const session=randomUUID()
+      this.ready=false
+      this.next={workspace,saved,project:body.projectTo,session}
+      return {session}
+    }
     if(op==='switch'){
       const target=this.prepared
       ensure(target&&body.versionTo===target.version,'请先准备并核验目标版本')

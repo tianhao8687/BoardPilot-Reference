@@ -789,7 +789,7 @@ function Search() {
 }
 import { Replan } from './Replan'
 export function Dialogs() {
-  const { p, dialog, projects, open, swap, events } = useApp()
+  const { p, dialog, visibleProjects:projects, open, swap, events } = useApp()
   switch (dialog.key) {
     case 'replan':
       return <Replan />

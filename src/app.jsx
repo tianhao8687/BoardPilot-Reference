@@ -42,6 +42,7 @@ import {
 } from 'lucide-react'
 import './style.css'
 import { Workbench } from './Workbench'
+import { waitForSwitch } from './Upgrade'
 import './workbench.css'
 import './navigation.css'
 const links = [
@@ -117,6 +118,8 @@ function App() {
         if(!id){
           if(state.runtime&&state.runtime.version!==process.env.BOARDPILOT_VERSION)throw Error('界面与服务版本不一致，请从启动入口重新打开。')
           desk.current.continuation=state.continuation
+          desk.current.continuedProjects=state.continuedProjects||[]
+          if(state.unavailable)toast('部分历史项目暂时无法打开。请接回原磁盘或关闭其他占用程序后重启。',true)
           if(state.updateNotice&&!state.updateNotice.history){
             const key='boardpilot.seen.'+state.updateNotice.at
             if(!sessionStorage.getItem(key)){
@@ -266,6 +269,21 @@ function App() {
     return ok
   }
   async function swap(key, page, selected) {
+    if(desk.current.switching)return
+    if(desk.current.continuedProjects?.some(t=>t.id===key)){
+      if(lock.current)return
+      desk.current.switching=true
+      lock.current=true
+      B('switch')
+      try{
+        const point=await desk.current.checkpoint?.(true)
+        if(!point)throw Error('请先处理草稿或批注的保存冲突，再打开项目。')
+        const {session}=await api('updates',p.id,p.seq,{op:'continueProject',...point,projectTo:key})
+        await waitForSwitch(session)
+      }catch(e){toast(e.message,true)}
+      finally{desk.current.switching=false;lock.current=false;B('')}
+      return
+    }
     const next = await run('switch', {}, null, key)
     if (next && page) {
       const state = await api('navigate', key, next.p.seq, {
@@ -335,6 +353,7 @@ function App() {
     <ctx.Provider
       value={{
         ...data,
+        visibleProjects:[...data.projects,...(desk.current.continuedProjects||[])],
         desk, api, tools, showTools,refreshAgenda,jumpTicket,home,
         links,
         go,
@@ -354,10 +373,11 @@ function App() {
         notice,
       }}
     >
-      <div className="studioRoot" hidden={tools}>
+      {busy==='switch'&&desk.current.switching&&<div role="status" className="bpOpening">正在保存草稿并打开项目…</div>}
+      <div className="studioRoot" inert={busy==='switch'} hidden={tools}>
         <Workbench key={p.id} fatal={fatal}/>
       </div>
-      {tools && <div className={'shell bpFullTool'+(focus?' focused':'')} data-page={active[0]}>
+      {tools && <div inert={busy==='switch'} className={'shell bpFullTool'+(focus?' focused':'')} data-page={active[0]}>
         <div className="workspace">
           <div className="topbar">
             <Button icon={ArrowLeft} label="回到工程对话" tone="ghost" onClick={()=>home()}>对话</Button>

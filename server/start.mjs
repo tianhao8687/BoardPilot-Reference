@@ -148,7 +148,8 @@ function startOwned(root,port,source,release,bound=null,control=null) {
       }
       if (cmd === 'launch') {
         await initial
-        const state = {...view(),runtime,...control?.launch()}
+        const continuation=control?.launch()
+        const state = {...view(),runtime,...continuation}
         if (state.entry === 'review') state.nav = { ...state.nav, page: 'decisions' }
         return end(200, state)
       }

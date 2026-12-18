@@ -76,17 +76,16 @@ export async function paths(){
   const one=copySeed('old1'),two=copySeed('old2')
   const profile=join(folder,'separate-profile'),unknown=join(folder,'absent-volume','workspace')
   const opts={dir:join(folder,'new-installation'),profile,explicit:'',installations:[one.profile,two.profile]}
-  let shown
-  const chosen=await discover({...opts,choose:rows=>{shown=rows;return 1}})
-  check('A4','两份同名库只接受明确选择，列出名称、时间和数量',shown.length===2&&shown.every(t=>t.count===3&&t.name&&t.used)&&chosen.path===two.root)
-  await refuse('A4','用户取消不猜测，不创建新库',()=>discover({...opts,choose:()=>-1}),/多份/)
+  const chosen=inspectLibrary(two.root)
+  await refuse('A4','同名副本的最后活动相同且未绑定，绝不盲选或弹窗',()=>discover(opts),/无法安全接续/)
+  check('A4','未绑定时不会新建或覆盖',!binding(profile)&&!existsSync(join(profile,'data-v06')))
   saveBinding(profile,{...chosen,id:'legacy-test',version:'0.7.5'})
-  await refuse('A4','同路径资料库标识不一致时先停下',()=>discover({...opts,choose:()=>-1}),/身份/)
+  await refuse('A4','同路径资料库标识不一致时先停下',()=>discover(opts),/身份/)
   const row=inspectLibrary(two.root)
   connection(two.root,db=>db.prepare("INSERT INTO options VALUES('boardpilot.library',?)").run(JSON.stringify('legacy-test')),true)
   check('A4','同一已确认库自动找回，显式资料库位置优先',(await discover(opts)).identity===row.identity&&(await discover({...opts,explicit:one.root})).path===one.root)
   saveBinding(profile,{...row,path:unknown,id:'missing-test',version:'0.7.5'})
-  await refuse('A8','旧盘失联不走首次安装流程',()=>discover({...opts,installations:[],choose:()=>-1}),/未连接/)
+  await refuse('A8','旧盘失联不走首次安装流程',()=>discover({...opts,installations:[]}),/未连接/)
   check('A4','资料失联不写入空库',!existsSync(unknown)&&!existsSync(join(profile,'data-v06')))
   const foreign=[]
   const server=createServer((req,res)=>{foreign.push(req.method+' '+req.url);res.end('BoardPilot')})

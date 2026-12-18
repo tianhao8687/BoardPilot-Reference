@@ -6,7 +6,7 @@ import './upgrade.css'
 const format=v=>v?'v'+v:'未检查'
 const newer=(a,b)=>a&&a.localeCompare(b,'en',{numeric:true})>0
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
-async function waitForSwitch(session){
+export async function waitForSwitch(session){
   const start=Date.now()
   while(Date.now()-start<240000){
     await pause(420)
