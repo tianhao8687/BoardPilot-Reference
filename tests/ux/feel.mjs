@@ -19,6 +19,7 @@ const settle=async page=>{
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
 }
 async function measure(page,t,click){
+ if(await button(page,'打开工程区').isVisible())await click('打开工程区')
  await settle(page)
  const base=await snapshot(page,true)
  const times=[]
@@ -265,6 +266,8 @@ if(include('desktop'))await run('desktop',async({page,app,p,group,visit,click,ch
   const choose=id=>page.locator('[data-thread="'+id+'"] .dTitle').click()
   await draft.fill('保留原来的引脚与选区')
   await draft.evaluate(e=>e.setSelectionRange(1,5))
+  const context=page.getByText('查看工程初始检查',{exact:true})
+  if(await context.isVisible())await context.click()
   await scroll.evaluate(e=>e.scrollTop=90)
   await twoFrames(page)
   const start=await read()
@@ -273,6 +276,7 @@ if(include('desktop'))await run('desktop',async({page,app,p,group,visit,click,ch
   check('U02','在查看器中另选 U1，保留非零滚动位置',await selected()===component('U1')&&start.top>0)
   await choose(other.id)
   await t.waitFor({state:'hidden'})
+  if(await button(page,'打开工程区').isVisible())await click('打开工程区')
   await settle(page)
   const second=await snapshot(page)
   check('U05','另一个对话不继承原图层、选区和草稿',!sameLayers(first,second)&&await selected()===component('C8')&&await draft.inputValue()!==start.value)

@@ -119,7 +119,10 @@ for(const [name,options] of [['desktop',{}],['zoom',{zoom:1.25}],['phone',{width
     receipt.viewport=await page.evaluate(()=>[innerWidth,innerHeight,outerWidth,devicePixelRatio])
     check('C4','当前库是未替换的教学原件',receipt.before.geometry===sha(original)&&p.files.geometry.hash===sha(original)&&
       p.files.fw.hash===sha(readFileSync('fixtures/refactor/qwiic/board.h')))
-    if(!options.touch)await selectedView()
+    if(!options.touch){
+      if(await button(page,'打开工程区').isVisible())await click('打开工程区')
+      await selectedView()
+    }
     await link.scrollIntoViewIfNeeded()
     const before=!options.touch?await snapshot(frame,true):null
     const scroll=()=>page.locator('.dScroll').evaluate(e=>e.scrollTop)

@@ -104,6 +104,7 @@ export async function padCases({page,p,app,group,root,receipt,visit,click,check,
     check('C3','拒绝由链接指定不匹配的板、图页、坐标或引脚 · '+Object.keys(extra)[0],bad.httpStatus===400&&!bad.focus&&!bad.code)
   }
   await visit()
+  if(await button(page,'打开工程区').isVisible())await click('打开工程区')
   await page.locator('.dSpotText b').filter({hasText:'C8'}).waitFor()
   const link=button(page.locator('[data-turn="'+request.turn+'"]'),'2 处引脚冲突')
   await link.click()
@@ -126,7 +127,8 @@ export async function padCases({page,p,app,group,root,receipt,visit,click,check,
     await page.getByText('仅定位到 U1，焊盘待确认').waitFor()
     const current=await app.request('inspectReference',p.id,p.seq,{...request,net:'SDA1',line:5})
     check('C3','同一窗口从精确标记回退，器件和代码行仍有依据，旧标记已删除',
-      current.focus?.reason&&!current.focus.pad&&current.focus.ref==='U1'&&current.line===5&&
+      current.focus?.reason&&!current.focus.pad&&!current.citation&&
+      !await page.getByRole('button',{name:'带回草稿'}).count()&&current.focus.ref==='U1'&&current.line===5&&
       !await page.locator('.bpPadMark').count()&&await frame.evaluate((el,id)=>el.contentWindow.__ev.shell.selected?.id===id,marker.component))
     await shot('01-component-only')
     update.run(original,p.id)

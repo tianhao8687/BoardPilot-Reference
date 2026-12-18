@@ -15,6 +15,7 @@ await run('links',async({page,app,p,root,group,visit,click,check,shot})=>{
     thread:group.thread.id,turn:turn.id,kind:'price',hash:p.files.parts.hash,record:2,lot:360,part:p.parts[0].part,key:'C8'}
   const view=d=>app.request('inspectReference',p.id,p.seq,d)
   await visit()
+  if(await button(page,'打开工程区').isVisible())await click('打开工程区')
   await page.locator('.dSpotText b').filter({hasText:'C8'}).waitFor()
   await click('C8',t)
   await page.locator('.ixOpen .dSpotText b').filter({hasText:'已定位器件 C8'}).waitFor()

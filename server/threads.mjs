@@ -1,4 +1,5 @@
 import {resolveEstimate,estimateText,sourceIssue,evidenceById,lastEvidence,verifyEstimate,annotateEstimates,correctedEstimate} from './estimates.mjs'
+import {checkedPin} from './references.mjs'
 import {requestedBus} from '../core/signal-scope.mjs'
 import {extractFacts,jsonHash} from './agents/facts.mjs'
 import {quoteTime,omitted}from'../core/pricing.mjs'
@@ -11,7 +12,7 @@ const group = (p) => p.g && !p.g.readOnly ? 'layout' : p.g ? 'signal' : 'plan'
 const defaults = (p, kind) => ({
   tab: !p.g ? 'files' : 'pcb',
   target: kind === 'procurement' && p.g?.parts.some(c=>c.ref===p.ref) ? p.ref : p.g?.ref || '',
-  sheet: '', split: 0.51, right: true, pinned: false, scroll: 0,
+  sheet: '', split: 0.51, right: false, panelChoice:true, pinned: false, scroll: 0,
   draft:'', refs:[], model:'', tool:'', layers:false, notes:false,
 })
 const validText=(s,n)=>typeof s==='string' && s.length<=n && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)
@@ -88,6 +89,10 @@ export function readThreads(db,p,d={}) {
     tid=db.data.threads.latest(p.id)?.id || insert(db,p,'general','新对话')
     current=active(db,p.id,tid)
   }
+  // Older releases opened the drawing for every question. Keep an explicitly
+  // pinned drawing, annotation session or selected tool in its old position.
+  if(!current.ui.panelChoice&&!current.ui.pinned&&!current.ui.layers&&!current.ui.notes&&!current.ui.tool&&
+    ['pcb','sch'].includes(current.ui.tab))current.ui.right=false
   receive(db,p,tid)
   if (d.select) {
     db.set('thread:'+p.id,tid)
@@ -115,7 +120,8 @@ export function readThreads(db,p,d={}) {
   annotateEstimates(db,p,tid,turns,basis)
   return {thread:current, all, turns, owner,stamp:basis,source:drawingKey(db,p)}
 }
-function canonicalRef(db,p,r,strict=false) {
+function canonicalRef(db,p,r,thread) {
+  if(r?.type==='pin')return checkedPin(db,p,r,thread).citation
   check(r && typeof r==='object' && r.projectId===p.id && r.revision===p.rev && r.variant===p.variant,'引用属于另一工程版本')
   check(!r.board||r.board===p.board,'引用的板卡身份不一致，请重新选择')
   const base={projectId:p.id,revision:p.rev,variant:p.variant,board:p.board}
@@ -155,16 +161,17 @@ function canonicalRef(db,p,r,strict=false) {
   if(sch && m.mapping.length)check(sheetObject,'位号与原理图图页不一致')
   return {...head,type:'object',label:r.ref+(sheetObject?.unit?' / '+sheetObject.unit:'')+' · '+head.file,ref:r.ref,objectId:sheetObject?.object || matched[0].id,pcbObjectId:matched[0].id,match:sheetObject?'linked':sch?'designator':'pcb'}
 }
-export function assertThreadRefs(db,p,refs){
+export function assertThreadRefs(db,p,refs,thread){
   for(const r of refs){
-    const current=canonicalRef(db,p,r)
+    const current=canonicalRef(db,p,r,thread??r.thread)
     check(current.board===r.board && current.fileHash===r.fileHash && current.objectId===r.objectId && current.docId===r.docId,'STALE_BASE · 引用对象或资料已变化，请重新绑定')
   }
 }
 function nextView(db,p,t,u) {
   check(u && typeof u==='object','缺少对话状态')
   const prev=t.ui, value={...prev}
-  const bools=['right','pinned','layers','notes']
+  const bools=['right','pinned','layers','notes','introOpen']
+  if(typeof u.right==='boolean')value.panelChoice=true
   const strings={draft:4000,target:100,sheet:250,tool:100,model:12}
   for (const k of bools) if (typeof u[k]==='boolean') value[k]=u[k]
   for (const [k,n] of Object.entries(strings)) if(Object.hasOwn(u,k)) {
@@ -176,7 +183,7 @@ function nextView(db,p,t,u) {
   if (Number.isFinite(u.scroll)) value.scroll=Math.max(0,Math.min(2e7,u.scroll))
   if (Array.isArray(u.refs)) {
     check(u.refs.length<=16,'单次最多引用 16 处')
-    value.refs=u.refs.map(r=>prev.refs.find(a=>finger(r)===finger(a)) || canonicalRef(db,p,r))
+    value.refs=u.refs.map(r=>prev.refs.find(a=>finger(r)===finger(a)) || canonicalRef(db,p,r,t.id))
   }
   return value
 }
@@ -216,8 +223,9 @@ function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
     if(supply.total===1)reply.supply=supply.rows[0]
     if(supply.error)reply.error=supply.error
   }
-  if (/引脚|固件|测试点|线序|连接|传感器|原理图|[A-Z]+_PIN|SDA|SCL/i.test(text) || components.some(c=>['test','sensor','control'].includes(c.kind))) {
-    reply.trace=trace(p).sort((a,b)=>Number(!!b.bound)-Number(!!a.bound)).slice(0,24).map(({name,pin,value,reason,macro,line,mismatch,tests,pcb,bound})=>({name,pin,value,reason,macro,line,mismatch,tests,bound,refs:[...new Set(pcb?.map(r=>r.ref))].slice(0,15)}))
+  const pins=refs.filter(r=>r.type==='pin')
+  if (!estimate?.calculation&&(pins.length||/引脚|固件|测试点|线序|连接|传感器|原理图|[A-Z]+_PIN|SDA|SCL/i.test(text) || components.some(c=>['test','sensor','control'].includes(c.kind)))) {
+    reply.trace=trace(p).filter(t=>!pins.length||pins.some(r=>r.net===t.name&&r.line===t.line)).sort((a,b)=>Number(!!b.bound)-Number(!!a.bound)).slice(0,24).map(({name,pin,value,reason,macro,line,mismatch,tests,pcb,bound})=>({name,pin,value,reason,macro,line,mismatch,tests,bound,refs:[...new Set(pcb?.map(r=>r.ref))].slice(0,15)}))
     reply.roles.push('signal')
   }
   if (/样机|复测|实测|板号/.test(text)||p.samples.some(s=>tokens.has(s.id))){
@@ -364,7 +372,7 @@ export function editThread(db,p,d) {
     let ref=d.ref
     if (ref.type==='net') ref={...ref,fileHash:finger(p.pcb.filter(n=>n.name===ref.ref))}
     if (ref.type==='sample') ref={...ref,fileHash:finger(check(p.samples.find(s=>s.id===ref.ref),'没有该样机'))}
-    return canonicalRef(db,p,{...brief(p),...ref})
+    return canonicalRef(db,p,ref.type==='pin'?ref:{...brief(p),...ref},t.id)
   }
   if (d.op==='save') return saveUI(db,t,d.version,nextView(db,p,t,d.ui))
   if (d.op==='seen'){
@@ -373,7 +381,7 @@ export function editThread(db,p,d) {
   }
   check(d.op==='note' || d.op==='check','未知对话操作')
   const text=typed(t.ui.draft)
-  if(d.op==='check')assertThreadRefs(db,p,t.ui.refs)
+  if(d.op==='check')assertThreadRefs(db,p,t.ui.refs,t.id)
   return db.transaction(()=>{
     const picked=d.op==='check'?clarification(db,p,t,text):null
     const reply=picked?.reply||(d.op==='check'?answer(db,p,t.id,text,t.ui.refs,t.ui.target):null)
@@ -387,7 +395,7 @@ export function threadPlan(app,p,d) {
   const db=app.db,t=active(db,p.id,d.thread)
   check(t.version===d.version && d.consent===true && ['qwen','phi'].includes(d.model),'请核对当前草稿并明确授权本轮本地拆分')
   const text=typed(t.ui.draft).replace(/\s+/g,' ')
-  assertThreadRefs(db,p,t.ui.refs)
+  assertThreadRefs(db,p,t.ui.refs,t.id)
   const brief=requirements(p,text,t.ui.refs,t.ui.target)
   const goal=clean(text,'拆分说明',500)
   const key=app.action(p.id,p.seq,'dispatch',{steps:['model'],goal,model:d.model,budget:1})

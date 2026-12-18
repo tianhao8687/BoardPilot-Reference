@@ -1,6 +1,7 @@
 // Read only. Resolve a reference inside the selected conversation, never a client supplied path.
 import Papa from 'papaparse'
 import {finger} from './store.mjs'
+import {drawingKey} from './drawing.mjs'
 import {nextQuoteChange,quoteTime,omitted,ledger} from '../core/pricing.mjs'
 import {check,trace,pinText,parseParts,quote,quoteForSets} from '../core/sources.mjs'
 import {activeConfig,resolvePorts} from '../core/pin-config.mjs'
@@ -240,12 +241,47 @@ function resolveDetails(db,p,d,{thread,turn,task}){
   }
   return {...base,notice:'这条引用只标记了文件，没有经过核对的原行。'}
 }
-const fields={pins:['geometry','firmware','net','line','conflicts'],part:['key','hash','object'],
+// Rebuild from the archived message and original assets each time. A displayed
+// label, cursor position or nearby pin is never sufficient to create a reference.
+function pinIdentity(db,p,d,v,ctx){
+  const pad=v.focus?.pad,sourceLine=v.code.find(r=>r.line===v.line)
+  if(!v.physical||!pad||!sourceLine)return null
+  const {expected,...pointer}=d
+  const origin=ctx.turn?{turn:ctx.turn.id}:ctx.task?{request:ctx.req.id,item:ctx.task.id,attempt:d.attempt,epoch:d.epoch}:
+    {summary:d.thread,stamp:d.stamp}
+  const ref=v.focus.ref
+  const identity={type:'pin',projectId:p.id,revision:p.rev,variant:p.variant,board:p.board,thread:d.thread,
+    origin:'pcb',source:drawingKey(db,p),docId:'pcb:'+d.doc,ref,objectId:jsonHash([d.doc,pad.component,pad.id,d.net,d.line,origin]),
+    fileHash:d.geometry,archiveHash:p.files.source.hash,netlistHash:p.files.sch.hash,firmware:d.firmware,
+    file:v.file,line:v.line,lineHash:jsonHash(sourceLine),pad,net:d.net,number:pad.number,message:origin,
+    label:ref+'.'+pad.number+' · '+d.net+' · '+v.file+' 第 '+v.line+' 行',pointer}
+  return {...identity,proof:jsonHash(identity)}
+}
+export function checkedPin(db,p,ref,thread){
+  check(ref?.type==='pin'&&ref.pointer?.kind==='pins'&&thread&&thread===ref.thread&&ref.pointer.thread===thread&&
+    typeof ref.proof==='string'&&!Object.hasOwn(ref.pointer,'expected'),denied)
+  const value=inspectReference(db,p,p.seq,{...ref.pointer,expected:ref.proof})
+  check(value.citation&&jsonHash(value.citation)===jsonHash(ref),stale)
+  return value
+}
+const fields={pins:['geometry','firmware','net','line','conflicts','expected'],original:['key','hash'],part:['key','hash','object'],
   price:['key','hash','lot','record','part'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
 export function inspectReference(db,p,seq,d){
   const keys=['kind','project','board','doc','revision','variant','stamp','thread','turn','item','attempt','epoch','input']
   check(typeof d?.kind==='string'&&Object.hasOwn(fields,d.kind)&&exact(d,[...keys,...fields[d.kind]]),denied)
   const ctx=context(db,p,seq,d)
+  if(d.kind==='original'){
+    check(!ctx.turn&&!ctx.task&&d.key==='parts'&&typeof d.hash==='string',denied)
+    const {file,hash,data}=projectFile(db,p,d.key,d.hash)
+    const rows=decode(data).split(/\r\n|\r|\n/)
+    const preview=rows.slice(0,20).map((text,i)=>({line:i+1,text:text.slice(0,800)}))
+    return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,title:'报价表',file,hash,preview,
+      truncated:rows.length>20||preview.some((v,i)=>v.text!==rows[i])}
+  }
   const value=d.kind==='pins'?pins(db,p,d,ctx):resolveDetails(db,p,d,ctx)
+  if(d.kind==='pins'){
+    value.citation=pinIdentity(db,p,d,value,ctx)
+    if(Object.hasOwn(d,'expected'))check(value.citation&&value.citation.proof===d.expected,stale)
+  }
   return {project:p.id,thread:d.thread,stamp:d.stamp,kind:d.kind,...value}
 }

@@ -872,8 +872,8 @@ export function Dialogs() {
     case 'history':
       return (
         <Modal title="本地工作区" wide>
-          <Upgrade/>
-          <h3>操作记录</h3>
+          {dialog.section!=='events'&&<Upgrade/>}
+          {(!dialog.section||dialog.section==='events')&&<><h3>操作记录</h3>
           <Table heads={['时间', '操作', '结果', '快照摘要']}>
             {events.map((e) => (
               <tr key={e.seq}>
@@ -885,7 +885,7 @@ export function Dialogs() {
                 </td>
               </tr>
             ))}
-          </Table>
+          </Table></>}
         </Modal>
       )
     default:

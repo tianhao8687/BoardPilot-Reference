@@ -5,7 +5,7 @@ import {Button} from './shared'
 const name=s=>s.kind==='postgres'?'PostgreSQL '+s.version+' · '+s.database+' · 本机端口 '+s.port:'SQLite · 本机文件'
 const commitText={postgres:'备份并切换到 PostgreSQL',sqlite:'备份并转到新 SQLite 副本',backup:'备份并重新打开'}
 
-export function Storage({storage,backup,call,commit}){
+export function Storage({storage,backup,call,commit,expanded=false}){
   const [form,edit]=useState(false),[error,warn]=useState(''),[pending,wait]=useState(false),[preview,show]=useState(null)
   const [recent,remember]=useState(null),[readOnly,view]=useState('')
   const pg=storage.kind==='postgres',fields=useRef(null)
@@ -42,7 +42,7 @@ export function Storage({storage,backup,call,commit}){
     finally{wait(false)}
   }
   const totals=preview?.totals
-  return <details className="bpStorage" onToggle={e=>{
+  return <details open={expanded} className="bpStorage" onToggle={e=>{
     if(e.target!==e.currentTarget)return
     if(!e.currentTarget.open)clear()
     else call('backupInfo').then(remember).catch(e=>warn(e.message))

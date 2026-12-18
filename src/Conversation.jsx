@@ -340,7 +340,10 @@ export function Conversation(){
   return <div className="dConversation">
     <main aria-label="工程任务对话" tabIndex={-1} className="dScroll" ref={reader} onScroll={onScroll}>
       <div className="dText">
-        <Intro/>
+        {group.turns.length&&group.thread.kind!=='general'&&group.thread.kind!=='layout'?
+          <details className="bpRecords" open={!!ui.introOpen} onToggle={e=>{
+            if(e.target===e.currentTarget&&e.currentTarget.open!==!!ui.introOpen)edit({introOpen:e.currentTarget.open},80)
+          }}><summary>查看工程初始检查</summary><Intro/></details>:<Intro/>}
         {assignments.more&&<button className="dLink" onClick={assignments.list.length>=300?()=>pop('queue'):assignments.earlier}>{assignments.list.length>=300?'在待处理中查找早期委托':'读取较早的委托'}</button>}
         {entries.map(t=>t.items?<Assignment r={t} Purchase={PurchaseResult} key={t.id}/>:<Turn t={t} key={t.id}/>)}
         {showReview&&<Review key={p.pending?.id||'none'}/>}
@@ -382,7 +385,8 @@ export function Composer(){
   const protectedRequest=/codex|workbuddy|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
   const installed=planners.filter(x=>x.installed)
   const model=installed.find(x=>x.id===ui.model)
-  const missing=ui.refs.some(r=>r.source && r.source!==group.source)
+  const outdated=r=>r.source&&r.source!==group.source||r.type==='pin'&&(r.pointer?.stamp!==group.stamp||r.thread!==group.thread.id)
+  const missing=ui.refs.some(outdated)
   const active=p.tasks.find(t=>t.role==='model'&&t.state==='running')
   useEffect(()=>{
     if(!menu)return
@@ -442,8 +446,8 @@ export function Composer(){
       </>}
     </div>}
     {ui.refs.length>0&&<div className="dCitations">
-      {ui.refs.map((r,i)=><span key={i} className={(r.source&&group.source!==r.source)?'outdated':''}>
-        <button onClick={()=>follow(r)} title={r.label+' · '+short(r.fileHash)}><Link2 size={13}/>{r.source&&group.source!==r.source?'旧版 · ':''}{r.label}</button>
+      {ui.refs.map((r,i)=><span key={i} className={outdated(r)?'outdated':''}>
+        <button onClick={e=>follow(r,e.currentTarget)} title={r.label+' · '+short(r.fileHash)}><Link2 size={13}/>{outdated(r)?'旧版 · ':''}{r.label}</button>
         <button aria-label={'移除引用 '+r.label} onClick={()=>edit({refs:ui.refs.filter((_,j)=>j!==i)})}><X size={13}/></button>
       </span>)}
     </div>}

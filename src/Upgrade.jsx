@@ -39,7 +39,7 @@ function Summary({notice}){
   </section>
 }
 export function Upgrade(){
-  const {api,p,desk,close}=useApp()
+  const {api,p,desk,close,dialog}=useApp()
   const [state,set]=useState(null),[step,show]=useState(''),[error,warn]=useState('')
   const picker=useRef(),active=useRef(true)
   const call=(op,args={})=>api('updates',p.id,p.seq,{op,...args})
@@ -119,7 +119,7 @@ export function Upgrade(){
       </div>
       {state?.managed&&<small>{state.online?'仅在点击检查时访问 GitHub。':'离线模式。'} 本地包只在本机校验，准备完成前可关闭此窗口继续工作。</small>}
     </>}
-    {state?.managed&&state.storage&&!waiting&&!desk.current.reconnect&&<Storage storage={state.storage} backup={state.backup} call={call} commit={token=>run('storageMove',token)}/>}
+    {state?.managed&&state.storage&&!waiting&&!desk.current.reconnect&&<Storage expanded={dialog?.section==='backup'} storage={state.storage} backup={state.backup} call={call} commit={token=>run('storageMove',token)}/>}
     <input type="file" ref={picker} accept=".zip" aria-label="本地更新包" hidden onChange={e=>{
       const f=e.target.files[0];e.target.value='';if(f)run('local',f)
     }}/>

@@ -23,7 +23,7 @@ export function useInspection(group,reader){
     trail.current=[]
     display(null)
   },[scope])
-  function dismiss(focus=true){
+  function dismiss(focus=true,after){
     const prior=origin.current
     const token=++serial.current
     origin.current=null
@@ -34,6 +34,7 @@ export function useInspection(group,reader){
     if(focus)requestAnimationFrame(()=>{
       if(token!==serial.current||origin.current)return
       if(reader.current)reader.current.scrollTop=prior.scroll
+      if(after)return after()
       if(prior.trigger?.isConnected)prior.trigger.focus({preventScroll:true})
       else reader.current?.focus({preventScroll:true})
     })
@@ -76,7 +77,7 @@ export function useInspection(group,reader){
       if(token===serial.current)display({...next,error:e.message.replace(/^[A-Z_]+ · /,'')})
     }
   }
-  return {entry,inspect,back,dismiss,capture,restore,original:()=>origin.current?.view,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
+  return {entry,inspect,back,dismiss,isCurrent:token=>token===serial.current,capture,restore,original:()=>origin.current?.view,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
 }
 
 function ownerOf(turn,task){
@@ -113,7 +114,7 @@ export function Citation({turn,value}){
   if(['file','sample','part','net'].includes(kind))return <EvidenceLink kind={kind} target={key} turn={turn}>{r.label}</EvidenceLink>
   if(turn.basis!==group.stamp||r.projectId!==p.id||r.source!==group.source)
     return <span className="ixOld">{r.label} · 引用已失效</span>
-  return <button onClick={()=>follow(r)}>{r.label}</button>
+  return <button type="button" onClick={e=>follow(r,e.currentTarget)}>{r.label}</button>
 }
 
 export function PinLink({rows,turn,task,stale,net,children}){
@@ -133,6 +134,34 @@ export function PinLink({rows,turn,task,stale,net,children}){
     title="在右侧对照板端和固件原行" onClick={e=>inspection.inspect(e.currentTarget,items,index)}>{text}</button>
 }
 
+function PinActions({value,token}){
+  const {cite,composer,inspection,group,flush,getCurrent}=useDesk()
+  const [saving,set]=useState(false)
+  const r=value.citation
+  if(!r)return null
+  async function carry(){
+    if(saving)return
+    set(true)
+    try{
+      if(!await cite(r,group.thread.id))return
+      await flush()
+      if(getCurrent()!==r.thread||!inspection.isCurrent(token))return
+      const box=composer.current
+      if(!box)return inspection.dismiss()
+      const {selectionStart:a,selectionEnd:b,selectionDirection:dir,scrollTop:y}=box
+      inspection.dismiss(true,()=>{
+        if(!box.isConnected)return
+        box.focus({preventScroll:true})
+        box.setSelectionRange(a,b,dir)
+        box.scrollTop=y
+      })
+    }finally{set(false)}
+  }
+  return <div className="ixChosen" data-proof={r.proof}>
+    <strong>{r.label}</strong>
+    <button type="button" disabled={saving} className="dOutline" onClick={carry}>{saving?'正在核对…':'带回草稿'}</button>
+  </div>
+}
 export function InspectionHeader(){
   const {p}=useApp(),{inspection,ui,edit,small}=useDesk()
   const {entry:{value,items,index,error,depth,mode,token},back,step,dismiss}=inspection
@@ -160,11 +189,12 @@ export function InspectionHeader(){
     </div>
     {error?<p role="alert">{error}</p>:!value?<p role="status">正在核对 {title} 的当前版本…</p>:
       value.kind!=='pins'?<div className="ixFinding" aria-live="polite"><b>{value.title}</b>
-        <span>{{part:'PCB 器件',net:'PCB 端点 · '+value.ends?.length+' 处',sample:'样机记录',file:'原始资料',price:'用量与报价'}[value.kind]}</span>
+        <span>{{part:'PCB 器件',net:'PCB 端点 · '+value.ends?.length+' 处',sample:'样机记录',file:'原始资料',original:'原件预览',price:'用量与报价'}[value.kind]}</span>
       </div>:<div className="ixFinding" aria-live="polite"><b>{value.net}</b><span>{value.physical?'板端':'网络提示'} <strong>{value.boardPin}</strong></span>
         <span>固件 <strong>{value.firmwarePin}</strong></span>
         <span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>
       </div>}
+    {value?.citation&&<PinActions key={token} value={value} token={token}/>}
     {pinned&&<div className="bpPinned">已固定原视野，图中选区保持不变。<button className="dLink" onClick={()=>edit({pinned:false})}>取消固定并定位</button></div>}
   </header>
 }
@@ -174,7 +204,7 @@ export function InspectionDetail(){
   if(!r)return null
   if(r.kind!=='pins')return <ObjectDetail r={r}/>
   return <section className="ixDetail" aria-label="板端与固件原行">
-    {!r.physical&&<p className="ixNotice">仅有网络提示，未确认物理引脚。</p>}
+    {!r.citation&&<p className="ixNotice">{r.focus?.reason||'仅有网络提示，未确认物理引脚'}。无法引用精确焊盘。</p>}
     <div className="ixEnds"><b>PCB 端点</b>{r.ends.map(t=><span key={t.ref+'.'+t.pin}
       className={r.focus?.ref===t.ref&&r.focus.pin===t.pin?'ixTarget':''}>{t.ref}.{t.pin}</span>)}</div>
     <div className="ixCode">
@@ -268,6 +298,7 @@ export function ObjectDetail({r}){
   },[r.validUntil,now])
   if(r.validUntil&&Date.now()>=r.validUntil)return <p className="ixDetail" role="alert">报价时间条件已变化，请重新核算。</p>
   return <section className={'ixDetail ixObject'+(r.focus?'':' ixFull')} aria-label="工程依据" data-object={r.kind}>
+    {r.kind==='original'&&<p className="ixNotice">本地报价原件 · 只读，未联网查价。<button className="dLink" onClick={()=>go('parts')}>核对物料与采购</button></p>}
     {r.kind==='price'&&<QuoteBasis r={r}/>}
     {r.kind==='part'&&<p>中心 X {fmt(r.x)}　Y {fmt(r.y)}　{r.side==='top'?'顶层':r.side==='bottom'?'底层':r.side}　{r.locked?'已锁定':''}</p>}
     {r.kind==='net'&&<>
@@ -286,6 +317,7 @@ export function ObjectDetail({r}){
     </>}
     {r.file&&<div className="ixCode">
       <div className="dRow"><FileCode2 size={16}/><b>{r.file}</b>{r.line?'原件第 '+r.line+' 行':''}</div>
+      {r.preview&&<pre tabIndex={0} aria-label="报价原件">{r.preview.map(v=><span key={v.line} data-line={v.line}><i>{v.line}</i>{v.text}</span>)}</pre>}
       {r.text!=null&&<pre tabIndex={0} aria-label="原件内容"><span className="ixLine" data-line={r.line}><i>{r.line}</i>{r.text}</span></pre>}
       {r.records?.map(v=><div key={v.line}>原件第 {v.line} 行
         <pre tabIndex={0} aria-label="合并依据"><span className="ixLine" data-line={v.line}><i>{v.line}</i>{v.text}</span></pre>

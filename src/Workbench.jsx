@@ -83,17 +83,51 @@ function LeftSide(){
   </aside>
 }
 
+const actions={
+  projects:'版本 查看版本 版本历史 另存版本 变体 分支',tasks:'任务 复核 转交 人工接管 Agent 管理',
+  decisions:'审批 批量审批 授权 决策',plan:'预算 约束 方案 需求',
+  board:'PCB布局 开孔 移动 调整位置',signals:'网络 引脚 固件 构建 原理图与固件',
+  parts:'采购 比价 库存 换板数 装配 替代料 BOM',bench:'复测 重测 复验 实测 验证 测试 调试 板号 测试记录',
+  release:'导出 导出文件 导出生产包 生产 试产 交付 打包 生产文件 冻结',
+  library:'经验 故障 经验记录',tools:'资料与接入 模型 接入工具',
+}
 function Finder({kind,selected}){
   const {p,visibleProjects:projects,links,go,available,open,planners,load,nav,agenda}=useApp()
-  const {pop,group,choose,locate,viewTab,manage,cite,newThread,showConnect}=useDesk()
+  const {pop,group,choose,locate,viewTab,manage,cite,newThread,showConnect,inspection,reader,threadDialog}=useDesk()
   const [q,Q]=useState(kind==='rename'?selected.title:'')
   const ref=useRef(), keyword=q.trim().toLocaleLowerCase()
-  const title=({search:'搜索项目与对话',tools:'工程工具',rename:'重命名对话',settings:'连接与资料',add:'引用工程资料'})[kind]
+  const title=({missingQuote:'补充报价表',missingBoard:'补充图纸',thread:'管理当前对话',search:'搜索项目与对话',tools:'工程工具',rename:'重命名对话',settings:'连接与资料',add:'引用工程资料'})[kind]
   const match=(...ss)=>ss.filter(Boolean).join(' ').toLowerCase().includes(keyword)
   function close(){pop('')}
   const goTo=(n)=>{close();go(n)}
-  const rows=[]
-  function add(k,I,name,hint,click,search=''){if(match(name,hint,search)) rows.push(<button key={k} onClick={()=>{close();click()}}><I size={16}/><span>{name}</span><small>{hint}</small></button>)}
+  const rows=[],preferred=[]
+  function add(k,I,name,hint,click,search=''){
+    if(!match(name,hint,search))return
+    const exact=keyword&&[name,...search.split(' ')].some(s=>s.toLowerCase()===keyword)
+    const list=exact?preferred:rows
+    list.push(<button key={k} data-action={k} onClick={()=>{close();click()}}><I size={16}/><span>{name}</span><small>{hint}</small></button>)
+  }
+  function showTab(tab){
+    if(!p.g&&['pcb','sch'].includes(tab))return pop('missingBoard')
+    viewTab(tab)
+  }
+  function openQuote(){
+    const hash=p.files.parts?.hash
+    if(!hash)return pop('missingQuote')
+    inspection.inspect(reader.current,[{kind:'original',key:'parts',hash}])
+  }
+  if(['search','tools'].includes(kind)&&keyword){
+    add('quote',Files,'报价表',p.files.parts?.name||'未导入 · 补报价',openQuote,'报价 价格表 库存表 原始报价 报价单 查看报价 价格清单')
+    add('history',History,'操作记录','本机日志',()=>open('history',{section:'events'}),'历史 历史记录 日志 操作历史 操作日志 查看历史')
+    add('backup',Copy,'备份当前资料','查看备份与存储',()=>open('history',{section:'backup'}),'备份 备份资料 数据备份 恢复 找回 还原 存储 数据库 PostgreSQL SQLite')
+    add('update',RefreshCw,'检查更新','运行与可用版本',()=>open('history',{section:'update'}),'更新 升级 更新版本 升级版本 软件更新 版本更新 检查升级')
+    add('pcb',CircuitBoard,'查看 PCB','图层与批注',()=>showTab('pcb'),'PCB 图纸 看板 查看图纸 框选 固定图纸 批注 图层')
+    add('schematic',Workflow,'查看原理图','本版图页',()=>showTab('sch'),'原理图 图页 电路图')
+    add('changes',FileDiff,'查看变更','预览与核对',()=>showTab('changes'),'变更 差异 修改记录 撤销')
+    add('assets',Files,'工程资料','当前项目的文件',()=>viewTab('files'),'资料 文件 原件 项目资料')
+    add('thread',SquarePen,'管理当前对话','重命名、固定、归档',()=>pop('thread'),'固定 置顶 归档 重命名 对话管理 恢复对话')
+    add('import',FileInput,'导入资料','按类型选择',()=>open('import',{kind:'parts'}),'导入 补资料 补报价')
+  }
   if(kind==='search'){
     for (const proj of projects){
       const label=proj.name+' · '+(proj.slot||proj.board)+' · '+proj.rev
@@ -103,17 +137,17 @@ function Finder({kind,selected}){
     for(const t of p.tasks.slice(0,25))add(t.id,Workflow,t.goal,'任务 · '+t.worker,()=>open('task',{id:t.id}),t.role)
   }
   if(['search','tools'].includes(kind)){
-    if(kind==='search'){
-      add('queue',Inbox,'待处理','F8',()=>pop('queue'),'项目委托 进行中 待我确认')
-      add('settings',SlidersHorizontal,'连接与资料','设置',()=>pop('settings'),'模型与连接 接入')
+    if(kind==='search'||keyword){
+      add('queue',Inbox,'待处理','F8',()=>pop('queue'),'委托 停止 进行中 待我确认 未确认 待办 F8')
+      add('settings',SlidersHorizontal,'连接与资料','设置',()=>pop('settings'),'模型与连接 接入 连接 模型 配置')
     }
-    for (const [k,n,I]of links)add(k,I,n,({decisions:'跨项目审批',tasks:'批量任务',tools:'文件与接入'})[k]||'完整视图',()=>goTo(k),k)
-    add('new',FolderPlus,'新建项目','空白或练习板',()=>open('project'))
-    add('read',FileInput,'读取嘉立创工程','目录或 ZIP',()=>open('intake'))
-    add('work',Workflow,'新建任务','手动派发',()=>open('dispatch'))
+    for (const [k,n,I]of links)add(k,I,n,({decisions:'跨项目审批',tasks:'批量任务',tools:'文件与接入'})[k]||'完整视图',()=>goTo(k),k+' '+actions[k])
+    add('new',FolderPlus,'新建项目','空白或练习板',()=>open('project'),'新建方案 空白项目 练习板')
+    add('read',FileInput,'读取嘉立创工程','目录或 ZIP',()=>open('intake'),'打开工程 读目录 导入工程 ZIP')
+    add('work',Workflow,'新建任务','手动派发',()=>open('dispatch'),'派发 分配任务')
     add('harness',PanelsTopLeft,'线束与装配','跨板',()=>open('harness'))
-    add('history',History,'操作记录','本机日志',()=>open('history'))
-    add('refresh',RefreshCw,'重新读取当前工程','刷新',()=>load(p.id))
+    if(!keyword)add('history',History,'操作记录','本机日志',()=>open('history'))
+    add('refresh',RefreshCw,'重新读取当前工程','刷新',()=>load(p.id),'刷新 重新读取')
   }
   if(['add','search'].includes(kind)){
     for(const c of p.g?.parts||[]){
@@ -125,13 +159,24 @@ function Finder({kind,selected}){
     for(const [k,f]of Object.entries(p.files))add('file-'+k,Files,f.name,kind==='add'?'引用原件':'查看资料',()=>kind==='add'?cite({type:'file',fileHash:f.hash}):viewTab('files'))
     for(const s of p.samples)add('sample-'+s.id,BookOpen,s.id,kind==='add'?'引用样机':'查看样机',()=>kind==='add'?cite({type:'sample',ref:s.id}):go('bench',{sample:s.id}))
   }
+  rows.unshift(...preferred)
   useEffect(()=>{
     const el=ref.current; el.showModal();el.querySelector('input')?.focus()
     return ()=>el.close()
   },[])
   return <dialog ref={ref} className="deskDialog" aria-label={title} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===ref.current)close()}}>
     <div><HeaderRow title={title} close={close}/>
-      {kind==='settings'?<div className="dConfig">
+      {kind==='missingQuote'||kind==='missingBoard'?<div className="dConfig">
+        <p>{kind==='missingQuote'?'本版没有报价表，库存和缺口还不能确认。可补一份带位号、单板用量和库存的报价资料。':'本版缺少可定位的图纸。先读入带有板图和原理图的工程。'}</p>
+        <button className="dOutline" onClick={()=>{close();kind==='missingQuote'?open('import',{kind:'parts'}):open('intake')}}>
+          {kind==='missingQuote'?'补报价表':'读取嘉立创工程'}</button>
+      </div>:kind==='thread'?<div className="dConfig">
+        <b>{group.thread.title}</b>
+        <button className="dOutline" onClick={()=>threadDialog(group.thread)}>重命名</button>
+        <button className="dOutline" onClick={()=>{close();manage('pin',{thread:group.thread.id})}}>{group.thread.pinned?'取消固定':'固定对话'}</button>
+        <button className="dOutline" onClick={()=>{close();manage('archive',{thread:group.thread.id})}}>归档当前对话</button>
+        {group.all.filter(t=>t.project===p.id&&t.archived).map(t=><button key={t.id} onClick={()=>{close();manage('archive',{thread:t.id})}}>恢复 {t.title} · {short(t.id)}</button>)}
+      </div>:kind==='settings'?<div className="dConfig">
         <p>本机核对可以直接用。外部 Agent 只接收本次授权的资料。改板须另行批准。</p>
         <div className="bpResources">
           <button className="dOutline" onClick={()=>{close();viewTab('files')}}>查看工程资料</button>
@@ -147,7 +192,7 @@ function Finder({kind,selected}){
       </div>:<>
         <form className="dQuery" onSubmit={e=>{e.preventDefault();if(kind==='rename'&&q.trim()){manage('rename',{thread:selected.id,title:q.trim()});close()}else if(kind!=='rename')ref.current.querySelector('.dMatches button')?.click()}}>
           {kind!=='rename'&&<Search size={18}/>}<input value={q} maxLength={kind==='rename'?64:100} onChange={e=>Q(e.target.value)}
-            aria-label={kind==='rename'?'对话名称':'搜索内容'} placeholder={kind==='tools'?'查找工程工具…':kind==='rename'?'对话名称':'输入项目、位号、网络或文件名…'}/>
+            aria-label={kind==='rename'?'对话名称':'搜索内容'} placeholder={kind==='tools'?'查找工程工具…':kind==='rename'?'对话名称':'搜索项目、操作、位号或文件…'}/>
           {kind==='rename'&&<button className="dPrimary" disabled={!q.trim()}>保存名称</button>}
         </form>
         {kind!=='rename'&&<div className="dMatches">{rows.slice(0,100)}{!rows.length&&<div className="dFine">没有匹配项，试试缩短关键词。</div>}</div>}
@@ -244,9 +289,14 @@ export function Workbench({fatal}) {
   function showAdjust(value) {
     viewTab('changes');adjustTo({x:value,seq:p.seq,t:Date.now()})
   }
-  function follow(r){
+  function follow(r,trigger){
     if(!r || !group)return
     if(r.source&&r.source!==group.source)return toast('此引用属于旧图纸，请在资料中重新核对。',true)
+    if(r.type==='pin'){
+      if(r.thread!==group.thread.id||r.projectId!==p.id||r.pointer?.stamp!==group.stamp||!r.proof)
+        return toast('焊盘引用与当前对话或版本不符，请回到原消息重新核对。',true)
+      return inspection.inspect(trigger,[{...r.pointer,expected:r.proof}])
+    }
     if(r.type==='file')viewTab('files')
     else if(r.type==='net')go('signals',{signal:r.ref})
     else if(r.type==='sample')go('bench',{sample:r.ref})
@@ -369,7 +419,7 @@ export function Workbench({fatal}) {
         </div>
         {connect&&<Connections/>}
       </div>
-      {overlay==='assignment'?<PlanDialog/>:overlay==='queue'?<WorkQueue/>:overlay&&<Finder kind={overlay} selected={selected}/>}
+      {overlay==='assignment'?<PlanDialog/>:overlay==='queue'?<WorkQueue/>:overlay&&<Finder key={overlay} kind={overlay} selected={selected}/>}
     </div>
   </Studio.Provider>
 }

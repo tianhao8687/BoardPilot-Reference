@@ -10,6 +10,7 @@ await run('pins',async({page,group,p,app,visit,root,check,click,shot,receipt})=>
   const view=d=>app.request('inspectReference',p.id,p.seq,d)
   const thread=page.locator('[data-turn="'+turn.id+'"]')
   await visit()
+  if(await button(page,'打开工程区').isVisible())await click('打开工程区')
   await page.locator('.dSpotText b').filter({hasText:'C8'}).waitFor()
   const link=button(thread,'2 处引脚冲突')
   await link.scrollIntoViewIfNeeded()
