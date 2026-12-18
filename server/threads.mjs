@@ -1,3 +1,4 @@
+import {resolveEstimate} from './estimates.mjs'
 import {requestedBus} from '../core/signal-scope.mjs'
 import {extractFacts} from './agents/facts.mjs'
 import {quoteTime}from'../core/pricing.mjs'
@@ -108,6 +109,8 @@ export function readThreads(db,p,d={}) {
   const pending=db.option('context:'+p.id)
   const home=all.find(t=>t.project===p.id&&!t.archived&&t.kind==='layout')
   const owner=(p.pending&&pending?.proposal===p.pending.id&&all.find(t=>t.id===pending.thread&&!t.archived)?.id)||home?.id||tid
+  const resolved=new Map(turns.filter(v=>v.choiceOf).map(v=>[v.choiceOf,v.id]))
+  for(const t of turns)if(t.reply?.estimateQuestion&&resolved.has(t.id))t.resolution=resolved.get(t.id)
   return {thread:current, all, turns, owner,stamp:stamp(p),source:drawingKey(db,p)}
 }
 function canonicalRef(db,p,r,strict=false) {
@@ -180,13 +183,20 @@ function saveUI(db,t,version,ui) {
   return {version:version+1,ui}
 }
 const typed = (s) => check(validText(s,4000) && s.trim(),'请输入要记录的内容')
-function answer(p,source,refs,selected) {
+function answer(db,p,thread,source,refs,selected,choice=null) {
+  const estimate=resolveEstimate(db,p,thread,source,refs,stamp(p),choice)
+  if(estimate?.question||estimate?.issue&&!estimate.missing){
+    return {roles:['procurement'],components:[],evidence:[],estimateQuestion:estimate.question,
+      estimateIssue:estimate.issue?{message:estimate.issue,ref:estimate.ref}:undefined}
+  }
   const text=engineeringText(source)
   const tokens=new Set([...text.toUpperCase().matchAll(/\b[A-Z]{1,6}\d+\b/g)].map(x=>x[0]))
   for (const r of refs) if (r.ref) tokens.add(r.ref)
   const components=(p.g?.parts || []).filter(c=>tokens.has(c.ref.toUpperCase()))
   const reply={roles:[],components:components.slice(0,22).map(({id,ref,x,y,side,locked})=>({id,ref,x,y,side,locked}))}
-  const brief=requirements(p,source,refs,selected)
+  const brief=estimate?.plan||requirements(p,source,refs,selected)
+  if(estimate?.calculation)reply.calculation=estimate.calculation
+  if(estimate?.issue)reply.estimateIssue={message:estimate.issue,ref:estimate.ref}
   const supply=brief.supply
   reply.plan={...brief,supply:undefined}
   if(supply){
@@ -222,7 +232,7 @@ function answer(p,source,refs,selected) {
       if(bus.controllers.length||bus.nets.length)delete reply.trace
     }
   }
-  if(supply&&(!supply.total||supply.rows.some(g=>g.rows.some(t=>t.demand&&(t.stock==null||t.expired)))))
+  if(supply&&!/装配板数|换算后/.test(estimate?.issue||'')&&(!supply.total||supply.rows.some(g=>g.rows.some(t=>t.demand&&(t.stock==null||t.expired)))))
     reply.needQuote=supply.error||'库存或报价待核对'
   reply.evidence=Object.entries(p.files).filter(([k])=>['geometry','parts','pcb','sch','log','fw','input'].includes(k)).map(([kind,f])=>({kind,hash:f.hash,name:f.name}))
   return reply
@@ -232,7 +242,7 @@ function answer(p,source,refs,selected) {
 export function recheckQuestion(db,p,thread,question){
   const {text,refs,selected}=question
   assertThreadRefs(db,p,refs)
-  return append(db,p,thread,{kind:'check',text,refs,selected,recheckOf:question.id,reply:answer(p,text,refs,selected)})
+  return append(db,p,thread,{kind:'check',text,refs,selected,recheckOf:question.id,reply:answer(db,p,thread,text,refs,selected)})
 }
 export function editThread(db,p,d) {
   initial(db,p)
@@ -242,6 +252,21 @@ export function editThread(db,p,d) {
     return readThreads(db,p,{thread:tid,select:true})
   }
   const t=active(db,p.id,d.thread)
+  if(d.op==='resolveEstimate')return db.transaction(()=>{
+    check(!t.archived&&typeof d.turn==='string'&&Number.isInteger(d.index)&&db.option('current')===p.id&&
+      db.option('thread:'+p.id)===t.id,'SCOPE_DENIED · 请回到提问时的工程和对话。')
+    const saved=db.data.threads.turn(d.turn,t.id)
+    const question=saved&&JSON.parse(saved.body),options=question?.reply?.estimateQuestion
+    check(options&&options.labels[d.index]&&question.projectId===p.id&&question.basis===stamp(p),'原问题的条件已变化，请重新核算。')
+    const resolved=db.data.threads.history(t.id).map(v=>JSON.parse(v.body)).find(v=>v.choiceOf===question.id)
+    if(!resolved){
+      assertThreadRefs(db,p,question.refs)
+      const reply=answer(db,p,t.id,question.text,question.refs,'',{index:d.index,token:options.token})
+      append(db,p,t.id,{kind:'check',text:'已确认 '+options.labels[d.index],choiceOf:question.id,
+        refs:question.refs.filter(r=>r.type!=='object'||r.ref===reply.calculation?.ref),selected:question.selected,reply})
+    }
+    return readThreads(db,p,{thread:t.id})
+  })
   if(d.op==='restore'){
     db.data.threads.reopen(t.id,p.id)
     return readThreads(db,p,{thread:t.id,select:true})
@@ -266,8 +291,8 @@ export function editThread(db,p,d) {
   check(d.op==='note' || d.op==='check','未知对话操作')
   const text=typed(t.ui.draft)
   if(d.op==='check')assertThreadRefs(db,p,t.ui.refs)
-  const reply=d.op==='check'?answer(p,text,t.ui.refs,t.ui.target):null
   return db.transaction(()=>{
+    const reply=d.op==='check'?answer(db,p,t.id,text,t.ui.refs,t.ui.target):null
     const uid=append(db,p,t.id,{kind:d.op,text,refs:t.ui.refs,selected:t.ui.target,reply})
     if(t.title==='新对话')db.data.threads.rename(text.replace(/\s+/g,' ').slice(0,28),t.id)
     const next=saveUI(db,t,d.version,{...t.ui,draft:'',refs:[]})

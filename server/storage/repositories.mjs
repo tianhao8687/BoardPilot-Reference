@@ -309,6 +309,12 @@ export function repositories(driver, tx) {
       create(id, project, thread, baseline, at, body) {
         return query('requests.create', id, project, thread, baseline, at, JSON.stringify(body))
       },
+      lastCalculation(project, thread) {
+        return query('requests.lastCalculation', project, thread)
+      },
+      byEstimate(project, thread, turn) {
+        return query('requests.byEstimate', project, thread, turn)
+      },
       recent(project, thread) {
         return query('requests.recent', project, thread)
       },

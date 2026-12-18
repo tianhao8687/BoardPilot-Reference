@@ -1,7 +1,8 @@
 import{review}from'../../core/findings.mjs'
 import{requirements,normalize}from'../../core/request.mjs'
 import{check}from'../../core/sources.mjs'
-import{readThreads,assertThreadRefs}from'../threads.mjs'
+import{readThreads,assertThreadRefs,threadStamp}from'../threads.mjs'
+import {verifyEstimate} from '../estimates.mjs'
 import{id,now}from'../store.mjs'
 import{body,findReq,findAttempt,event,storeItem,acyclic}from'./ledger.mjs'
 import{snapshot,jsonHash,verifyPins,inspectPins}from'./facts.mjs'
@@ -20,6 +21,28 @@ function withQuantity(old,lot){
  check(m&&Number(m[2].replace(/\s+/g,''))===v.n,'AMBIGUOUS_TARGET · 未能唯一绑定原批量')
  return plan.source.slice(0,map[v.index+m[1].length])+lot+plan.source.slice(map[v.index+m[0].length])
 }
+// A read-only estimate becomes a new, local-only plan on explicit request.
+// Do not inherit approval, transfer or execution state from the comparison.
+export function fromEstimate(db,p,d,init){
+ check(d.confirm===true&&typeof d.turn==='string'&&typeof d.thread==='string'&&
+    db.option('current')===p.id&&db.option('thread:'+p.id)===d.thread&&db.data.threads.openKind(p.id,d.thread),
+    'SCOPE_DENIED · 请回到本工程的原对话并确认批量。')
+ const existing=db.data.requests.byEstimate(p.id,d.thread,d.turn)
+ if(existing)return {request:existing.id,replay:true}
+ const {plan,estimate}=verifyEstimate(db,p,d.thread,d.turn,threadStamp(p))
+ acyclic(plan.requirements)
+ const rid=id(),at=now(),base=snapshot(p)
+ const request={id:rid,project:p.id,thread:d.thread,plan,estimate,scope:{nets:[],controller:''},
+   baseline:base,at,refs:[],seq:p.seq,selected:estimate.ref}
+ db.data.requests.create(rid,p.id,d.thread,base.id,at,request)
+ const task=init(plan.requirements[0],request)
+ check(task.epoch===0&&task.provider==='local'&&task.role==='procurement'&&!task.result&&!task.inherited,'只允许创建本机采购核算。')
+ storeItem(db,task)
+ db.data.threads.touch(at,d.thread)
+ event(db,p.id,rid,null,'request.created',{baseline:base.id,count:1,thread:d.thread,estimate:d.turn})
+ return {request:rid}
+}
+
 const incomplete=['queued','sending','running','stopping','unknown','paused']
 export function deriveRequest(db,p,d,init,getKey,patch=null){
  const old=findReq(db,p.id,d.previous)

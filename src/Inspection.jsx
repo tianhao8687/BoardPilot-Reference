@@ -193,6 +193,7 @@ function QuoteBasis({r}){
     {r.split&&<p>{r.split.map(v=>v.ref+' 实装 '+v.demand+' 颗').join('，')}</p>}
     <p><b>{r.part}</b>　{r.pack}　{r.nominal}</p>
     {!r.demand?<p>当前装配不装此料。</p>:<>
+      {r.estimate&&r.estimate.unit!=='块板'&&<p>{r.estimate.quantity} {r.estimate.unit} × {r.estimate.factor} 板 = {r.lot} 块板</p>}
       <p>{r.lot} 块板 × 每板 {r.qty} 颗，实装 {r.demand} 颗。</p>
       {r.order!==r.demand&&<p>损耗加 {r.extra} 颗，最少 {r.moq} 颗，按 {r.multiple} 的倍数采购。采购量 {r.order} 颗。</p>}
       {r.stock==null||r.issue?<p role="status" className="ixNotice">{r.issue||'库存未知'}，无法确认可供数量。</p>:
@@ -201,7 +202,13 @@ function QuoteBasis({r}){
           <strong>{r.gap?'缺 '+r.gap+' 颗':'账面缺口 0 颗'}</strong>
         </div>}
     </>}
+    {r.estimate?.prior&&r.gap!=null&&<div className="ixDelta">
+      <b>与上次 {r.estimate.prior.quantity} {r.estimate.prior.unit} 相比</b>
+      <p>本次缺 {r.gap} 颗，上次缺 {r.estimate.prior.gap} 颗。</p>
+      <p>{r.gap} − {r.estimate.prior.gap} = {r.estimate.delta}，{r.estimate.delta===0?'缺口不变':(r.estimate.delta>0?'多缺 ':'少缺 ')+Math.abs(r.estimate.delta)+' 颗'}。</p>
+    </div>}
     <p>来源　{r.source||'未声明'}。账面库存不能证明可贴数量。</p>
+    {r.estimate&&<p>{r.estimate.quoteId&&'报价单 '+r.estimate.quoteId+' · '}{r.estimate.quotedAt?'报价时间 '+r.estimate.quotedAt:'原件未注明报价时间'}{(r.estimate.expiresAt||r.estimate.date)&&' · 有效至 '+(r.estimate.expiresAt||r.estimate.date)}</p>}
   </>
 }
 export function ObjectDetail({r}){

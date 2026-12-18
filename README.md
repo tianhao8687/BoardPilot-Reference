@@ -2,11 +2,11 @@
 
 在同一个工程里安排任务、对照嘉立创原理图和 PCB、复核引脚和备料，把经过确认的变更交给下一步。
 
-**v0.8.3 公开参考版**。独立项目。内置公开设计和教学数据，适合本机评审，不可直接投产。
+**v0.8.4 公开参考版**。独立项目。内置公开设计和教学数据，适合本机评审，不可直接投产。
 
 ![真实运行截图。左侧选中 Qwiic 工程，中间核对 J2 与 BUS2 的位移和 C8 缺料，右侧为 PCB](docs/img/workbench.png)
 
-本版更新　[**可选 PostgreSQL、完整备份与回退**](docs/v0.8.3.md)　默认沿用 SQLite，直接更新。需要 PostgreSQL 时可在高级设置里验证、备份并复制。
+本版更新　[**连续追问沿用原核算和报价**](docs/v0.8.4.md)　中途看过其他器件，追问仍按原物料计算。点数字可核对差额、算式和报价原行。
 
 ## 快速启动
 
@@ -62,6 +62,7 @@ npm run start:offline
 | npm run verify:recovery | [升级后自动接续 D1–D5](docs/v0.8.1.md)。需要 Chrome 和完整 Git 历史 |
 | npm run verify:storage | [统一数据访问 G1–G4](docs/v0.8.2.md)。需完整 Git 历史 |
 | npm run verify:postgres | [可选 PostgreSQL 与归档恢复 P1–P5](docs/v0.8.3.md)。Windows 和 PostgreSQL 16 工具 |
+| npm run verify:followups | [连续追问 E1–E4](docs/v0.8.4.md)。Windows、Chrome、PostgreSQL 16 工具和签名历史 |
 | npm run ui:feel | [返回、视野、窄屏和乱序响应](docs/v0.7.5.md)。需要 Chrome，追加 -- desktop 可单独检查桌面 |
 | npm run ui:workbench | GH07。需安装 Chrome，在新工作区执行上述委托、重启和截图 |
 | npm run ui:inputs | 桌面补资料。追加 -- --phone 可用 390 像素视窗复核 |

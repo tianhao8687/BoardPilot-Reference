@@ -65,6 +65,34 @@ function quantities(text){
  }
  return out
 }
+// A terse quantity is meaningful only within a verified conversation.
+// Reuse the same token rules as purchase(), including URL removal and units.
+export function estimateIntent(source,refs=[]){
+ const {text}=normalize(source)
+ if(!text.trim()||text.length>400||/下单|外发|发给|改板|报价时间|不要|不算|不查|取消|排除|不改|无需|禁止|codex|workbuddy/i.test(text)||
+   Object.entries(roleTerms).some(([role,re])=>role!=='procurement'&&re.test(text)))return null
+ const mentions=unique(Array.from(text.matchAll(refPattern),m=>m[0].toUpperCase()))
+ const cited=unique(refs.filter(r=>r.type==='object'&&r.ref).map(r=>r.ref.toUpperCase()))
+ const q=quantities(text)
+ const next=/^(?:\s*(?:那么?|再|如果|改|换|还是|继续|接着|上(?:一|次)|这次|按原|同样|也算|只算))|呢\s*[?？。]*$/.test(text)
+ if(!q.length&&!(next&&mentions.length))return null
+ // A bare ref or number can continue a purchase. A question about a pin,
+ // package, voltage or another attribute must still reach its own handler.
+ if(!roleTerms.procurement.test(text)&&!q.some(x=>x.unit)){
+   const rest=text.replace(refPattern,'').replace(/那么?|如果|改成|改为|改按|换成|改|换|还是|或者|继续|接着|这次|上次|一样|同样|按原|批量|数量|试算|核算|再|也|只|算|按|和|或|呢|吗|吧|[+\-负−\d\s,.。?、]/g,'')
+   if(rest)return null
+ }
+ if(!next&&!roleTerms.procurement.test(text)&&!q.some(x=>x.unit)&&!cited.length)return null
+ if(!next&&!roleTerms.procurement.test(text)&&!mentions.length&&!/^\s*(?:按|算|核算|试算|做)?\s*[+\-负−]?\s*[\d.]+\s*(?:套|块板|块|板|片|整拼|颗|台|单机)\s*[?？。]*$/.test(text))return null
+ // Keep deliberately paired or combined requests in the full purchase parser.
+ if((mentions.length>1||q.length>1)&&/分别|各自|两批|两种|分批|每批|合并|对比|比较|每种|各按/.test(text))return null
+ if(q.length>1&&/(改为|改成|改按|最终按|更正为)/.test(text))q.splice(0,q.length-1)
+ const amounts=q.map((a,i)=>({quantity:a.n,unit:a.unit||q[i+1]?.unit||''}))
+ const invalid=amounts.some(a=>!Number.isSafeInteger(a.quantity)||a.quantity<1||a.quantity>1000000)
+ const pieces=amounts.some(a=>a.unit&&!unitSet.has(a.unit))
+ return {mentions,cited,amounts,next,invalid,pieces}
+}
+export function unitKind(unit){return unitSet.has(unit)?normalizedUnits(unit):null}
 function getSelection(p,refs){
  return unique(refs.filter(r=>r.type==='object'&&r.ref).map(x=>x.ref))
 }

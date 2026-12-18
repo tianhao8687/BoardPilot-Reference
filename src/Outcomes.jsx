@@ -84,8 +84,64 @@ export function Findings({items=[],turn}){
     {grouped.map(({task,facts},i)=><StockLines key={i} {...{facts,turn,task}}/>)}
   </div>
 }
+function EstimateSummary({turn}){
+  const {assignments,group}=useDesk()
+  const {toast}=useApp()
+  const {calculation:c,purchase}=turn.reply
+  const [created,setCreated]=useState(null)
+  usePriceClock(purchase.rows)
+  const offer=purchase.rows[0],row=offer.rows[0]
+  const fact=stockFindings(purchase)[0]
+  const planned=created||assignments.list.find(v=>v.estimate?.turn===turn.id)?.id
+  if(!fact?.row||fact.gap==null)return <p role="status" className="dCaution">{fact?.label||'库存待确认'}，请更新报价后再算。</p>
+  const price=(number,label)=><EvidenceLink kind="price" target={c.ref} {...{turn,offer,row,label}}>{number}</EvidenceLink>
+  async function continueWork(){
+    if(planned)return assignments.target(group.thread.id,planned)
+    const result=await assignments.act('continueEstimate',{turn:turn.id,confirm:true})
+    if(!result?.request)return
+    setCreated(result.request)
+    assignments.target(group.thread.id,result.request)
+    toast(result.replay?'已打开这笔试算生成的委托。':'已创建本机核算委托，尚未执行。')
+  }
+  return <section className="bpOutcome bpEstimate" aria-label="核对结论">
+    <div className="bpFindings">
+      <StockLine fact={fact} turn={turn}/>
+      <div className="bpEstimateMath">
+        {c.prior&&<span>与上次 {c.prior.quantity} {c.prior.unit} 相比，{c.delta===0?'缺口不变':<>{c.delta>0?'多缺':'少缺'} {price(Math.abs(c.delta),'查看差额 '+Math.abs(c.delta)+' 颗的依据')} 颗</>}。</span>}
+        {c.unit!=='块板'&&<span>{c.quantity} {c.unit}，折合 {offer.lot} 块板。</span>}
+        <span>每板 {offer.use} 颗，库存 {price(row.stock,'查看库存 '+row.stock+' 颗的原行')} 颗。</span>
+        {offer.use*offer.lot!==row.order&&<span>按实际采购量 {row.order} 颗计算。</span>}
+        <span>原批量未改。</span>
+      </div>
+    </div>
+    <div className="dActions"><button type="button" className="dOutline" disabled={!!assignments.busy}
+      onClick={continueWork}>{planned?'打开后续委托':'按这个批量接着做'}</button>
+      <span className="dFine">仅生成本机核算委托，不下单</span>
+    </div>
+  </section>
+}
+function EstimateChoice({turn}){
+  const {manage}=useDesk()
+  const [busy,setBusy]=useState(false)
+  const q=turn.reply.estimateQuestion
+  if(turn.resolution)return <p className="dFine">已确认，计算结果见下方。</p>
+  async function choose(index){
+    setBusy(true)
+    try{await manage('resolveEstimate',{turn:turn.id,index})}
+    finally{setBusy(false)}
+  }
+  return <section className="bpOutcome" aria-label="确认核算条件">
+    <b>{q.message}</b>
+    <div className="dActions">{q.labels.map((label,i)=>
+      <button type="button" key={i} className="dOutline" disabled={busy} onClick={()=>choose(i)}>{label}</button>)}</div>
+  </section>
+}
 export function LocalOutcome({turn}){
   const r=turn.reply
+  if(r.estimateQuestion)return <EstimateChoice turn={turn}/>
+  if(r.estimateIssue&&r.needQuote)return null
+  if(r.estimateIssue)return <p role="status" className="dCaution">{r.estimateIssue.message}</p>
+  if(r.calculation)return <EstimateSummary turn={turn}/>
   const found=r.trace?.some(conflict)||r.purchase?.rows?.length
   if(!found)return null
   return <section className="bpOutcome" aria-label="核对结论">

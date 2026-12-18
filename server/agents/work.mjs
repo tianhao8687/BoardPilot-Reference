@@ -4,7 +4,7 @@ import{busInputs,stageInputs,commitInputs}from'./materials.mjs'
 import {currentCodex,canSeeJob,publicAttempt,localOnly,identityNote,visibleEvent} from './account-view.mjs'
 import {summary,briefReport,confirmedPins}from'./report.mjs'
 import{portableExport,describePortable,mapPortable,availability}from'./portable.mjs'
-import{deriveRequest}from'./revise.mjs'
+import{deriveRequest,fromEstimate}from'./revise.mjs'
 import{BuddyGateway,BuddyRun,buddyFields,prepareBuddy,reviewDatasheet}from'./workbuddy.mjs'
 import {answerFacts,selectQuestion,answerCheck,answerPointer}from'./question.mjs'
 import {PermissionProbe,probeText}from'./permission-probe.mjs'
@@ -263,12 +263,13 @@ export class Work{
      if(d.op==='permissionDecision')return this.permission.decide(key,d)
      if(d.op==='newWorkflow')return this.workflow(cur,d,true)
      if(d.op==='commitInputs'||d.op==='commitQuestion')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
+     if(d.op==='continueEstimate')return fromEstimate(db,cur,d,(row,req)=>initialize(db,cur,req,row,this.buddy))
      if(d.op==='revise')return deriveRequest(db,cur,d,(row,req)=>initialize(db,cur,req,row,this.buddy),stateKey)
      if(d.op==='plan')return prepare(db,cur,d,this.buddy)
      if(d.op==='start')return this.create(cur,d)
      return this.control(cur,d,fn=>{action=fn})
    })
-   if(!result.replay){
+   if(!result.replay&&d.op!=='continueEstimate'){
      if(action)await action()
      this.pump()
    }

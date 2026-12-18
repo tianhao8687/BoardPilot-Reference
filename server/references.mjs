@@ -8,6 +8,7 @@ import {threadStamp,assertThreadRefs} from './threads.mjs'
 import {assertLatest,body,findAttempt,findItem,findReq} from './agents/ledger.mjs'
 import {inputKey,inspectPins,jsonHash} from './agents/facts.mjs'
 import {sha} from './eda.mjs'
+import {verifyEstimate} from './estimates.mjs'
 import {padLocation} from './native/pad-location.mjs'
 import {raw as decode} from './project.mjs'
 
@@ -170,6 +171,8 @@ function resolveDetails(db,p,d,{thread,turn,task}){
     const group=offers.find(v=>v.ref===key&&v.lot===d.lot&&v.file===hash&&v.rows.some(r=>r.line===d.record&&r.part===d.part))
     const primary=intro&&thread.kind==='procurement'&&key===p.ref&&quoteForSets(p).some(v=>v.part===d.part&&v.line===d.record)
     check(group||primary&&d.lot===p.lot,denied)
+    const estimate=reply?.calculation
+    if(estimate)verifyEstimate(db,p,thread.id,turn.id,d.stamp)
     const {file,data}=projectFile(db,p,'parts',hash)
     const text=decode(data)
     const parts=parseParts(text)
@@ -198,6 +201,8 @@ function resolveDetails(db,p,d,{thread,turn,task}){
         records:active.map(v=>csvRecord(text,v.line))}
     }
     return {title:key,file,hash,lot,part,demand,order,stock,gap,qty,source,availability,extra,moq,multiple,pack,nominal,
+      estimate:estimate?{quantity:estimate.quantity,unit:estimate.unit,factor:group.factor,prior:estimate.prior,delta:estimate.delta,
+        quotedAt:row.quotedAt,date:row.date,expiresAt:row.expiresAt,quoteId:row.quoteId}:undefined,
       pooled:!!group?.group,issue,validUntil:nextQuoteChange([fromFile]),record:d.record,...(known?csvRecord(text,d.record):{})}
   }
   check(kind==='file'&&Object.hasOwn(p.files,key)&&p.files[key].hash===hash,denied)

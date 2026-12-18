@@ -180,6 +180,14 @@ export const statements = {
   'requests.inConversation': ['one', 'SELECT body FROM bp_requests WHERE project=? AND thread=? AND id=?'],
   'requests.inbox': ['all', 'SELECT body FROM bp_requests WHERE project=? AND thread=? ORDER BY rowid DESC LIMIT ?'],
   'requests.linked': ['one', 'SELECT body FROM bp_requests WHERE project=? AND id=?'],
+  'requests.lastCalculation': [
+    'one',
+    "SELECT r.body AS request,q.body AS task,a.body AS attempt FROM bp_requests r JOIN bp_requirements q ON q.request=r.id JOIN bp_attempts a ON a.requirement=q.id AND a.epoch=q.epoch WHERE r.project=? AND r.thread=? AND q.role='procurement' AND a.state='returned' ORDER BY coalesce(json_extract(a.body,'$.ended'),r.at) DESC,a.rowid DESC LIMIT 1",
+  ],
+  'requests.byEstimate': [
+    'one',
+    "SELECT id FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.estimate.turn')=?",
+  ],
   'requests.recent': [
     'all',
     'SELECT body FROM bp_requests WHERE project=? AND thread=? ORDER BY rowid DESC LIMIT 15',

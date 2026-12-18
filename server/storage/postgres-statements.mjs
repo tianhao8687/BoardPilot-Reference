@@ -348,6 +348,14 @@ export const statements={
     "one",
     "SELECT body FROM bp_requests WHERE project=$1 AND id=$2"
   ],
+  'requests.lastCalculation': [
+    'one',
+    "SELECT r.body AS request,q.body AS task,a.body AS attempt FROM bp_requests r JOIN bp_requirements q ON q.request=r.id JOIN bp_attempts a ON a.requirement=q.id AND a.epoch=q.epoch WHERE r.project=$1 AND r.thread=$2 AND q.role='procurement' AND a.state='returned' ORDER BY coalesce(a.body::json->>'ended',r.at) DESC,a._bp_order DESC LIMIT 1",
+  ],
+  'requests.byEstimate': [
+    'one',
+    "SELECT id FROM bp_requests WHERE project=$1 AND thread=$2 AND body::json #>> '{estimate,turn}'=$3",
+  ],
   "requests.recent": [
     "all",
     "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 ORDER BY _bp_order DESC LIMIT 15"

@@ -259,7 +259,7 @@ function Turn({t}){
       {r.plan?.move&&<p className="dAdvice">{r.plan.move.error||('只读预览 · '+r.plan.move.ref+' 中心 X 从 '+fmt(r.plan.move.center)+' 到 '+fmt(r.plan.move.target)+'。没有调用专业版修改。')}</p>}
       {r.plan?.constraints?.length>0&&<p>约束 · {r.plan.constraints.map(s=>s.text).join(' · ')}</p>}
       {r.plan?.requirements?.some(t=>t.provider!=='local')&&<p className="dCaution">只读核对不会派单。{r.plan.requirements.filter(t=>t.provider!=='local').map(i=>i.provider+' · '+i.title).join('，')} 尚未执行。</p>}
-      {r.error&&(!r.needQuote||stale)&&<p className="dCaution">{r.error}</p>}
+      {r.error&&(!r.estimateIssue||stale)&&(!r.needQuote||stale)&&<p className="dCaution">{r.error}</p>}
       </ResultDetails>
       <details className="dReceipt"><summary><CircleCheck size={15}/>本机只读核对 · {stamp(t.at)} <ChevronRight size={14} className="dCaret"/></summary>
         <div>Rev.{t.revision} / #{t.seq} · 输入 {short(t.basis)}</div>
