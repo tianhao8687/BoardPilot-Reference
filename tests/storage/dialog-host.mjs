@@ -96,6 +96,7 @@ export const localHost=()=>{
        this.pinOffline=false
      }
      this.dialogEnabled=h.enabled
+     this.toolsEnabled=h.tools===true
      return base.call(this,p,seq,d)
    })
  }

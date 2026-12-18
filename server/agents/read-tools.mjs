@@ -1,0 +1,113 @@
+// No NLP, file-system access or planning. Only opaque handles minted for this
+// execution may address the local evidence resolvers.
+import {randomBytes} from 'node:crypto'
+import {check,quote} from '../../core/sources.mjs'
+import {quoteTime,omitted} from '../../core/pricing.mjs'
+import {resolveSelection,projectSelection} from './attachments.mjs'
+import {findAttempt,storeAttempt,event} from './ledger.mjs'
+import {jsonHash} from './facts.mjs'
+
+const denied='SCOPE_DENIED · 超出本次只读范围或许可已结束。'
+const exact=(o,keys)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).every(k=>keys.includes(k))
+const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false})
+const handle={type:'string',minLength:16,maxLength:32}
+const schema={
+  find_objects:['仅在本轮授权内查找对象。多个候选请让用户选清楚。',object({query:{type:'string',maxLength:72}},[])],
+  inspect_pin:['核对一脚获准的板端或固件行。不得推断相邻焊盘。',object({handle})],
+  get_material:['读取一条获准的物料用量或库存快照。',object({handle})],
+  estimate_material:['按明确总板数试算，不计未定义的损耗，不改变计划。',object({handle,boardCount:{type:'integer',minimum:1,maximum:1000000},unit:{type:'string',enum:['board']},loss:{type:'string',enum:['none']}},['handle','boardCount'])]
+}
+export function toolNames(refs,selection){
+  const names=['find_objects']
+  if(refs.some(r=>r.type==='pin'))names.push('inspect_pin')
+  if(refs.some(r=>r.type==='quote'))names.push('get_material')
+  if(refs.some((r,i)=>r.type==='quote'&&selection[i].mode==='both'))names.push('estimate_material')
+  return names
+}
+export function descriptors(names){
+  return names.map(name=>{
+    const [description,inputSchema]=schema[name]
+    return {name,description,inputSchema,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}}
+  })
+}
+export const toolScope=scope=>jsonHash(['tool-v1',scope])
+export function newTools(refs,selection){
+  return {version:1,names:toolNames(refs,selection),handles:refs.map(()=>randomBytes(12).toString('hex')),calls:[]}
+}
+const fail=(reason,notice)=>({status:reason,notice,committed:false})
+const invalid=()=>fail('invalid_input','请明确总板数和板数单位。数量须为 1 至 1000000 的整数。')
+const out=()=>fail('outside_scope','对象或字段不在本轮许可内。请由用户补选，不能扩大到整板。')
+function nameOf(r,mode){
+  if(r.type==='quote')return r.ref+' · 报价第 '+r.line+' 行'
+  return mode==='line'?'固件第 '+r.line+' 行':r.ref+'.'+r.number+' · '+r.net
+}
+function evaluate(db,p,j,name,args){
+  const {sources,tools,thread}=j
+  if(!tools.names.includes(name)||!exact(args,['query','handle','boardCount','unit','loss']))return out()
+  if(name==='find_objects'){
+    if(!exact(args,['query'])||args.query!==undefined&&(typeof args.query!=='string'||!/^[\w+.\- ]{0,72}$/.test(args.query)))return out()
+    const objects=sources.map(({ref,mode},i)=>({label:nameOf(ref,mode),kind:ref.type,fields:mode,handle:tools.handles[i]}))
+      .filter(o=>o.label.toLowerCase().includes((args.query||'').toLowerCase()))
+    return {status:objects.length?'ok':'outside_scope',objects,limited:true,committed:false}
+  }
+  const index=tools.handles.indexOf(args.handle)
+  if(index<0||!exact(args,name==='estimate_material'?['handle','boardCount','unit','loss']:['handle']))return out()
+  const {ref,mode}=sources[index]
+  if((name==='inspect_pin')!==(ref.type==='pin'))return out()
+  const {value,fact}=resolveSelection(db,p,thread,ref,mode)
+  const evidence={status:'ok',sourceId:'source-'+(index+1),limited:true,committed:false}
+  if(name==='inspect_pin')return {...evidence,...fact,...(mode==='both'?{state:value.state}:{})}
+  const row=p.parts.find(r=>r.ref===ref.ref&&r.line===value.record&&r.part===value.part)
+  const date=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d(?:[T ].{0,24})?$/.test(v)&&Number.isFinite(Date.parse(v))?v:null
+  if(!row||!quoteTime(row).known)return fail('stale_quote','请更新有效的同版报价。')
+  const basis={...evidence,basis:'local_snapshot',quotedAt:date(row.quotedAt||row.date),expiresAt:date(row.expiresAt),
+    limitations:['selected_record_only','stock_snapshot_only']}
+  if(name==='get_material')return {...basis,...fact}
+  if(mode!=='both')return out()
+  const {boardCount:n,unit,loss}=args
+  if(!Number.isSafeInteger(n)||n<1||n>1000000||unit!==undefined&&unit!=='board')return invalid()
+  if(loss!==undefined&&loss!=='none')return fail('loss_undefined','请先补充损耗的定义、计量单位和取整方式。')
+  const result=quote(p.parts,ref.ref,n,omitted(p,ref.ref)).find(r=>r.part===row.part&&r.line===row.line)
+  if(!result||![result.stock,result.demand,result.order,result.gap].every(q=>Number.isSafeInteger(q)&&q>=0))return fail('missing','用量或库存缺失。')
+  return {...basis,ref:ref.ref,line:ref.line,boardCount:n,unit:'board',basisBoards:value.lot,perBoard:result.qty,
+    demand:result.demand,stockPieces:result.stock,orderPieces:result.order,shortagePieces:result.gap,
+    formula:'max(0, orderPieces - stockPieces)',limitations:[...basis.limitations,'loss_not_included']}
+}
+
+export function callTool(db,job,binding,call,authorize){
+  check(exact(call,['id','name','arguments'])&&
+    (Number.isSafeInteger(call.id)||typeof call.id==='string'&&/^[a-zA-Z0-9._:-]{1,96}$/.test(call.id))&&
+    typeof call.name==='string'&&call.name.length<=64&&JSON.stringify(call).length<=4096,denied)
+  const callKey=jsonHash([binding.instance,binding.remote,binding.turn,call.id])
+  const input=jsonHash([call.name,call.arguments])
+  return db.transaction(()=>{
+    const j=findAttempt(db,job.project,job.id)
+    check(j.tools&&j.dialog.instance===binding.instance&&j.remote&&j.turn&&j.remote===binding.remote&&j.turn===binding.turn&&
+      j.epoch===job.epoch&&j.account===job.account&&j.state==='running'&&j.accept&&j.contextHash===job.contextHash,denied)
+    const p=db.read(job.project)
+    check(authorize(p,j),denied)
+    // Check the current source and grant before consulting a cached call.
+    const v=projectSelection(db,p,j.thread,j.sources.map(s=>s.ref),j.sources.map(s=>({proof:s.ref.proof,mode:s.mode})))
+    check(toolScope(v.scope)===j.dialog.scope&&j.context.toolScope===j.dialog.scope,denied)
+    const old=j.tools.calls.find(o=>o.callKey===callKey)
+    if(old){
+      check(old.input===input,'STALE_ATTEMPT · 工具调用编号不能更换参数。')
+      return old.output
+    }
+    check(j.tools.calls.length<32,denied)
+    const output=evaluate(db,p,j,call.name,call.arguments)
+    check(JSON.stringify(output).length<=10000,denied)
+    const name=j.tools.names.includes(call.name)?call.name:'denied'
+    const entry={callKey,input,name,output,turn:j.turn,hash:jsonHash(output)}
+    const index=j.tools.handles.indexOf(call.arguments?.handle)
+    if(output.sourceId&&index>=0){
+      entry.index=index
+      entry.proof=j.sources[index].ref.proof
+      entry.factHash=jsonHash(v.facts[index])
+    }
+    j.tools.calls.push(entry)
+    storeAttempt(db,j)
+    event(db,j.project,j.request,j.id,'readTool.result',{name,callKey,turn:j.turn,status:output.status,hash:entry.hash},'read:'+callKey)
+    return output
+  })
+}

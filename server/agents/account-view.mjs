@@ -8,7 +8,8 @@ export const currentCodex=db=>{
  return v?.status==='ready'&&v?.account&&age>=0&&age<1800000?v.account:null
 }
 export function attachmentLinks(j){
-  return j?.sources?.map(({ref},index)=>({index,proof:ref.proof,kind:ref.pointer.kind,label:ref.label}))
+  return j?.sources?.flatMap(({ref},index)=>j.tools&&!j.tools.calls.some(c=>c.index===index&&c.proof===ref.proof&&c.turn===j.turn)?
+    []:[{index,proof:ref.proof,kind:ref.pointer.kind,label:ref.label}])
 }
 export function canSeeJob(j,identity,buddy){
  if(!j)return false
@@ -23,6 +24,8 @@ export function publicAttempt(j,identity,buddy){
  }
  const {account,session,workspace,raw,prompt,outputSchema,sources,...visible}=j
  if(sources)visible.links=attachmentLinks(j)
+ if(j.tools)visible.tools={names:j.tools.names,calls:j.tools.calls.map(({name,output,index,callKey,turn})=>({
+   name,index,callKey,turn,output:name==='find_objects'?{status:output.status,count:output.objects?.length}:output}))}
  return visible
 }
 export function localOnly(t){

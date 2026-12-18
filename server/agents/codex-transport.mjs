@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto'
 import { existsSync,realpathSync,statSync } from 'node:fs'
 import { basename,isAbsolute,join,resolve } from 'node:path'
 import { limitedEnv } from '../eda.mjs'
+import {homedir} from 'node:os'
+import {checkTools,toolConfig} from './query-channel.mjs'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 const clientVersion=createRequire(import.meta.url)('../../package.json').version
@@ -44,7 +46,7 @@ const config=[
   'features.skill_mcp_dependency_install=false','features.js_repl=false','features.guardian_approval=false'
 ]
 export class CodexTransport extends EventEmitter{
- constructor({cwd,emptyHome=null,exe=codexPath(),extra=[]}={}){
+ constructor({cwd,emptyHome=null,exe=codexPath(),extra=[],channel=null}={}){
     super()
     if(!exe)throw Error('没有找到 Codex CLI')
     this.exe=exe; this.cwd=resolve(cwd); this.version=codexVersion(exe)
@@ -52,6 +54,7 @@ export class CodexTransport extends EventEmitter{
     const env=limitedEnv()
     if(emptyHome)env.CODEX_HOME=resolve(emptyHome)
     else if(process.env.CODEX_HOME)env.CODEX_HOME=process.env.CODEX_HOME
+    if(channel)Object.assign(env,channel.env())
     this.profile=codexTestProfile()
     const selected=this.profile?['model='+JSON.stringify(this.profile.model),'model_reasoning_effort='+JSON.stringify(this.profile.effort)]:[]
     const flags=[...config,...selected,...extra].flatMap(value=>['-c',value])
@@ -187,4 +190,34 @@ export async function isolatedTransport({cwd,emptyHome=null}){
    await limited(client,listing)
    return {client,account:fresh,disabled:blocked.length}
  }catch(e){client.close();throw e}
+}
+
+// Never read or merge the normal user profile when enabling project tools.
+// A separate, already authenticated home must be configured out-of-band.
+export function toolHome(){
+ if(process.env.BOARDPILOT_OFFLINE==='1'||process.env.BOARDPILOT_CODEX==='off'||
+    process.env.BOARDPILOT_CODEX_TOOLS!=='preview'||process.env.BOARDPILOT_CODEX_CHAT!=='preview')return null
+ try{
+   const value=process.env.BOARDPILOT_CODEX_TOOLS_HOME
+   if(!value||!isAbsolute(value))return null
+   const root=realpathSync(value),personal=process.env.CODEX_HOME||join(homedir(),'.codex')
+   const norm=s=>process.platform==='win32'?s.toLowerCase():s
+   if(norm(root)===norm(resolve(value))&&norm(root)!==norm(existsSync(personal)?realpathSync(personal):resolve(personal))&&
+     norm(root)!==norm(join(homedir(),'.codex'))&&statSync(root).isDirectory()&&
+     !['config.toml','AGENTS.md','AGENTS.override.md','skills','plugins','rules','hooks.json','memories'].some(k=>existsSync(join(root,k))))return root
+ }catch{}
+ return null
+}
+export async function queryTransport(cwd,channel){
+ const emptyHome=toolHome()
+ if(!emptyHome)throw Error('SCOPE_DENIED · 请使用已隔离的专用工具配置。')
+ const cfg=toolConfig()
+ const extra=['shell_environment_policy.inherit="none"',
+   ...Object.entries(cfg).map(([k,v])=>'mcp_servers.boardpilot.'+k+'='+JSON.stringify(v))]
+ const client=new CodexTransport({cwd,emptyHome,extra,channel})
+ try{
+   const account=await client.init()
+   await checkTools(client,channel)
+   return {client,account}
+ }catch(e){client.close();throw Error('SCOPE_DENIED · 专用工具协商未通过。未发送工程资料。')}
 }

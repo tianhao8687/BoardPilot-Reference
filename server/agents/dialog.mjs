@@ -1,6 +1,7 @@
 // Ordinary text uses the existing command, outbox, attempt and grant ledger.
 // Provider content stays on the identity-guarded attempt. No engineering role,
 // parser, board prompt, file name, draft sibling or approval is inferred here.
+import {toolScope,newTools} from './read-tools.mjs'
 import {previewSelection,projectSelection} from './attachments.mjs'
 import {check} from '../../core/sources.mjs'
 import {id,now} from '../store.mjs'
@@ -35,14 +36,14 @@ export function dialogStatus(db,p,thread,enabled){
   const j=pair?.j
   const active=!!j&&busy.has(j.state)
   const same=ready&&j&&j.account===account&&j.dialog.profile===current&&dialogKey(p,pair.r)===j.input
-  const resumable=!!(same&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
+  const resumable=!!(same&&!j.tools&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
   const session=ready?jsonHash(['dialog-v1',current,host.at,p.id,thread,threadStamp(p)]):null
   return {enabled,ready,reason,session,alias:ready?host.alias:null,model:ready?host.model:null,
     effort:ready?host.reasoningEffort||null:null,version:ready?host.version:null,
     previous:j?.id||null,active,resumable,needsNew:!!j&&!active&&!resumable,
     lastScope:same?j.dialog.scope:null,mode:'text',status:j?.state||null,request:j?.request||null}
 }
-export function startDialog(db,p,d,enabled){
+export function startDialog(db,p,d,enabled,toolsEnabled=false){
   const {thread,version,text}=d
   check(d.consent===true&&d.provider==='codex'&&typeof d.fresh==='boolean',denied)
   check(typeof text==='string'&&text.trim().length&&text.length<=4000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text),denied)
@@ -58,23 +59,26 @@ export function startDialog(db,p,d,enabled){
   const selected=t.ui.refs.length?previewSelection(db,p,d,s):null
   check(selected?d.digest===selected.digest&&(!selected.fresh||d.fresh):!d.selection&&!d.digest,
     'SCOPE_DENIED · 原会话范围或待发送资料已改变，请重新预览。')
-  const scope=selected?.scope||'text'
+  check(d.tools===undefined||d.tools===true&&selected&&d.fresh&&toolsEnabled,'SCOPE_DENIED · 暂不能启动独立查询，请使用附带摘录。')
+  const scope=d.tools?toolScope(selected.scope):selected?.scope||'text'
   check(!s.previous||d.fresh||s.lastScope===scope,'AUTH_REQUIRED · 范围变化，请新开空白会话。')
   const account=currentCodex(db),parent=s.resumable&&!d.fresh?findAttempt(db,p.id,s.previous):null
   const request=id(),item=id(),attempt=id(),at=now(),base=snapshot(p)
-  const label=selected?'Codex 附资料提问':'Codex 文字对话'
+  const label=d.tools?'Codex 只读查询':selected?'Codex 附资料提问':'Codex 文字对话'
   const row={key:'dialog',role:'dialog',provider:'codex',title:label,required:false,dependencies:[],state:'active'}
-  const dialog={v:1,item,attempt,revision:p.rev,board:p.board,variant:p.variant,mode:selected?'attached':'text'}
+  const dialog={v:1,item,attempt,revision:p.rev,board:p.board,variant:p.variant,mode:d.tools?'query':selected?'attached':'text'}
   const plan={source:label,requirements:[row],constraints:[],unknown:[],preview:true}
   const r={id:request,project:p.id,thread,seq:p.seq,at,baseline:base,refs:[],scope:{},selected:'',plan,dialog}
   const input=dialogKey(p,r),context={text}
-  if(selected)context.facts=selected.facts
+  if(d.tools)context.toolScope=scope
+  else if(selected)context.facts=selected.facts
   const profile=jsonHash([account,s.version,s.model,s.effort])
   const j={id:attempt,request,requirement:item,project:p.id,thread,provider:'codex',role:'dialog',epoch:1,
     created:at,account,input,baseline:base.id,state:'queued',accept:true,cost:null,context,contextHash:jsonHash(context),
     workspace:parent?.workspace||id(),remote:parent?.remote||null,parentTurn:parent?.turn||null,turn:null,timeout:150000,
     dialog:{v:1,command:d.requestId,profile,session:s.session,requestedModel:s.model,effort:s.effort,host:s.version,
       previous:parent?.id||null,instance:id(),scope}}
+  if(d.tools)j.tools=newTools(selected.refs,selected.selection)
   if(selected)j.sources=selected.refs.map((ref,i)=>({ref,mode:selected.selection[i].mode}))
   db.data.requests.create(request,p.id,thread,base.id,at,r)
   storeItem(db,{...row,id:item,project:p.id,request,epoch:1,budget:1,input})
@@ -92,7 +96,9 @@ export function authorizedDialog(db,p,j,enabled){
   if(j.sources){
     try{
       const selected=projectSelection(db,p,j.thread,j.sources.map(a=>a.ref),j.sources.map(a=>({proof:a.ref.proof,mode:a.mode})))
-      if(selected.scope!==j.dialog.scope||jsonHash(selected.facts)!==jsonHash(j.context.facts))return false
+      if(j.tools){
+        if(toolScope(selected.scope)!==j.dialog.scope||j.context.toolScope!==j.dialog.scope||j.context.facts)return false
+      }else if(selected.scope!==j.dialog.scope||jsonHash(selected.facts)!==jsonHash(j.context.facts))return false
     }catch{return false}
   }else if(j.context?.facts||j.dialog.scope!=='text')return false
   return s.session===j.dialog.session&&s.previous===j.id&&s.ready&&s.model===j.dialog.requestedModel&&

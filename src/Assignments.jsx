@@ -171,6 +171,7 @@ export function Providers(){
      const v=a.providers.find(r=>r.provider===id)
      return <div key={id} title={v?.note}><b>{names[id]}</b><span>{v?.version} {channel(v)}</span></div>
    })}
+   <small>普通对话{a.dialog?.ready?'已连接':'未连接'} · 工程工具{a.dialog?.tools?'允许预览，每轮另行核对隔离与授权':'未启用'}</small>
    {a.testProfile&&<small>Codex 接入测试指定 6.3a · 中档。宿主未确认时停止。</small>}
    <button className="dSubtle" disabled={!!a.busy} onClick={()=>a.act('probe')}><RefreshCw size={14}/>{a.busy==='probe'?'正在检查授权…':'检测外部 Agent'}</button>
    {a.providers.filter(v=>v.provider.startsWith('workbuddy-')&&v.channel).map(v=><BuddyConnection key={v.channel} v={v}/>)}

@@ -65,9 +65,9 @@ export function previewSelection(db,p,d,status){
   check(t.id===thread,denied)
   const refs=t.ui.refs
   const {facts,scope}=projectSelection(db,p,thread,refs,selection)
-  const digest=jsonHash([status.session,status.previous,scope,t.ui.draft])
+  const digest=jsonHash([status.session,status.previous,scope,t.ui.draft,d.tools===true?'query':'attached'])
   const fresh=!!status.previous&&(status.needsNew||status.lastScope!==scope)
-  return {selection,facts,scope,digest,fresh,refs}
+  return {selection,facts,scope,digest,fresh:d.tools===true||fresh,refs}
 }
 export function attachmentRecord(db,p,d){
   const {thread,item,attempt,request,epoch,index,proof}=d
@@ -79,6 +79,9 @@ export function attachmentRecord(db,p,d){
   const source=j.sources?.[index]
   check(source&&source.ref.proof===proof&&jsonHash(j.context)===j.contextHash,denied)
   const {value,fact}=resolveSelection(db,p,thread,source.ref,source.mode)
-  check(jsonHash(fact)===jsonHash(j.context.facts?.[index]),stale)
+  if(j.tools){
+    const call=j.tools.calls.find(c=>c.index===index&&c.proof===source.ref.proof&&c.turn===j.turn)
+    check(call&&call.factHash===jsonHash(fact)&&call.hash===jsonHash(call.output),stale)
+  }else check(jsonHash(fact)===jsonHash(j.context.facts?.[index]),stale)
   return {request,item,attempt,thread,epoch,index,ref:value.citation,value}
 }

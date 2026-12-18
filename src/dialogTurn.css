@@ -15,3 +15,8 @@
 .bdSources{justify-items:start}
 .bdSources summary,.bdPreview summary{cursor:pointer;color:var(--d-help)}
 .bdSources .ixLink{max-width:100%;white-space:normal;text-align:left}
+.bdPreview .bdCheck{display:flex;justify-content:flex-start;font-weight:600;gap:7px;padding:6px 0}
+.bdPreview .bdCheck input{margin:0;width:16px;height:16px;accent-color:#145c99}
+.bdTools{border-left:3px solid #678dae;background:#f6f9fd;padding:10px 12px;display:grid;gap:6px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.bdTools .bdFact{padding:0;margin:0;background:transparent}
+.bdTools summary{cursor:pointer;color:var(--d-help)}

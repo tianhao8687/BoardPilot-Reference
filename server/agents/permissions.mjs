@@ -6,8 +6,8 @@ import{now}from'../store.mjs'
 const task=['item','attempt','epoch']
 const mapped=['raw','entry','read','scope','ref','lot']
 const ops={
- dialogReceipt:['command'],sendDialog:['provider','version','session','alias','previous','consent','fresh','text','selection','digest'],
- previewDialog:['session','selection'],dialogRecord:['request',...task,'index','proof'],
+ dialogReceipt:['command'],sendDialog:['provider','version','session','alias','previous','consent','fresh','text','selection','digest','tools'],
+ previewDialog:['session','selection','tools'],dialogRecord:['request',...task,'index','proof'],
  previewPin:['ref','provider'],runPin:['ref','provider','alias','ticket','digest','epoch','confirm','consent'],
  pinRecord:['request',...task],
  continueEstimate:['turn','confirm'],planTrial:['origin','proof','quantity','token','confirm'],

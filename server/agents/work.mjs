@@ -1,3 +1,5 @@
+import {toolHome} from './codex-transport.mjs'
+import {callTool,toolNames} from './read-tools.mjs'
 import {previewSelection,attachmentRecord} from './attachments.mjs'
 import {dialogKey,dialogStatus,startDialog,authorizedDialog,finishDialog} from './dialog.mjs'
 import {review,livePhase} from '../../core/findings.mjs'
@@ -152,6 +154,7 @@ export class Work{
  constructor(db,desktop,opts={}){
    this.db=db;this.desktop=desktop;this.closed=false
    this.pinOffline=process.env.BOARDPILOT_OFFLINE==='1'&&!opts.factory
+   this.toolsEnabled=!opts.factory&&!!toolHome()
    this.dialogEnabled=opts.factory?opts.dialog===true:!this.pinOffline&&process.env.BOARDPILOT_CODEX_CHAT==='preview'&&process.env.BOARDPILOT_CODEX!=='off'
    this.executors=new Map();this.concurrency=2;this.factory=opts.factory||((j,c)=>new CodexRun(db,j,c))
    install(db)
@@ -236,6 +239,10 @@ export class Work{
      check(p.seq===seq,'STALE_BASE · 版本有变化，请刷新。')
      if(d.op==='dialogRecord')return attachmentRecord(db,p,d)
      const {refs,...preview}=previewSelection(db,p,d,dialogStatus(db,p,d.thread,this.dialogEnabled))
+     if(d.tools){
+       check(d.tools===true&&this.toolsEnabled,'SCOPE_DENIED · 独立工具未启用。可改为附选中资料。')
+       preview.tools=toolNames(refs,d.selection)
+     }
      return preview
    }
    if(d.op==='dialogReceipt'){
@@ -310,7 +317,7 @@ export class Work{
      if(d.op==='permissionDecision')return this.permission.decide(key,d)
      if(d.op==='newWorkflow')return this.workflow(cur,d,true)
      if(d.op==='commitInputs'||d.op==='commitQuestion')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
-     if(d.op==='sendDialog')return startDialog(db,cur,d,this.dialogEnabled)
+     if(d.op==='sendDialog')return startDialog(db,cur,d,this.dialogEnabled,this.toolsEnabled)
      if(d.op==='planTrial'){
        const turn=trialEstimate(db,cur,d)
        const result=fromEstimate(db,cur,{thread:d.thread,turn,confirm:true},(row,req)=>initialize(db,cur,req,row,this.buddy))
@@ -441,7 +448,7 @@ export class Work{
      return {...r,summary:summary(db,p,r)}
    })
    const events=db.data.events.since(p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
-   return {list,total,dialog:dialogStatus(db,p,d.thread,this.dialogEnabled),testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
+   return {list,total,dialog:{...dialogStatus(db,p,d.thread,this.dialogEnabled),tools:this.dialogEnabled&&this.toolsEnabled},testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
  }
  create(p,d,approval){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
@@ -707,10 +714,17 @@ export class Work{
  run(j){
    const db=this.db
    const control={
+     query:(binding,call)=>callTool(db,j,binding,call,(p,cur)=>{
+       const t=findItem(db,cur.project,cur.requirement)
+       return this.toolsEnabled&&!this.closed&&this.executors.has(cur.id)&&this.granted(cur)&&
+         db.option('current')===cur.project&&db.option('thread:'+cur.project)===cur.thread&&t.epoch===cur.epoch&&
+         stateKey(db,p,t,findReq(db,p.id,cur.request))===cur.input&&authorizedDialog(db,p,cur,this.dialogEnabled)
+     }),
      read:q=>{
         const t=findItem(db,j.project,j.requirement)
         check(!this.closed&&t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 运行已结束或材料已变化')
         check(canSeeJob(j,currentCodex(db),this.buddy)&&!successor(db,j.project,j.request),identityNote)
+        if(j.tools)check(this.toolsEnabled,'SCOPE_DENIED · 工具已关闭。')
         if(j.dialog)check(authorizedDialog(db,db.read(j.project),findAttempt(db,j.project,j.id),this.dialogEnabled),'SCOPE_DENIED · 已撤权或连接发生改变。')
         if(j.review){
           const p=db.read(j.project),req=findReq(db,j.project,j.request)

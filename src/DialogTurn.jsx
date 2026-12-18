@@ -18,9 +18,11 @@ function SendSources({c,choose}){
   const {api,p}=useApp()
   const {ui,group,flush}=useDesk()
   const [options,set]=useState({}),[preview,show]=useState(null)
+  const [askTools,allow]=useState(false)
+  const tools=c.tools&&askTools
   const allowed=ui.refs.every(r=>fields[r.type]&&r.proof)
   const selection=ui.refs.map(r=>({proof:r.proof,mode:options[r.proof]||(r.type==='pin'?'net':'usage')}))
-  const key=JSON.stringify([group.thread.id,c.session,c.previous,ui.draft,selection,p.seq])
+  const key=JSON.stringify([group.thread.id,c.session,c.previous,ui.draft,selection,p.seq,tools])
   useEffect(()=>{
     if(!allowed)return
     let here=true
@@ -28,7 +30,7 @@ function SendSources({c,choose}){
       try{
         await flush()
         if(!here)return
-        const value=await api('work',p.id,p.seq,{v:1,op:'previewDialog',thread:group.thread.id,requestId:crypto.randomUUID(),session:c.session,selection})
+        const value=await api('work',p.id,p.seq,{v:1,op:'previewDialog',thread:group.thread.id,requestId:crypto.randomUUID(),session:c.session,selection,...(tools?{tools:true}:{})})
         if(here)show({key,...value})
       }catch(e){if(here)show({key,error:e.message})}
     }
@@ -38,7 +40,9 @@ function SendSources({c,choose}){
   if(!allowed)return <p>暂时只能附精确焊盘、对应的固件行和单条报价。请移除其他引用，或留在本机核对。</p>
   const v=preview?.key===key?preview:null
   return <div className="bdPreview" aria-label="本轮附带资料">
-    <b>仅附这些字段</b>
+    {c.tools?<label className="bdCheck"><input type="checkbox" checked={!!tools} onChange={e=>allow(e.target.checked)}/>允许本轮自主查询</label>:
+      <small>自主查询未启用。可改为随消息附上字段。</small>}
+    <b>{tools?'仅允许按需读取以下字段':'仅附这些字段'}</b>
     {ui.refs.map((r,i)=><div key={r.proof}>
       <label>{r.type==='pin'?r.ref+'.'+r.number:r.ref}
         <select aria-label={r.label+' 附带范围'} value={selection[i].mode} onChange={e=>set({...options,[r.proof]:e.target.value})}>
@@ -48,10 +52,11 @@ function SendSources({c,choose}){
       {v?.facts&&<Fields fact={v.facts[i]}/>}
     </div>)}
     {!v?<span>正在本机核对…</span>:v.error?<span role="alert">{v.error}</span>:<>
-      <details><summary>查看实际发送字段</summary><code>{JSON.stringify(v.facts)}</code></details>
-      <span>另附当前输入的正文。未授权读取其他内容。{v.fresh?'范围有变化，将使用新的空白会话。':''}</span>
-      <button type="button" className="dPrimary" disabled={!ui.draft.trim()} onClick={()=>choose(c,v.fresh,{digest:v.digest,selection})}>
-        {ui.draft.trim()?'本轮附上所选资料':'请先写下问题'}</button>
+      {tools?<span>只先发正文。可查本轮对象和报价时间。{v.tools.includes('estimate_material')?'可按明确板数试算。':''}不改工程、不下单。每次新开隔离会话。</span>:
+        <><details><summary>查看实际发送字段</summary><code>{JSON.stringify(v.facts)}</code></details>
+        <span>另附当前输入的正文。未授权读取其他内容。{v.fresh?'范围有变化，将使用新的空白会话。':''}</span></>}
+      <button type="button" className="dPrimary" disabled={!ui.draft.trim()} onClick={()=>choose(c,v.fresh,{digest:v.digest,selection,...(tools?{tools:true}:{})})}>
+        {ui.draft.trim()?tools?'仅授权本轮查询':'本轮附上所选资料':'请先写下问题'}</button>
     </>}
   </div>
 }
@@ -64,7 +69,7 @@ export function DialogMenu({choose,close}){
   return <>
     <strong>Codex 对话 · 预览</strong>
     {!c?.ready?<p role="status">{c?.reason||'正在核对连接。'} 草稿仍在本机。</p>:<>
-      <p>{c.alias} · {c.model} {c.effort||''} · 可能消耗额度，费用上限未知。{ui.refs.length?'只发送正文和本次确认的摘录。':'仅发正文。'}禁止查文件和写入。</p>
+      <p>{c.alias} · {c.model} {c.effort||''} · 可能消耗额度，费用上限未知。{ui.refs.length?'仅使用本轮确认的字段。':'仅发正文。'}无文件和写入权限。</p>
       {c.active?<p>请先在原消息查看本轮状态。</p>:ui.refs.length?<SendSources c={c} choose={choose}/>:<>
         {(c.needsNew||c.lastScope&&c.lastScope!=='text')&&<p>原会话已结束或范围变化。只能新开空白会话，不搬运旧消息。</p>}
         {!c.needsNew&&(!c.lastScope||c.lastScope==='text')&&<button onClick={()=>choose(c,false)}>选择 Codex · 仅发正文</button>}
@@ -78,6 +83,21 @@ export function DialogMenu({choose,close}){
 const states={queued:'未发送 · 等待派发',sending:'正在连接',running:'正在回答',stopping:'正在停止',interrupted:'已停止',
   failed:'发送或回答失败',cancelled:'已取消 · 未发送',paused:'已暂停 · 未发送',unknown:'结果待核对 · 未自动重发',
   rejected:'回执未通过核对',superseded:'已返回，未采纳',returned:'已回答'}
+const actions={find_objects:'查找获准对象',inspect_pin:'对照引脚',get_material:'查物料快照',estimate_material:'试算用量',denied:'已拦截'}
+function ToolEvidence({j,stale}){
+  const calls=j.tools.calls
+  const used=calls.filter(c=>c.index!=null&&c.output.status==='ok')
+  return <section className="bdTools" aria-label="本机工具记录">
+    <b>{stale?'旧版记录 · 请重新核对':used.length?'仅核对 '+j.links.map(x=>x.label).join('、'):'未获得可用的工程证据'}</b>
+    {used.map(({callKey,output:f})=>f.boardCount!=null?
+      <div key={callKey}>{f.boardCount} 块 · 需采购 {f.orderPieces} 颗，库存 {f.stockPieces} 颗，缺 {f.shortagePieces} 颗。仅试算，未计损耗。</div>:
+      <div key={callKey}><Fields fact={f}/>{f.state==='conflict'&&<b className="ixRisk">引脚仍有冲突</b>}</div>)}
+    <small>没有检查整板，不能据此放行或视作已解决。{!used.length?'可改为附上所选摘录。':''}</small>
+    {!!calls.length&&<details><summary>本轮工具调用 · {calls.length} 次</summary>
+      {calls.map(c=><div key={c.callKey}>{actions[c.name]} · {c.output.status==='ok'?'已返回':c.output.notice||'未提供资料'}</div>)}
+    </details>}
+  </section>
+}
 export function DialogTurn({r}){
   const {assignments:a,pop,edit,ui,focusInput,inspection}=useDesk()
   const t=r.items[0],j=t?.attempts?.find(x=>x.id===r.dialog.attempt)
@@ -91,12 +111,13 @@ export function DialogTurn({r}){
       {!j.restricted&&text&&<div className="dRequest bdQuestion">{text}</div>}
       <div className="bdMeta" role="status" data-phase={state}>Codex　{states[state]||'待核对'} · {stamp(j.created)}</div>
       {j.restricted?<p className="dCaution">已隐藏原账号的记录。请重新检测原账号。</p>:<>
+        {j.tools&&<ToolEvidence j={j} stale={t.state==='stale'}/>}
         {state==='returned'&&j.answer&&<div className="bdAnswer">{j.answer}</div>}
         {j.links?.length>0&&<div className="bdSources">
-          <small>{t.state==='stale'?'历史摘录 · 原件需重新核对':'随消息附带 · 未自主查板'}</small>
-          {j.links.map((link,i)=><button type="button" className="ixLink" key={i} data-source-index={i}
+          <small>{t.state==='stale'?'历史摘录 · 原件需重新核对':j.tools?'工具实际读取的来源':'随消息附带 · 未自主查板'}</small>
+          {j.links.map(link=><button type="button" className="ixLink" key={link.index} data-source-index={link.index}
              onClick={e=>inspection.record(e.currentTarget,sourceTarget(r,j,link))}>{link.label}</button>)}
-          <details><summary>核对当时的摘录</summary>{j.context.facts.map((f,i)=><Fields key={i} fact={f}/>)}</details>
+          {j.context.facts&&<details><summary>核对当时的摘录</summary>{j.context.facts.map((f,i)=><Fields key={i} fact={f}/>)}</details>}
         </div>}
         {j.archivedAnswer&&<details><summary>仅查看原回执</summary><div className="bdAnswer">{j.archivedAnswer}</div></details>}
         {j.reason&&<p className="dFine">{j.reason}</p>}
@@ -116,7 +137,7 @@ export function DialogTurn({r}){
 export function DialogQueue({r,locate}){
   const t=r.tasks[0]
   return <div className="bdSources"><div className="dRow">
-    <span>{states[t.phase]||'核对记录'} · {t.restricted?'原账号受限':t.links?.length?'附带资料':'仅文字'}</span>
+    <span>{states[t.phase]||'核对记录'} · {t.restricted?'原账号受限':r.dialog.mode==='query'?'只读查询':t.links?.length?'附带资料':'仅文字'}</span>
     <button className="dLink" data-queue-item={t.id} onClick={()=>locate(r,t.id)}>{r.archived?'恢复并回到原消息':'回到原消息'}</button>
     </div>
     {t.links?.map(link=><button type="button" className="ixLink" key={link.proof} data-source-index={link.index}
