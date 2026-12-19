@@ -1,3 +1,5 @@
+import {previewGroup,confirmGroup,preflightGroup,groupView,groupAction,suggestion} from './collaboration.mjs'
+import {settle,certify} from './branch-guard.mjs'
 import {ClaudeCliAdapter} from './claude-adapter.mjs'
 import {receiver,activeReceiver,inheritSessions,identifySession,sessionReceipt,attached} from './sessions.mjs'
 import {CodexAdapter,allows} from './adapter.mjs'
@@ -161,6 +163,7 @@ export class Work{
    check(!opts.factory||process.env.BOARDPILOT_OFFLINE==='1','SCOPE_DENIED · 仅隔离测试进程允许注入适配器。')
    this.adapters=new Map([['codex',new CodexAdapter(this)]])
    this.adapters.set('claude',new ClaudeCliAdapter(this))
+   this.groupEnabled=process.env.BOARDPILOT_OFFLINE!=='1'&&process.env.BOARDPILOT_COLLABORATION==='preview'
    this.handoffEnabled=process.env.BOARDPILOT_OFFLINE!=='1'&&process.env.BOARDPILOT_HANDOFF==='preview'
    this.routeFor=(project,thread)=>activeReceiver(db,project,thread)
    this.pinOffline=process.env.BOARDPILOT_OFFLINE==='1'&&!opts.factory
@@ -184,7 +187,7 @@ export class Work{
        j.accept=false
        if(j.dialog){pauseFollow(j);delete j.live}
        if(j.review||j.dialog)this.retire(j)
-       j.state=(j.review||j.dialog)&&j.state==='queued'?'cancelled':j.state==='queued'?'paused':'unknown'
+       j.state=((j.review||j.dialog)&&j.state==='queued'||j.branch&&j.state==='paused')?'cancelled':j.state==='queued'?'paused':'unknown'
        if(j.state==='cancelled')j.ended=now()
        returnHandoff(db,j)
        j.reason=j.state==='cancelled'?'重启时尚未发送，队列已取消。':'重启后待对账，不自动重发'
@@ -321,6 +324,14 @@ export class Work{
      db.audit(p.id,'provider-lock','隐藏本机 Codex 记录。未操作外部账号或原生客户端。')
      return {locked:true}
    }
+   if(d.op==='previewGroup'||d.op==='confirmGroup'){
+     check(p.seq===seq,'STALE_BASE · 工程已变化，请重新分工。')
+     if(d.op==='previewGroup')return previewGroup(this,p,d)
+     const prior=db.data.commands.record(d.requestId)
+     if(prior)check(prior.project===key&&body(prior).thread===d.thread&&body(prior).jobs?.every(j=>
+       canSeeJob(findAttempt(db,key,j.attempt),identities(db))),identityNote)
+     else await preflightGroup(this,p,d)
+   }
    if(d.op==='previewHandoff'){
      check(p.seq===seq,'STALE_BASE · 工程已变化，请重新预览。')
      return previewHandoff(this,p,d)
@@ -343,6 +354,13 @@ export class Work{
      const memo=typeof d.command==='string'&&db.data.commands.record(d.command)
      if(!memo||memo.project!==key)return {pending:true}
      const r=body(memo)
+     if(r.group&&r.jobs){
+       check(!r.retiredOnRestore&&r.thread===d.thread&&r.jobs.every(x=>{
+         const j=findAttempt(db,key,x.attempt)
+         return j.branch?.group===r.group&&j.dialog.command===d.command&&canSeeJob(j,identities(db))
+       }),identityNote)
+       return {...r,replay:true}
+     }
      check(r.attempt&&!r.retiredOnRestore&&r.thread===d.thread,'SCOPE_DENIED · 原消息不匹配。')
      const j=findAttempt(db,key,r.attempt)
      check((j.dialog?.command===d.command||r.entry&&j.followUps?.some(f=>f.id===r.entry&&f.command===d.command))&&canSeeJob(j,identities(db),this.buddy),identityNote)
@@ -437,6 +455,8 @@ export class Work{
      if(d.op==='newWorkflow')return this.workflow(cur,d,true)
      if(d.op==='commitInputs'||d.op==='commitQuestion')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
      if(['followDialog','changeFollow','answerDialog'].includes(d.op))return followCommand(this,cur,d,fn=>{action=fn})
+     if(d.op==='confirmGroup')return confirmGroup(this,cur,d)
+     if(d.op==='groupAction')return groupAction(this,cur,d,fn=>{action=fn})
      if(d.op==='markHistory')return markHistory(db,cur,d)
      if(d.op==='confirmHandoff'){
        const {entry,move}=confirmHandoff(this,cur,d)
@@ -513,18 +533,23 @@ export class Work{
         }
         return {...task,assessment:result,conflicts:result.conflicts}
       })
+      if(v.group){
+        const view=groupView(this,p,v)
+        r.joint=view.group
+        tasks.push(...view.items.map(({id,title,phase,provider,state,epoch,attempt,restricted})=>({id,title,phase,provider,state,epoch,attempt,restricted})))
+      }
       if(search&&![r.title,r.original,r.id,...tasks.flatMap(a=>[a.provider,a.title,a.attempt,...(a.rounds||[]).map(j=>j.id),
         ...(a.assessment?.stock.flatMap(f=>[f.label,...(f.refs||[])])||[])])].some(x=>x?.toLowerCase().includes(search)))continue
-      const view=summary(db,p,{...v,items:items.map((t,i)=>({...t,restricted:tasks[i].restricted})),successor:later})
+      const view=!v.group&&summary(db,p,{...v,items:items.map((t,i)=>({...t,restricted:tasks[i].restricted})),successor:later})
       if(view?.verified)for(const t of tasks)if(['layout','silk'].includes(t.role))t.copy=true
       const active=tasks.some(q=>q.state==='active'||livePhase(q.phase))
-      const complete=!issue&&!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.assessment?.open)
-      const retired=v.dialog&&!tasks.some(t=>t.pending)&&tasks.every(t=>['returned','interrupted','cancelled','superseded'].includes(t.phase))||v.pinReview&&tasks.every(t=>['cancelled','interrupted','superseded'].includes(t.phase))
+      const complete=!v.group&&!issue&&!v.plan.unknown.length&&closedScope(v)&&tasks.length&&tasks.every(q=>q.state==='verified'&&!q.assessment?.open)
+      const retired=v.group&&!active&&!tasks.some(t=>['unknown','failed','rejected'].includes(t.phase))||v.dialog&&!tasks.some(t=>t.pending)&&tasks.every(t=>['returned','interrupted','cancelled','superseded'].includes(t.phase))||v.pinReview&&tasks.every(t=>['cancelled','interrupted','superseded'].includes(t.phase))
       const group=active?'active':later||retired?'history':complete?'closed':'attention'
       if(group!=='history')counts[group]++
       counts.all++
       const tags=[]
-      if(v.pinReview||tasks.some(t=>t.links?.length||t.pending))tags.push('records')
+      if(v.group||v.pinReview||tasks.some(t=>t.links?.length||t.pending))tags.push('records')
       if(tasks.some(t=>t.phase==='returned'&&!t.restricted&&t.state!=='stale'))tags.push('results')
       if(tasks.some(t=>t.state==='failed'||['rejected','failed','unknown'].includes(t.phase)))tags.push('failed')
       for(const tag of tags)counts[tag]++
@@ -544,7 +569,7 @@ export class Work{
    const requests=db.data.requests.inbox(p.id,d.thread,limit).map(body)
    if(d.anchor&&!requests.some(q=>q.id===d.anchor)){
       const req=findReq(db,p.id,d.anchor)
-      check(req.thread===d.thread,'SCOPE_DENIED · 请先回到该委托所在对话')
+      check(req.thread===d.thread&&!req.branch,'SCOPE_DENIED · 请先回到该委托所在对话')
       requests.push(req)
    }
    const current=snapshot(p),services=available(db,this.buddy)
@@ -558,6 +583,7 @@ export class Work{
      return access.get(attempt)
    }
    const list=requests.map(req=>{
+     if(req.group)return groupView(this,p,req)
      const rows=db.data.requirements.forRequest(req.id).map(body)
      const items=rows.map(t=>{
        const input=stateKey(db,p,t,req)
@@ -566,6 +592,7 @@ export class Work{
            j.receipt=sessionReceipt(db,raw)
            if(j.restricted)j.receipt={state:raw.state,origin:j.receipt.origin,archived:j.receipt.archived}
            if(!j.restricted){
+             if(this.groupEnabled)j.suggestion=suggestion(db,p,raw)
              const caps=this.capabilities(raw.provider)
              j.controls={interrupt:allows(caps,raw,'interrupt'),inspect:!!raw.remote&&allows(caps,raw,'inspect')&&!j.receipt.archived}
            }
@@ -592,7 +619,7 @@ export class Work{
    const connections=Object.fromEntries([...this.adapters.keys()].map(provider=>[provider,
      dialog.provider===provider?dialog:this.dialogStatus(p,d.thread,receiver(provider))]))
    const owner=ownerStatus(db,p,d.thread)
-   return {list,total,dialog,connections,owner,handoffEnabled:this.handoffEnabled,testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
+   return {list,total,dialog,connections,owner,groupEnabled:this.groupEnabled,groupBusy:db.data.requests.groupBusy(p.id,d.thread)?.parent||null,simulated:process.env.BOARDPILOT_OFFLINE==='1',handoffEnabled:this.handoffEnabled,testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
  }
  create(p,d,approval){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
@@ -661,9 +688,10 @@ export class Work{
    return {attempt:job.id,request:t.request,epoch:job.epoch}
  }
 
- control(p,d,after){
+ control(p,d,after,group=false){
    const db=this.db
    const t=findItem(db,p.id,d.item),req=findReq(db,p.id,t.request)
+   check(!!req.branch===group,'SCOPE_DENIED · 协作操作必须绑定原组。')
    check(Number.isInteger(d.epoch)&&d.epoch===t.epoch,'STALE_ATTEMPT · 这不是当前轮次，请刷新')
    const log=(kind,what={},run=d.attempt)=>event(db,p.id,t.request,run,kind,what)
    if(req.estimate&&!['interrupt','withdraw','pause','reconcile'].includes(d.op)){
@@ -840,7 +868,7 @@ export class Work{
      const j=claim.job
      const t=findItem(db,j.project,j.requirement),req=findReq(db,j.project,t.request)
      const project=db.read(j.project)
-     const authorized=(!j.handoff||this.handoffEnabled)&&canSeeJob(j,identities(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&
+     const authorized=(!j.branch||this.groupEnabled)&&(!j.handoff||this.handoffEnabled)&&canSeeJob(j,identities(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&
        (!j.dialog||allows(this.capabilities(j.provider),j,'start')&&(!j.tools||this.diagnosis(j.provider).tools)&&authorizedDialog(db,project,j,this.enabled(j.provider)))&&
        (!req.estimate||!planWarning(db,project,req,threadStamp(project)))&&stateKey(db,project,t,req)===j.input
      if(!authorized){
@@ -850,6 +878,7 @@ export class Work{
        returnHandoff(db,j)
        this.retire(j);storeAttempt(db,j)
        if(t.epoch===j.epoch)storeItem(db,{...t,state:'blocked',reason:j.reason})
+       settle(this,j)
        event(db,j.project,j.request,j.id,'dispatch.refused',{reason:j.reason})
        return false
      }
@@ -926,6 +955,7 @@ export class Work{
        if(kind==='delta'&&j.dialog)return
        if(kind==='dialog.question'&&j.dialog){current.dialog.interactive=true;storeAttempt(db,current)}
        if(kind==='turn.sending'){
+         if(current.branch)check(this.groupEnabled&&authorizedDialog(db,db.read(j.project),current,this.enabled(j.provider)),'SCOPE_DENIED · 协作权限已变化。')
          check((!current.dialog||attached(db,current)&&current.dialog.instance===j.dialog.instance&&current.epoch===j.epoch)&&current.accept&&this.granted(current)&&current.state==='sending','SCOPE_DENIED · 本轮授权已失效')
          const t=findItem(db,j.project,j.requirement)
          check(t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 外发前资料已变化')
@@ -1049,6 +1079,10 @@ export class Work{
              check(canSeeJob(j,identities(db),this.buddy),identityNote)
              if(j.handoff)check(this.handoffEnabled,'SCOPE_DENIED · 交接入口已关闭。')
              finishDialog(j,t,raw)
+             if(j.branch){
+               check(this.groupEnabled,'SCOPE_DENIED · 协作已关闭。')
+               certify(db,p,j)
+             }
              received(db,p,j)
           }else if(isPlanner(j)){
              const value=validatePlanner(j,r,raw)
@@ -1068,6 +1102,7 @@ export class Work{
              event(db,j.project,j.request,jid,'evidence.checked',{proof:checked.proof,verified:checked.verified})
           }
         }catch(e){
+           if(j.branch){delete j.answer;delete j.partProof}
            if(j.handoff){delete j.answer;delete j.handoff.receipt}
            t.result=null;j.state='rejected'
            j.reason=e instanceof SyntaxError?'VERIFY_FAILED · 主机未返回规定的结构':publicError(e)
@@ -1102,6 +1137,7 @@ export class Work{
      }
      if(t.epoch===j.epoch)storeItem(db,t)
      this.retire(j);storeAttempt(db,j)
+     settle(this,j)
      db.data.threads.notify(now(),db.option('thread:'+p.id,''),r.thread)
      event(db,j.project,j.request,jid,'attempt.'+j.state,{state:j.state,turn:j.turn,receiveHash:j.receiveHash,reason:j.reason},'terminal:'+j.state)
    })

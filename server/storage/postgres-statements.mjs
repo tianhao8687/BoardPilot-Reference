@@ -1,5 +1,8 @@
 // PostgreSQL operations use native parameters. No run-time SQL rewriting.
 export const statements={
+  "requests.branches": ["all","SELECT a.body FROM bp_requests r JOIN bp_session_turns t ON t.request=r.id JOIN bp_attempts a ON a.id=t.attempt WHERE r.project=$1 AND r.thread=$2 AND (r.body::json #>> '{branch}')=$3 ORDER BY r._bp_order"],
+  "requests.groupBusy": ["one","SELECT (r.body::json #>> '{branch}') AS parent,a.state FROM bp_attempts a JOIN bp_session_turns t ON t.attempt=a.id JOIN bp_requests r ON r.id=t.request WHERE r.project=$1 AND r.thread=$2 AND a.state IN ('queued','paused','sending','running','stopping','unknown') AND (r.body::json #>> '{branch}') IS NOT NULL ORDER BY r._bp_order LIMIT 1"],
+  "requests.firstGroup": ["one","SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{group}') IS NOT NULL ORDER BY _bp_order LIMIT 1"],
   "sessions.insert": ["sql","INSERT INTO bp_sessions(slot,project,thread,provider,participant,purpose,lane,identity_key,profile_digest,scope_digest,route,generation,native_hash,opened) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)"],
   "sessions.link": ["sql","INSERT INTO bp_session_turns(attempt,request,slot,position_no,prior,epoch,ownership) VALUES($1,$2,$3,$4,$5,$6,$7)"],
   "sessions.history": ["all","SELECT a.body,q.body AS task,r.body AS req FROM bp_attempts a JOIN bp_requirements q ON q.id=a.requirement JOIN bp_requests r ON r.id=q.request LEFT JOIN bp_session_turns t ON t.attempt=a.id WHERE t.attempt IS NULL AND q.role='dialog' ORDER BY a._bp_order"],
@@ -46,7 +49,7 @@ export const statements={
   ],
   "attempts.interrupted": [
     "all",
-    "SELECT body FROM bp_attempts WHERE state IN ('running','sending','stopping','queued') ORDER BY _bp_order"
+    "SELECT body FROM bp_attempts WHERE state IN ('running','sending','stopping','queued') OR (state='paused' AND body::json #>> '{branch}' IS NOT NULL) ORDER BY _bp_order"
   ],
   "attempts.latestForItem": [
     "one",
@@ -322,7 +325,7 @@ export const statements={
   ],
   "queue.nextQueued": [
     "one",
-    "SELECT a.id,a.body FROM bp_outbox o JOIN bp_attempts a ON a.id=o.attempt WHERE o.status='queued' AND a.state='queued' ORDER BY o._bp_order LIMIT 1 FOR UPDATE OF o SKIP LOCKED"
+    "SELECT a.id,a.body FROM bp_outbox o JOIN bp_attempts a ON a.id=o.attempt WHERE o.status='queued' AND a.state='queued' AND (SELECT count(*) FROM bp_attempts WHERE state IN ('sending','running','stopping'))<2 ORDER BY o._bp_order LIMIT 1 FOR UPDATE OF o SKIP LOCKED"
   ],
   "requests.afterOrder": [
     "one",
@@ -334,7 +337,7 @@ export const statements={
   ],
   "requests.countInThread": [
     "one",
-    "SELECT count(*) n FROM bp_requests WHERE project=$1 AND thread=$2"
+    "SELECT count(*) n FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL"
   ],
   "requests.create": [
     "sql",
@@ -354,7 +357,7 @@ export const statements={
   ],
   "requests.inbox": [
     "all",
-    "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 ORDER BY _bp_order DESC LIMIT $3"
+    "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL ORDER BY _bp_order DESC LIMIT $3"
   ],
   "requests.linked": [
     "one",
@@ -370,11 +373,11 @@ export const statements={
   ],
   "requests.recent": [
     "all",
-    "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 ORDER BY _bp_order DESC LIMIT 15"
+    "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL ORDER BY _bp_order DESC LIMIT 15"
   ],
   "requests.searchIndex": [
     "all",
-    "SELECT r.id,r.thread,r.at,(r.body::json #>> '{plan,source}') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=$1 ORDER BY r._bp_order DESC"
+    "SELECT r.id,r.thread,r.at,(r.body::json #>> '{plan,source}') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=$1 AND (r.body::json #>> '{branch}') IS NULL ORDER BY r._bp_order DESC"
   ],
   "requests.successor": [
     "one",

@@ -8,7 +8,7 @@ import {NativeQuestion,FollowUp} from './LiveTurn'
 import './dialogTurn.css'
 
 const fields={silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
-function Fields({fact:f}){
+export function Fields({fact:f}){
   return <div className="bdFact">
     {f.silk&&<span>{f.silk} · 顶层丝印 ({f.x}, {f.y}) mil · 画布零点，正向右和上</span>}
     {f.pad&&<span>{f.pad} · {f.net} · {f.port}</span>}

@@ -307,6 +307,9 @@ export function repositories(driver, tx) {
       },
     },
     requests: {
+      branches:(project,thread,group)=>query('requests.branches',project,thread,group),
+      groupBusy:(project,thread)=>query('requests.groupBusy',project,thread),
+      firstGroup:(project,thread)=>query('requests.firstGroup',project,thread),
       threadOf(project, request) {
         return query('requests.threadOf', project, request)
       },

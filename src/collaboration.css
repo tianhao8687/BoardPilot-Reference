@@ -1,0 +1,30 @@
+.dBar .bpAt{flex:0 0 34px;height:34px;display:grid;place-items:center;font-size:19px;color:#536983;border:0;background:none;border-radius:7px;padding:0}
+.dBar .bpAt:hover,.dBar .bpAt[aria-expanded=true]{color:#174fbe;background:#edf3ff}
+.dComposerWrap .dPop:has(.bpInvites){width:min(428px,100%);max-height:min(62dvh,540px);display:block;padding:7px}
+.bpInvites,.bpGroupPreview{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:5px;line-height:1.5;font-size:14px;color:#183758;overflow-wrap:anywhere}
+.bpInvites>label{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:1px 8px}
+.dComposerWrap .bpInvites select{width:min(60%,196px);max-width:60%;border:1px solid #c8d5e6;border-radius:6px;background:white;color:#20426b;font:inherit;padding:5px 8px}
+.bpInvites .bpTogether{border-top:1px solid #dae3f2;color:#1957b8;font-weight:600}
+.bpGroup small,.bpInvites small,.bpGroupPreview small{display:block;font-size:12px;line-height:1.55;color:#4f637e}
+.bpInvites>small,.bpInvites>b,.bpGroupPreview>b,.bpGroupPreview>small,.bpConfirmText{padding:2px 8px}
+.bpGroupPreview .bpDivision{padding:7px 9px;background:#f4f7fc;border-radius:7px}
+.bpConfirmText{max-height:8em;overflow:auto;white-space:pre-wrap}
+.bpGroupActions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.bpGroupActions>button,.bpGroupPreview button,.bpGroupLine{cursor:pointer;border:0;background:none;color:#1554ae;padding:6px 7px;border-radius:6px;font:inherit;font-size:13px}
+.bpGroupActions>button:hover,.bpGroupLine:hover{background:#edf3ff}
+.bpGroupPreview .bpGroupActions>button{width:auto}
+.bpGroupPreview .bpGroupSend,.dPop .bpGroupPreview .bpGroupSend{background:#2059bc;color:white;display:flex;justify-content:center;font-weight:600;min-height:38px;align-items:center}
+.bpGroupPreview .bpGroupSend:not(:disabled):hover{background:#14499e}
+.bpGroupLine{display:flex;gap:6px;align-items:center;max-width:100%;text-align:left;line-height:1.55;margin:8px 0 3px -7px}
+.bpGroupLine[aria-expanded=true] svg{transform:rotate(180deg)}
+.bpParts{border-left:2px solid #dae6fa;padding-left:14px;margin:4px 0 14px;overflow-wrap:anywhere}
+.bpGroupPart{padding:8px 0;font-size:14px;line-height:1.65}
+.bpGroupPart+.bpGroupPart{border-top:1px solid #e2e9f4}
+.bpComparison{line-height:1.8;font-size:15px;margin-bottom:5px}
+.bpGroup .ixLink{font-size:inherit;white-space:normal;text-align:left}
+.bpConfirmAgain{margin:10px 0;max-width:480px;padding:10px;border:1px solid #c9d8ec;border-radius:10px}
+@media(max-width:600px){
+ .dBar .bpAt{flex-basis:32px}
+ .bpGroupPart button,.bpGroupActions>button,.bpInvites button{min-height:38px}
+ .bpInvites select{font-size:16px}
+}

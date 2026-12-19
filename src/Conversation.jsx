@@ -1,4 +1,5 @@
 import {suggestion} from '../core/object-key.mjs'
+import {Invitations} from './Collaboration'
 import {DialogMenu} from './DialogTurn'
 import {LocalOutcome,ExplicitTotal} from './Outcomes'
 import {Materials} from './Materials'
@@ -346,7 +347,7 @@ export function Conversation(){
     bottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<56
     if(bottom.current)N(false)
     scroll.current=el.scrollTop
-    if(restored.current&&!assignments.owner?.pending&&assignments.busy!=='confirmHandoff'&&Math.abs(ui.scroll-el.scrollTop)>1)edit({scroll:el.scrollTop},180)
+    if(restored.current&&!assignments.owner?.pending&&!['confirmHandoff','confirmGroup'].includes(assignments.busy)&&Math.abs(ui.scroll-el.scrollTop)>1)edit({scroll:el.scrollTop},180)
   }
   const showReview=group.owner===group.thread.id
   return <div className="dConversation">
@@ -462,6 +463,7 @@ export function Composer(){
   },[ui.draft])
   async function issue(op){
     if(waiting||busy||sending.current||!ui.draft.trim()||composing)return
+    if(menu==='invite')return
     if(menu&&a.owner?.provider&&['codex','claude'].includes(menu)&&menu!==a.owner.provider)return
     if(remote&&op==='send'&&a.owner?.pending)return toast('交接待核对。没有发送新消息。',true)
     if(op!=='note'&&missing)return toast('引用属于旧图纸，请移除后重新选择。',true)
@@ -504,6 +506,7 @@ export function Composer(){
   function pick(k){M(menu===k?'':k)}
   return <div className="dComposerWrap"><div ref={root} className="dComposer">
     {menu&&<div className="dPop" role="group">
+      {menu==='invite'&&<Invitations composing={composing} leave={()=>{M('');focusInput()}}/>}
       {menu==='add'&&<>
         <button onClick={()=>{M('');pop('add')}}><Link2 size={16}/>引用位号、网络、文件或样机</button>
         {p.files.geometry&&<button onClick={()=>{M('');showSilk()}}><ScanLine size={16}/>移动丝印 · 先预览</button>}
@@ -554,7 +557,7 @@ export function Composer(){
       <span>{waitingLabel} · 回车</span>
       {c.status==='running'&&c.capabilities?.steer&&c.control.turn&&<button type="button" className="dLink" disabled={!ui.draft.trim()||waiting||ui.refs.length>0} onClick={()=>issue('steer')}>现在补充</button>}
     </div>}
-    <textarea ref={composer} aria-label="对话草稿" rows={1} maxLength={4000} value={ui.draft} disabled={waiting}
+    <textarea ref={composer} aria-label="对话草稿" rows={1} maxLength={4000} value={ui.draft} disabled={waiting||a.busy==='confirmGroup'}
       placeholder={remote?c?.ready?'写下要发给 '+who+' 的问题…':'未连接 '+who+'，可先写草稿…':"问工程资料，或选择 Codex 提问…"} onCompositionStart={()=>C(true)} onCompositionEnd={()=>C(false)}
       onBlur={()=>flush()} onChange={e=>edit({draft:e.target.value},80)} onKeyDown={e=>{
         if(e.key!=='Enter'||e.nativeEvent.isComposing||e.keyCode===229)return
@@ -564,10 +567,11 @@ export function Composer(){
       }}/>
     <div className="dBar">
       <Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>
+      <button className="bpAt" aria-label="@ 单问或一起核对" aria-expanded={menu==='invite'} title="@ 单问或一起核对" disabled={waiting||!!busy} onClick={()=>pick('invite')}>@</button>
       <span className="dGrow"/>
       <button className="bpMode" aria-label={remote?'切换接收者，当前为 '+who:undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
         {a.owner?.pending?'交接待核对':remote?(c?.ready?(c.version==='replay'?'模拟 · 发给 ':'发给 ')+who:who+' 未连接'):protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
-      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?(c?.ready?'发给 '+who:'查看 '+who+' 连接'):protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy||!!(remote&&a.owner?.pending)} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
+      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?(c?.ready?'发给 '+who:'查看 '+who+' 连接'):protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={menu==='invite'||!ui.draft.trim()||waiting||!!busy||!!(remote&&a.owner?.pending)} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
   <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?ui.refs.length?(authorization.attached&&authorization.sourceKey===sourceKey?authorization.attached.tools?who+' · 仅本轮查询 · 可能耗费额度':who+' · 附所选资料 · 可能耗费额度':who+' · 需核对摘录'):who+' · 只发正文 · 可能耗费额度':(c?.ready?who+' · 发送前确认范围':c?.enabled?who+' · 账号待核对，未外发':who+' · 未连接，未外发')) :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':'本机查资料 · 不外发'}{!remote&&!ui.model&&!protectedRequest&&<button type="button" className="bpReceiver" onClick={()=>pick('dialog')}>{c?.ready?'选择 Codex':'连接 Codex'}</button>}</span>

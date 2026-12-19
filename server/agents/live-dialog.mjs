@@ -92,6 +92,7 @@ async function steer(w,p,j,entry,engine){
 }
 export function followCommand(w,p,d,after){
   const db=w.db,j=owner(w,p,d)
+  check(!j.branch,'SCOPE_DENIED · 只读分工不能追加或委派。')
   check(!j.handoff,'SCOPE_DENIED · 交接期间请先等回执或停止。')
   if(d.op==='changeFollow'){
     const f=j.followUps?.find(e=>e.id===d.entry)

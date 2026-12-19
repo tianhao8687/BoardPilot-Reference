@@ -63,6 +63,12 @@ export function inventory(root){
   const sessionKeys=[...sessions.map(s=>fingerprint(s)),...links.map(({ownership,...t})=>fingerprint(t))]
   for(const row of attempts){
     const j=JSON.parse(row.body)
+    if(j.branch){
+      const root=requestsById.get(j.branch.group)
+      const turn=links.find(x=>x.attempt===j.id)
+      ensure(root&&turn&&root.thread===j.thread&&root.project===j.project&&turn.request===j.request&&j.branch.round===j.epoch,'协作与原消息的归属不一致。')
+      sessionKeys.push(fingerprint([j.id,j.branch,j.contextHash,j.context,j.answer,j.partProof]))
+    }
     if(j.handoff||j.historyMark){
       const turn=links.find(x=>x.attempt===j.id)
       const receipt=j.handoff?.receipt

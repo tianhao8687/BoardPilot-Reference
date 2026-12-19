@@ -149,7 +149,7 @@ export function useThreads(active) {
       await flush(b)
       if(b.error)throw Error(b.error)
       const ui=b.ui
-      const dialogue=op==='sendDialog'||op==='followDialog'||op==='confirmHandoff'
+      const dialogue=op==='sendDialog'||op==='followDialog'||op==='confirmHandoff'||op==='confirmGroup'
       const cmd=op==='plan'||dialogue?'work':op==='model'?'threadPlan':'thread'
       const data={op,thread:b.id,version:b.version,...fields}
       if(dialogue){
@@ -163,7 +163,7 @@ export function useThreads(active) {
       catch(e){
         if(!dialogue)throw e
         const status=await request('work',{op:'dialogReceipt',v:1,thread:b.id,command:data.requestId}).catch(()=>null)
-        if(!status?.attempt)throw e
+        if(op==='confirmGroup'?!status?.group:!status?.attempt)throw e
         r=status
       }
       if(dialogue)b.lastCommand=null

@@ -7,6 +7,9 @@ const task=['item','attempt','epoch']
 const mapped=['raw','entry','read','scope','ref','lot']
 const ops={
  connectCodex:['enable','consent'],connectClaude:['consent'],probeTools:[],dialogReceipt:['command'],sendDialog:['provider','version','session','alias','previous','consent','fresh','text','selection','digest','tools','separate'],
+ previewGroup:['kind','parts','from','group','key'],
+ confirmGroup:['kind','parts','from','group','key','digest','consent','share','count','expires','version','text'],
+ groupAction:['group','action','stamp','key','runId','confirm'],
  previewHandoff:['provider','selected','fields','blank'],
  confirmHandoff:['provider','selected','fields','blank','expires','digest','consent','text','version'],
  markHistory:[...task,'mark','revision','confirm'],
@@ -35,7 +38,7 @@ export function command(db,key,d){
  if(['reviewInputs','commitInputs','revise','exportWorkflow'].includes(d.op)){
    const id=d.op==='exportWorkflow'?d.request:d.previous
    const source=findReq(db,key,id)
-   check(!source.dialog,'SCOPE_DENIED · 普通回答不能授权其他任务。')
+   check(!source.dialog&&!source.group,'SCOPE_DENIED · 普通回答不能授权其他任务。')
    check(!source.pinReview,'SCOPE_DENIED · 单脚复核不能借用旧授权或转成另一范围。')
  }
  if(d.item||d.attempt||d.thread){
@@ -47,6 +50,7 @@ export function command(db,key,d){
      check(!d.item||a.requirement===d.item,'SCOPE_DENIED · 任务和运行的归属不一致')
      req=findReq(db,key,a.request)
    }
+   if(req?.branch)check(['history','dialogRecord'].includes(d.op),'SCOPE_DENIED · 请从协作记录操作此项。')
    if(req?.dialog)check(['history','dialogRecord','markHistory','followDialog','changeFollow','answerDialog','interrupt','withdraw','reconcile'].includes(d.op),
      'SCOPE_DENIED · 对话只有查看、停止与核对权限。')
    if(req?.pinReview)check(['history','pinRecord','interrupt','withdraw','reconcile'].includes(d.op),

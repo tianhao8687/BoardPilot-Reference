@@ -99,6 +99,15 @@ async function query(r){
  assert(!resume||existsSync(transcript))
  input=r.message.content
  note({kind:'input',input,session,resume,model,empty:arg('--tools')==='',limit:Number(arg('--max-budget-usd'))})
+ if(mode==='split'){
+   const {objects}=await tool('find_objects',{})
+   const handle=objects[0].handle
+   const other=await new Promise(resolve=>process.once('message',m=>resolve(m.other)))
+   await tool('inspect_pin',{handle:other})
+   await tool('inspect_pin',{handle,mode:'both'})
+   await tool('inspect_pin',{handle})
+   return finish()
+ }
  if(mode==='disconnect')return process.exit(1)
  if(mode==='empty')return process.exit(0)
  if(mode==='budget')return send({type:'result',subtype:'error_max_budget_usd',is_error:true,total_cost_usd:0.21})
@@ -124,7 +133,9 @@ async function query(r){
  }
  return finish()
 }
-process.on('message',x=>{if(x.answer)void finish(x.answer);if(x.budget)send({type:'result',subtype:'error_max_budget_usd',is_error:true,total_cost_usd:0.205})})
+process.on('message',x=>{
+ if(x.fail)return send({type:'result',subtype:'error_during_execution',is_error:true})
+ if(x.answer)void finish(x.answer);if(x.budget)send({type:'result',subtype:'error_max_budget_usd',is_error:true,total_cost_usd:0.205})})
 const prompts=createInterface({input:process.stdin,crlfDelay:Infinity})
 for await(const line of prompts){
  const r=JSON.parse(line)

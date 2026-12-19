@@ -463,8 +463,23 @@ async function ui(ctx){
          const field=pop.getByRole('checkbox').first()
          await field.waitFor()
          await shot(tag+'-switch')
-         await field.uncheck()
+         const origin=await field.elementHandle()
+         const original=h.service.dispatch,hold=Promise.withResolvers()
+         let loading=false
+         h.service.dispatch=async function(p,seq,d){
+           if(d.op==='previewHandoff'&&d.selected?.length===0){loading=true;await hold.promise}
+           return original.call(this,p,seq,d)
+         }
+         try{
+           await field.uncheck()
+           await waitFor(()=>loading)
+           await pop.getByText(/正在核对所选内容/).waitFor({timeout:4000})
+           check(A,k+width+' · 等待重新核对时取消勾选立即生效、同一控件保留焦点、禁止发送',
+              await origin.evaluate(e=>e.isConnected&&!e.checked&&document.activeElement===e)&&await pop.locator('.bpHandSend').isDisabled()&&c.runs.length===n)
+         }finally{hold.resolve();delete h.service.dispatch}
          await pop.getByText(/带上 0 条/).waitFor()
+         check(A,k+width+' · 预览返回后焦点、取消状态和条数一致',
+             await origin.evaluate(e=>e.isConnected&&!e.checked&&document.activeElement===e)&&await pop.locator('.bpHandSend').isEnabled())
          await click(pop,'取消交接')
          await focus()
          check(A,k+width+' · 展开删项取消，键盘焦点、原稿和接收者不变',await box.inputValue()===question&&

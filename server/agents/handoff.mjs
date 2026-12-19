@@ -32,13 +32,13 @@ const good=j=>j.state==='returned'&&j.accept&&j.message?.item&&j.message.turn===
 function timeline(db,p,thread){
  return db.data.sessions.timeline(p.id,thread).map(({body:raw,...slot},index)=>({...slot,j:JSON.parse(raw),seq:index+1}))
 }
-function state(rows){
+function state(rows,fallback=null){
  let provider=null,epoch=0,pending=null,busy=null,lastTool=null
  for(const {j,purpose} of rows){
    if(purpose==='tool')lastTool=j.provider
    if(j.handoff){
      if(j.handoff.receipt){
-       check(j.handoff.from===(provider||lastTool)&&j.handoff.epoch===epoch&&j.handoff.receipt.epoch===epoch+1,stale)
+       check(j.handoff.from===(provider||lastTool||fallback)&&j.handoff.epoch===epoch&&j.handoff.receipt.epoch===epoch+1,stale)
        provider=j.provider;epoch++
      }else if(active(j))pending=j
    }else if(purpose==='main'&&(!provider||!j.dialog.owner&&!epoch)){
@@ -46,10 +46,11 @@ function state(rows){
    }
    if(active(j))busy=j
  }
- return {provider:provider||lastTool,toolOnly:!provider&&!!lastTool,epoch,pending,busy}
+ return {provider:provider||lastTool||fallback,toolOnly:!provider&&!!lastTool&&!fallback,epoch,pending,busy}
 }
+const initial=(db,p,thread)=>body(db.data.requests.firstGroup(p.id,thread))?.group?.owner||null
 export function ownerStatus(db,p,thread){
- const {provider,epoch,pending,busy,toolOnly}=state(timeline(db,p,thread))
+ const {provider,epoch,pending,busy,toolOnly}=state(timeline(db,p,thread),initial(db,p,thread))
  return {provider,toolOnly,epoch,pending:pending?.id||null,to:pending?.provider||null,state:pending?.state||null,busy:busy?.id||null}
 }
 export function ownerClaim(db,p,thread,target,move,isolated=false){
@@ -215,7 +216,12 @@ function project(w,p,d,confirm=false){
  const db=w.db,thread=d.thread,provider=d.provider
  check(w.handoffEnabled&&selectedThread(db,p,thread)&&Object.hasOwn(label,provider),denied)
  const t=db.data.threads.read(p.id,thread),ui=JSON.parse(t.ui)
- const rows=timeline(db,p,thread),o=state(rows)
+ const rows=timeline(db,p,thread),o=state(rows,initial(db,p,thread))
+ const busyGroup=db.data.requests.groupBusy(p.id,thread)
+ if(busyGroup){
+   check(!confirm,blocked)
+   return {view:{blocked:busyGroup.state==='unknown'?'协作中有项目结果未知，请先核对记录。':'请等这组结束，或先在原记录里停止。',wait:busyGroup.state!=='unknown',group:busyGroup.parent}}
+ }
  check(o.provider&&o.provider!==provider,denied)
  const target=receiver(provider),s=w.dialogStatus(p,thread,target)
  check(s.ready&&s.capabilities.start&&!s.capabilities.readOnly,denied)
@@ -279,7 +285,7 @@ export const confirmHandoff=(w,p,d)=>project(w,p,d,true)
 export function canDeliver(db,p,j,terminal=false){
  if(!j.handoff)return true
  try{
-   const m=j.handoff,rows=timeline(db,p,j.thread),o=state(rows)
+   const m=j.handoff,rows=timeline(db,p,j.thread),o=state(rows,initial(db,p,j.thread))
    if(j.recoveredAt||o.provider!==m.from||o.epoch!==m.epoch||o.pending?.id!==j.id||rows.at(-1)?.j.id!==j.id||
       (!terminal&&Date.now()>=m.expires)||j.provider!==m.to||!selectedThread(db,p,j.thread)||
       m.payload!==hash([j.context.history||'',j.context.text]))return false
