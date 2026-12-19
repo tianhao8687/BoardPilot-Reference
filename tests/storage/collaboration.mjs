@@ -154,7 +154,21 @@ async function routes(ctx){
    await refuse(C,k+'子项不能继续委派',()=>work(v,'followDialog',{...scope(aToR(a)),text:'再请人',mode:'steer',consent:true}),/SCOPE/)
    await save(v,'我想换负责人')
    const view=await preview(v)
-   check(A,k+'换负责人不把支线塞进主线交接',!view.options.some(x=>x.seq>3))
+   // 22-04 permits one locally verified, unselected comparison in the
+   // picker. No branch text or result may enter the automatic delivery.
+   const extras=view.options.filter(x=>x.seq>3)
+   const selected=view.options.filter(x=>view.selected.includes(x.key)||view.delivered.includes(x.key))
+   check(A,k+'换负责人不把支线塞进主线交接',extras.length===1&&
+     extras[0].report?.group===group.group&&extras[0].kind==='协作核对结果'&&
+     extras[0].value.includes('PB6')&&extras[0].value.includes('PB7')&&
+     !extras[0].value.includes(sameText)&&selected.every(o=>o.seq<=3&&!o.report))
+   const delivered=await hand(v,'claude','我想换负责人')
+   await ended(h,delivered,'returned')
+   const rx=wire(c.runs.at(-1))
+   const actual=JSON.parse(rx[0].text).items
+   assert.deepEqual(actual,view.delivered.map(key=>view.options.find(x=>x.key===key)).map(x=>[x.kind,x.value]))
+   check(A,k+'未授权的协作结果没有进入接收进程',rx.length===2&&
+     rx[1].text==='我想换负责人'&&!rx[0].text.includes('PB6')&&!rx[0].text.includes('协作核对结果'))
    proof('routes',{db:ctx.kind,initial:short(old.remote),ask:short(privateTurn.remote),
      participants:[a,b].map(j=>[j.provider,short(j.remote),short(j.context)]),sends:tally(h,c),total})
  })

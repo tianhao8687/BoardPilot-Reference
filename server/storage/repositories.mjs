@@ -315,6 +315,7 @@ export function repositories(driver, tx) {
       branches:(project,thread,group)=>query('requests.branches',project,thread,group),
       jointHead:(project,thread)=>query('requests.jointHead',project,thread),
       groupBusy:(project,thread)=>query('requests.groupBusy',project,thread),
+      checks:(project,thread)=>query('requests.checks',project,thread),
       firstGroup:(project,thread)=>query('requests.firstGroup',project,thread),
       threadOf(project, request) {
         return query('requests.threadOf', project, request)

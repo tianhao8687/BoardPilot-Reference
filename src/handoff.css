@@ -1,6 +1,22 @@
-.dComposerWrap .dPop:has(.bpHandoff){width:min(430px,100%);max-height:min(62dvh,540px);display:block;padding:5px}
-.bpHandoff{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;line-height:1.55;color:#1e324f;overflow-wrap:anywhere}
-.bpHandoff>small,.bpHandoff>details,.bpHandoff>.bpHandField{display:block;padding:2px 9px;color:#4a607a;font-size:12px}
+.dComposerWrap .dPop:has(.bpHandoff){width:min(472px,100%);max-height:none;overflow:hidden;display:block;padding:0}
+.bpHandoff{min-width:0;display:flex;flex-direction:column;max-height:min(57dvh,560px,calc(100dvh - 286px));line-height:1.48;color:#1e324f;overflow-wrap:anywhere}
+.bpHandHeading,.bpHandActions,.bpHandoff>p{flex:none}
+.bpHandHeading{border-bottom:1px solid #e2e8f1;padding:9px 8px 6px}
+.bpHandHeading strong{font-size:14px}
+.bpHandHeading p{margin:2px 0}
+.bpHandContent{overflow:auto;overscroll-behavior:contain;padding:6px 15px;min-height:0;scroll-padding:10px}
+.bpHandContent small,.bpHandContent details,.bpHandField{display:block;padding:4px 1px;color:#4a607a;font-size:12px}
+.bpHandContent button{width:100%}
+.bpHandBrief{padding:4px 1px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bpHandBrief b{margin-right:8px}
+.bpHandReport{background:#f2f7ff;padding:5px 9px 9px;border:1px solid #d4e2fc;border-radius:9px;margin:5px 0}
+.bpHandReport .bpHandItem{background:transparent;margin:0;padding:6px 0}
+.bpHandActions{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;gap:10px;border-top:1px solid #dce4ef}
+.bpHandActions button{min-height:38px;min-width:88px;border-radius:7px;justify-content:center}
+.dComposerWrap .bpHandActions button.bpHandSend{padding-inline:16px}
+.bpIncoming{display:inline-flex;align-items:center;min-height:34px;padding-left:6px;color:#2255a8;font-size:13px;font-weight:600}
+.bpHandField select{max-width:calc(100% - 8px)}
+.bpHandItem:has(input:focus-visible){outline:2px solid #2765be}
 .bpHandoff summary,.bpHandLine summary{cursor:pointer;padding:6px 0;font-weight:600;color:#2459ac}
 .bpHandItem{display:flex;align-items:flex-start;gap:7px;margin:4px 0;padding:7px;background:#f5f8fc;border-radius:6px;white-space:pre-wrap;cursor:pointer}
 .bpHandItem input{accent-color:#2158b5;margin:3px 0;flex-shrink:0}
@@ -11,4 +27,4 @@
 .bpHandLine{font-size:13px;line-height:1.65;color:#45607a;overflow-wrap:anywhere}
 .bpHandLine div{padding-left:10px;border-left:2px solid #b8d6f8;white-space:pre-wrap}
 .bpHandMark{display:flex;align-items:center;flex-wrap:wrap;font-size:12px;gap:6px}
-@media(max-width:600px){.bpHandoff button,.bpHandoff summary,.bpHandItem{min-height:40px}}
+@media(max-width:600px){.bpIncoming{min-height:40px}.bpHandoff button,.bpHandoff summary,.bpHandItem{min-height:40px}}

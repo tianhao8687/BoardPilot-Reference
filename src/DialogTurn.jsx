@@ -86,11 +86,11 @@ function ResumeSummary({connection:c,choose}){
     </div>}
   </>
 }
-export function DialogMenu({choose,close,provider='codex'}){
+export function DialogMenu({choose,close,composing,provider='codex'}){
   const {assignments:a,pop,ui,edit,focusInput}=useDesk()
   const claude=provider==='claude',name=claude?'Claude Code':'Codex'
   const c=a.connections?.[provider]||(!claude?a.dialog:null)
-  if(a.owner?.provider&&a.owner.provider!==provider&&c?.ready)return <Handoff key={provider} target={c} close={close}/>
+  if(a.owner?.provider&&a.owner.provider!==provider&&c?.ready)return <Handoff key={provider+":"+c.session} target={c} close={close} composing={composing}/>
   return <>
     <strong>{name} 对话 · 预览{c?.version==='replay'?' · 模拟':''}</strong>
     {!c?.ready?<p role="status">{c?.reason||'正在核对连接。'} 草稿仍在本机。</p>:<>

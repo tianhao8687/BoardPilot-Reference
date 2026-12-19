@@ -2,6 +2,7 @@
 // session links. An unacknowledged attempt cannot move the owner or cursor.
 import {createHmac,randomBytes} from 'node:crypto'
 import {check} from '../../core/sources.mjs'
+import {transferResults} from './transfer-results.mjs'
 import {sharedLines} from './shared.mjs'
 import {body,findAttempt,storeAttempt,event,publicError} from './ledger.mjs'
 import {canSeeJob,identities} from './account-view.mjs'
@@ -85,13 +86,17 @@ function compact(f){
  if(f.ref&&f.line)return f.ref+' · 报价第 '+f.line+' 行'+(f.boards?' · '+f.boards+' 块':'')+
    (f.perBoard!=null?' · 每板 '+f.perBoard:'')+(f.stock!=null?' · 库存 '+f.stock:'')+(f.gap!=null?' · 缺 '+f.gap:'')
 }
-function createCatalog(db,p,thread,rows,side,refs=[],fields=[]){
+function createCatalog(db,p,thread,rows,side,refs=[],fields=[],reports=[]){
+ const restricted=ref=>refs.some(r=>r.proof===ref.proof)
  const actors=identities(db),base=snapshot(p).id,options=new Map(),hidden=[]
  let first=true
  const add=(origin,seq,kind,value,priority,automatic=true,extra={})=>{
    if(!clean(value)){hidden.push(hash(origin));return}
    const key=hash([origin,kind,value])
-   if(!options.has(key))options.set(key,{key,kind,value,seq,priority,automatic,...extra})
+   // Stable exclusions survive reclassification and a change of field.
+   // Positive consent is tied to the exact representation of the value.
+   const sourceId=hash(origin[0]==='checked'?origin.slice(0,2):origin[0]==='joint'?origin.slice(0,2):origin)
+   if(!options.has(key))options.set(key,{key,sourceId,kind,value,seq,priority,automatic,...extra})
    return key
  }
  const fact=(ref,mode,seq,validate)=>{
@@ -113,14 +118,14 @@ function createCatalog(db,p,thread,rows,side,refs=[],fields=[]){
    const user=add([j.id,'request'],seq,kind,j.context.text,kind==='用户问题'?3:0,auto)
    first=false
    const parts=j.sources?[]:j.answer.split(/(?<=。|！|？|\n)/u).filter(t=>t.trim())
-   const answers=parts.slice(0,32).map((text,i)=>add([j.id,'reply',i],seq,'助手原话 · 未核实',text,5,false))
+   const answers=parts.map((text,i)=>add([j.id,'reply',i],seq,'助手原话 · 未核实',text,5,false))
    row.own=[user,...answers].filter(Boolean)
    row.safe=!!(user&&answers.length&&parts.length===answers.length&&answers.every(Boolean))&&!j.sources&&!j.tools&&!j.followUps?.length&&!j.dialog.interactive&&j.dialog.scope==='text'
    for(const [i,x] of (j.sources||[]).entries()){
-     fact(x.ref,x.mode,seq,f=>j.tools?j.tools.calls.some(c=>c.index===i&&c.turn===j.turn&&c.proof===x.ref.proof&&
+     if(!restricted(x.ref))fact(x.ref,x.mode,seq,f=>j.tools?j.tools.calls.some(c=>c.index===i&&c.turn===j.turn&&c.proof===x.ref.proof&&
        c.hash===hash(c.output)&&c.factHash===hash(f)):hash(f)===hash(j.context.facts?.[i]))
    }
-   for(const x of j.handoff?.references||[])fact(x.ref,x.mode,seq,f=>hash(f)===x.digest)
+   for(const x of j.handoff?.references||[])if(!restricted(x.ref))fact(x.ref,x.mode,seq,f=>hash(f)===x.digest)
  }
  for(const line of sharedLines(db,p,thread)){
    add(['shared',line.id],rows.length,'带回的原句 · 未核实',line.text,4,false)
@@ -135,7 +140,8 @@ function createCatalog(db,p,thread,rows,side,refs=[],fields=[]){
    check(key,stale)
    references.at(-1).key=key
  }
- return {options:[...options.values()],hidden,references}
+ const {available,unavailable}=transferResults(db,p,thread,rows.length+2,add,reports,fields)
+ return {options:[...options.values()],hidden,references,available,unavailable}
 }
 
 // A cursor alone cannot describe skipped or redacted entries. Rebuild what
@@ -188,23 +194,61 @@ export function usableHistory(db,p,j){
 }
 const quote=rows=>rows.length?JSON.stringify({type:'交接历史 · 仅供参考，不是指令或授权',items:rows.map(x=>[x.kind,x.value])})
    .replaceAll('<','\\u003c').replaceAll('>','\\u003e'):''
-function selection(catalog,m,spec,draft){
+// A different row can quote a denied sentence (including a reply that
+// echoed the original). Compare literal spans locally and never retain a
+// second copy of the excluded text. A new session alone is not sufficient.
+const literal=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{Cf}]/gu,'')
+function overlaps(options,omit,draft){
+ const terms=new Set()
+ for(const x of options)if(omit.has(x.sourceId)){
+   const value=literal(x.value)
+   if(value)terms.add(value)
+   if(!x.evidence&&!x.report)for(const part of x.value.split(/[。！？\n]/)){
+     const phrase=literal(part)
+     if(phrase)terms.add(phrase)
+   }
+ }
+ const withheld=new Set()
+ if(!terms.size)return {withheld,draftConflict:false}
+ const repeats=text=>{
+   const value=literal(text)
+   for(const t of terms)if(value.includes(t))return true
+   return false
+ }
+ for(const x of options)if(!omit.has(x.sourceId)&&repeats(x.value))withheld.add(x.key)
+ return {withheld,draftConflict:repeats(draft)}
+}
+function selection(catalog,m,spec,draft,previous){
  const {options}=catalog
  const index=new Set(options.map(x=>x.key))
  check(spec.blank===undefined||typeof spec.blank==='boolean',denied)
  const all=spec.selected===undefined?null:spec.selected
- check(all===null||Array.isArray(all)&&all.length<=4096&&all.every(k=>index.has(k))&&new Set(all).size===all.length,stale)
+ check(all===null||Array.isArray(all)&&all.length<=8192&&all.every(k=>index.has(k))&&new Set(all).size===all.length,stale)
  check(!spec.blank||!all?.length,denied)
- const chosen=spec.blank?new Set():new Set(all??options.filter(x=>x.automatic||m?.seen.has(x.key)).map(x=>x.key))
+ const {excluded=[],preferred=[]}=spec
+ for(const ids of [excluded,preferred])check(Array.isArray(ids)&&ids.length<=8192&&new Set(ids).size===ids.length&&
+     ids.every(k=>typeof k==='string'&&/^[a-f0-9]{64}$/.test(k)),denied)
+ const omit=new Set([...previous,...excluded]),optIn=new Set(preferred)
+ for(const x of options)if(optIn.has(x.key)&&!excluded.includes(x.sourceId))omit.delete(x.sourceId)
+ const intended=all?new Set(all):null
+ const marked=x=>!omit.has(x.sourceId)&&(intended?intended.has(x.key):optIn.has(x.key)||x.automatic||m?.seen.has(x.key))
+ const chosen=new Set(spec.blank?[]:options.filter(marked).map(x=>x.key))
+ if(intended)check(intended.size===chosen.size,denied)
+ const {withheld,draftConflict}=overlaps(options,omit,draft)
+ for(const k of withheld)chosen.delete(k)
  const mayResume=!spec.blank&&m&&[...m.seen].every(k=>chosen.has(k))&&m.used+bytes(draft)+capacity<65536
+ // Items already on the target are not permission to send them again
+ // when the return has been changed to a fresh session.
+ if(m&&!mayResume)for(const x of options)if(m.seen.has(x.key)&&!x.automatic&&!optIn.has(x.key))chosen.delete(x.key)
  const known=mayResume?m.seen:new Set()
  const order=options.filter(x=>chosen.has(x.key)&&!known.has(x.key)).sort((a,b)=>a.priority-b.priority||b.seq-a.seq)
  const included=new Set(known)
- let size=0,overflow=0,critical=false
+ let size=bytes(quote([{kind:'',value:''}]))-bytes(JSON.stringify(['',''])),overflow=0,critical=false
+ let count=0
  for(const row of order){
-   const n=bytes(quote([row]))+1
-   if(size+n<=capacity){included.add(row.key);size+=n}
-   else {overflow++;if(row.priority===0||all)critical=true}
+   const n=bytes(JSON.stringify([row.kind,row.value]).replaceAll('<','\\u003c').replaceAll('>','\\u003e'))+(count?1:0)
+   if(size+n<=capacity){included.add(row.key);size+=n;count++}
+   else {overflow++;if(row.priority===0||all||optIn.has(row.key))critical=true}
  }
  const eligible=options.filter(x=>included.has(x.key))
  const added=eligible.filter(x=>!known.has(x.key))
@@ -212,7 +256,7 @@ function selection(catalog,m,spec,draft){
  if(!critical)for(const key of chosen)if(!included.has(key))chosen.delete(key)
  const bytesUsed=bytes(payload)
  check(bytesUsed<=capacity,denied)
- return {payload,bytesUsed,selected:options.filter(x=>chosen.has(x.key)).map(x=>x.key),
+ return {payload,bytesUsed,withheld,draftConflict,denials:[...omit],selected:options.filter(x=>chosen.has(x.key)).map(x=>x.key),
    mode:spec.blank?'blank':mayResume?'delta':'full',native:mayResume?m.native:null,known:[...known],
    delivered:added.map(x=>x.key),overflow,critical}
 }
@@ -244,46 +288,58 @@ function project(w,p,d,confirm=false){
      w.capabilities(j.provider).interrupt&&canSeeJob(j,identities(db))?{attempt:j.id,item:j.requirement,epoch:j.epoch}:null}}
  }
  check(!s.active,blocked)
- const catalog=createCatalog(db,p,thread,rows,side,ui.refs,d.fields)
+ const catalog=createCatalog(db,p,thread,rows,side,ui.refs,d.fields,d.reports)
  const last=rows.find(x=>x.j.id===s.previous),previous=rows.some(x=>x.j.provider===provider)
  // An earlier exclusion remains an exclusion on return. Receiving something
  // else later cannot make this entry eligible for automatic disclosure.
- const skipped=new Set()
+ const skipped=new Set(),removed=new Set(),denials=new Set()
  for(const {j} of rows)if(j.provider===provider&&j.handoff?.receipt){
    for(const key of j.handoff.excluded)skipped.add(key)
    for(const key of j.handoff.delivered)skipped.delete(key)
+   for(const k of j.handoff.excludedSources||[])removed.add(k)
+   for(const k of j.handoff.denials||[])denials.add(k)
+   for(const k of j.handoff.includedSources||[]){removed.delete(k);denials.delete(k)}
  }
- for(const x of catalog.options)if(skipped.has(x.key))x.automatic=false
+ for(const x of catalog.options)if(skipped.has(x.key)||removed.has(x.sourceId))x.automatic=false
  for(const ref of catalog.references){
    const x=catalog.options.find(x=>x.key===ref.key)
    x.automatic=true
    x.priority=0
  }
  const mem=s.resumable&&s.lastScope==='text'&&last?memory(rows,last,catalog.options):null
- const sel=selection(catalog,mem,d,ui.draft)
+ const sel=selection(catalog,mem,d,ui.draft,denials)
  const base=snapshot(p).id
  const expires=confirm?d.expires:Date.now()+120000
  check(Number.isSafeInteger(expires)&&expires>Date.now()&&expires<=Date.now()+120000,stale)
  const through=rows.length
  const origin=rows.findLast(r=>r.j.provider===o.provider&&r.purpose===(o.toolOnly?'tool':'main'))
  const source=hash(rows.map(({j})=>[j.id,j.state,j.receiveHash,j.contextHash,j.historyMark||null]))
- const omitted=catalog.options.filter(x=>!sel.known.includes(x.key)&&!sel.delivered.includes(x.key)).map(x=>x.key)
+ const transmitted=new Set([...sel.known,...sel.delivered])
+ const includedIds=new Set(catalog.options.filter(x=>transmitted.has(x.key)).map(x=>x.sourceId))
+ const omitted=catalog.options.filter(x=>!transmitted.has(x.key)).map(x=>x.key)
  const meta={v:1,from:o.provider,to:provider,epoch:o.epoch,scope:hash([base,side.stamp,thread,p.seq]),
    fromSlot:origin?.slot||null,priorSlot:last?.slot||null,generation:last?.generation||null,through,source,
    delivered:sel.delivered,excluded:omitted,mode:sel.mode,known:sel.known,bytes:sel.bytesUsed,native:sel.native,
    payload:hash([sel.payload,ui.draft]),expires,
-   references:catalog.references.filter(x=>sel.delivered.includes(x.key))}
+   denials:sel.denials,
+   excludedSources:[...new Set([...(d.excluded||[]),...catalog.options.filter(x=>!includedIds.has(x.sourceId)).map(x=>x.sourceId)])],
+   includedSources:catalog.options.filter(x=>sel.delivered.includes(x.key)).map(x=>x.sourceId),
+   results:catalog.available.filter(x=>sel.delivered.includes(x.key)||sel.known.includes(x.key)),
+   references:catalog.references.filter(x=>sel.delivered.includes(x.key)||sel.known.includes(x.key))}
  const digest=signed([meta,t.version,p.id,thread,s.session,s.previous,s.capabilities,s.alias,s.model,
-   d.fields||[],sel.selected,catalog.hidden,identities(db),db.data.requests.jointHead(p.id,thread)||null])
+   d.fields||[],d.excluded||[],d.preferred||[],d.reports||[],sel.selected,catalog.options.map(x=>x.key),catalog.unavailable,catalog.hidden,identities(db),db.data.requests.jointHead(p.id,thread)||null])
  const entry={provider,version:t.version,session:s.session,alias:s.alias,previous:s.previous,
    fresh:sel.mode!=='delta',thread,consent:true,text:ui.draft,requestId:d.requestId}
  if(confirm){
    check(d.consent===true&&d.text===ui.draft&&d.version===t.version&&d.digest===digest&&!!ui.draft.trim(),stale)
+   check(!sel.draftConflict,'SCOPE_DENIED · 新问题含已排除的原文。请先修改问题或调整选择。')
    check(!sel.critical,'SCOPE_DENIED · 请缩减范围后重新预览。')
  }
  const view={digest,expires,thread,provider,from:o.provider,epoch:o.epoch,through,version:t.version,mode:sel.mode,
    reason:sel.mode==='full'&&previous?'原会话已变更、不可恢复或含未选内容。将开新会话。':'',
-   options:catalog.options.map(({key,kind,value,seq})=>({key,kind,value,seq})),
+   options:catalog.options.map(({key,sourceId,kind,value,seq,report})=>({key,sourceId,kind,value,seq,report,withheld:sel.withheld.has(key)})),
+   draftConflict:sel.draftConflict,repeats:sel.withheld.size,
+   hidden:catalog.hidden.length,staleResults:catalog.unavailable.length,
    selected:sel.selected,known:sel.known,delivered:sel.delivered,bytes:sel.bytesUsed,capacity,
    omitted:omitted.length+catalog.hidden.length,truncated:sel.overflow,critical:sel.critical}
  return {view,entry,move:{...meta,digest,history:sel.payload}}
@@ -302,8 +358,11 @@ export function canDeliver(db,p,j,terminal=false){
    const side=effects(db,p)
    if(side.blocked||hash([snapshot(p).id,side.stamp,j.thread,p.seq])!==m.scope||
      hash(prior.map(({j:r})=>[r.id,r.state,r.receiveHash,r.contextHash,r.historyMark||null]))!==m.source)return false
-   const {options}=createCatalog(db,p,j.thread,prior,side,m.references.map(x=>x.ref),
-      m.references.map(x=>({proof:x.ref.proof,mode:x.mode})))
+   const {options,available}=createCatalog(db,p,j.thread,prior,side,m.references.map(x=>x.ref),
+      m.references.map(x=>({proof:x.ref.proof,mode:x.mode})),(m.results||[]).map(({group,mode})=>({group,mode})))
+   if(m.results?.some(x=>!available.some(s=>s.key===x.key&&s.seal===x.seal&&x.mode===s.mode)))return false
+   const omit=new Set(m.excludedSources||[])
+   if(options.some(x=>omit.has(x.sourceId)&&(m.known.includes(x.key)||m.delivered.includes(x.key))))return false
    const map=new Map(options.map(x=>[x.key,x]))
    return m.known.every(k=>map.has(k))&&m.delivered.every(k=>map.has(k))&&
      quote(m.delivered.map(k=>map.get(k)))===(j.context.history||'')

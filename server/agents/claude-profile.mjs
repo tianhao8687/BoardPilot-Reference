@@ -2,17 +2,21 @@
 // inherited API keys, shell wrappers or auto-discovered executables.
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {tmpdir,homedir} from 'node:os'
 import {join,isAbsolute,resolve,basename} from 'node:path'
 import {existsSync,realpathSync,readFileSync,lstatSync,mkdirSync,mkdtempSync,readdirSync} from 'node:fs'
 import {check} from '../../core/sources.mjs'
 import {jsonHash} from './facts.mjs'
+import {controlOnly} from './claude-compat.mjs'
 
 export const reasons={
   missing:'没有找到官方 Claude Code 命令。',
   disabled:'Claude Code 验证通道未启用，本轮留在本机。',
   version:'这个 Claude Code 版本或启动方式还没通过验证。',
+  restrictions:'启动成功，但助手报告了未获准的命令、工具或运行设置。已禁止发送。',
+  manifest:'没有在发送前收到可核对的会话与工具清单。已禁止发送。',
+  protocol:'无法核对启动事件或会话身份。没有发送问题。',
   account:'尚未确认独立的 API 凭据，不使用订阅登录。',
   budget:'没有可用的本轮费用上限，已暂停发送。',
   unsafe:'无法确认工具和工作目录隔离，未提供工程资料。',
@@ -48,7 +52,7 @@ export function identity(env=process.env){
  return jsonHash(['claude-api',env.BOARDPILOT_CLAUDE_API_KEY])
 }
 export function fingerprint(env=process.env){
- return jsonHash(['claude-preview-v1',identity(env),executable(env),env.BOARDPILOT_CLAUDE_SHA256,env.BOARDPILOT_CLAUDE_VERSION,
+ return jsonHash(['claude-preview-v2',identity(env),executable(env),env.BOARDPILOT_CLAUDE_SHA256,env.BOARDPILOT_CLAUDE_VERSION,
    env.BOARDPILOT_CLAUDE_MODEL,env.BOARDPILOT_CLAUDE_LIMIT_USD,env.BOARDPILOT_CLAUDE_RESUME,env.BOARDPILOT_CLAUDE_TOOLS])
 }
 function pinned(path,env){
@@ -58,7 +62,7 @@ function pinned(path,env){
   info.size>0&&info.size<=800*1024*1024&&digest(path)===env.BOARDPILOT_CLAUDE_SHA256,blocked)
 }
 export function validateHelp(version,help,expected){
- check(version.trim().split(/\s+/)[0]===expected&&flags.every(flag=>new RegExp('(^|[\\s,])'+flag+'(\\s|,|$)','m').test(help))&&
+ check(version.trim().split(/\s+/)[0]===expected&&flags.every(flag=>flag==='--max-turns'||new RegExp('(^|[\\s,])'+flag+'(\\s|,|$)','m').test(help))&&
    help.includes('stream-json')&&help.includes('dontAsk'),blocked)
  return {resume:/--resume\b/.test(help),tools:/--allowedTools\b|--allowed-tools\b/.test(help)}
 }
@@ -106,25 +110,46 @@ export function inspectArea(area,session,resume=false){
  check(s.isFile()&&s.nlink===1&&!s.isSymbolicLink()&&s.size>0&&s.size<=32*1024*1024,blocked)
  return digest(path)
 }
-export async function checkInstallation(env=process.env){
+// Never pass the caller's credentials or a prompt to the compatibility test.
+// --max-turns can be absent from help. Its actual use is mandatory below.
+export async function probeCompatibility(env){
  const status=stateOf(env)
- if(status!=='candidate')return {status}
+ if(!['candidate','account'].includes(status))return {status}
  const file=executable(env)
  try{
    pinned(file,env)
    const dir=mkdtempSync(join(tmpdir(),'bp-claude-probe-'))
    const options={cwd:dir,windowsHide:true,shell:false,timeout:5500,maxBuffer:300000,
-     env:cleanEnvironment({home:dir,temp:dir,settings:dir})}
+     env:{...cleanEnvironment({home:dir,temp:dir,settings:dir}),ANTHROPIC_BASE_URL:'http://127.0.0.1:0'}}
    const run=promisify(execFile)
    const version=await run(file,['--version'],options)
    const help=await run(file,['--help'],options)
    const flags=validateHelp(version.stdout,help.stdout,env.BOARDPILOT_CLAUDE_VERSION)
    check(readdirSync(dir).length===0,blocked)
-   return {status:'ready',account:identity(env),seal:fingerprint(env),model:env.BOARDPILOT_CLAUDE_MODEL,
+   const area=workspace(randomUUID()),session=randomUUID()
+   inspectArea(area,session)
+   const config={model:env.BOARDPILOT_CLAUDE_MODEL,version:env.BOARDPILOT_CLAUDE_VERSION,
+     limit:Number(env.BOARDPILOT_CLAUDE_LIMIT_USD),session,tools:[],workspace:area.workspace}
+   const spec=launchParameters(config,area,session,false,null,[])
+   pinned(file,env)
+   const proof=await controlOnly(file,spec,config)
+   if(proof.status!=='compatible')return proof
+   inspectArea(area,session)
+   return {...proof,flags}
+ }catch{return {status:'version'}}
+}
+export async function checkInstallation(env=process.env){
+ const status=stateOf(env)
+ if(status!=='candidate')return {status}
+ const seal=fingerprint(env)
+ const proof=await probeCompatibility(env)
+ if(proof.status!=='compatible')return {status:proof.status}
+ if(seal!==fingerprint(env))return {status:'expired'}
+ const {flags}=proof
+ return {status:'ready',account:identity(env),seal,model:env.BOARDPILOT_CLAUDE_MODEL,
      version:env.BOARDPILOT_CLAUDE_VERSION,limit:Number(env.BOARDPILOT_CLAUDE_LIMIT_USD),
      resume:flags.resume&&env.BOARDPILOT_CLAUDE_RESUME==='preview',
      tools:flags.tools&&env.BOARDPILOT_CLAUDE_TOOLS==='preview'}
- }catch{return {status:'version'}}
 }
 export function launchParameters(profile,area,session,resume,bridge,names){
  check(uuid.test(session)&&id.test(profile.model)&&Number.isFinite(profile.limit)&&profile.limit>0,blocked)

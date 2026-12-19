@@ -172,7 +172,10 @@ async function route(pg,launcher,packages,mode){
    preview=await silk.before(v,ctx)
    s=await seed(v,ctx,id,from)
    for(const pack of packages){
-     if(mode==='steps'&&pack.version===version)break
+     if(mode==='steps'&&pack.version===prior) {
+       v=await hop(origin,v,pack)
+       break
+     }
      v=await hop(origin,v,pack)
    }
  })
@@ -186,7 +189,8 @@ async function route(pg,launcher,packages,mode){
    await running(entry,async origin=>{
      const v=await current(origin)
      assert.equal(v.state.runtime.version,prior)
-     await hop(origin,v,packages.at(-1))
+     let next=v
+     for(const pack of packages.slice(packages.findIndex(p=>p.version===prior)+1))next=await hop(origin,next,pack)
    })
  }else await populate(null)
  await privacy(ctx,s,privateData,tag+' · 升级后')

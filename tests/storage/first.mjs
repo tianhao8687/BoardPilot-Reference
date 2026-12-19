@@ -291,6 +291,12 @@ async function variants(ctx){
        const expected=mode==='ok'?prove(n,qty,stock):null
        check(D,k+ref+' · '+mode+' · '+(expected??message),mode==='ok'?t.reply.calculation?.gap===expected&&
          t.reply.calculation.quantity===n&&t.reply.calculation.ref===ref:!t.reply.calculation&&labels[mode].test(message))
+       if(mode==='ok'){
+         await fresh(v,'同条件换问法')
+         const q=await ask(v,input.replace('还差几颗','够不够'))
+         check('22-08',k+ref+' · '+n+' 块 · 库存 '+stock+' · 两种问法都得到缺口 '+expected,
+           !q.adoption&&q.reply.calculation?.gap===expected&&q.reply.calculation.ref===ref&&q.reply.calculation.quantity===n)
+       }
        if(['no-date','expired','dnp','missing-qty','missing-stock'].includes(mode)){
          p.assembly={boards:1,source:'教学定义'}
          for(const phrase of [ref+' 库存','查 '+ref,ref+' 还差几颗？']){

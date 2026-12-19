@@ -7,6 +7,8 @@ import {Store} from '../../server/store.mjs'
 import {Postgres} from '../../server/storage/postgres.mjs'
 import {unlock} from '../../server/storage/connection.mjs'
 import {NativeJobs} from '../../server/native/jobs.mjs'
+import {verifyRoot} from './worker-env.mjs'
+verifyRoot(workerData.name)
 const {root,engine,barrier,key,seq,d}=workerData
 assert(process.env.BOARDPILOT_OFFLINE==='1'&&/^upgrade-[\d.]+-\d+[\\/]/.test(relative(resolve('lab/runs'),resolve(root))))
 assert.equal(d.op,'execute')
@@ -22,9 +24,9 @@ try{
   try{
     const r=await slot.handle(key,seq,d)
     assert.equal(r.job,claim)
-    parentPort.postMessage({worker:threadId,claim})
+    parentPort.postMessage({worker:threadId,rootName:workerData.name,claim})
   }catch(err){
     if(!/LEASE_BUSY/.test(err.message))throw err
-    parentPort.postMessage({worker:threadId,claim:null,reason:err.message})
+    parentPort.postMessage({worker:threadId,rootName:workerData.name,claim:null,reason:err.message})
   }
 }finally{db.close()}

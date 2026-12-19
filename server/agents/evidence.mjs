@@ -77,7 +77,7 @@ function previous(r,jobs){
  }
  return before
 }
-export function assess(db,p,r,jobs){
+export function assess(db,p,r,jobs,{transfer=false}={}){
  const first=jobs[0],ref=first?.sources?.[0]?.ref
  if(!ref||!['pin','quote'].includes(ref.type)||!jobs.every(j=>j.partProof&&j.state==='returned'))return
  const recorded=reduction(r,jobs,true)
@@ -108,7 +108,9 @@ export function assess(db,p,r,jobs){
    let diff=fields.filter(f=>after[f]!==before[f])
    if(same)check(!diff.length,wrong)
    const epoch=ownerStatus(db,p,r.thread)
-   const owned=!epoch.pending&&epoch.provider===r.group.owner&&epoch.epoch===r.group.epoch&&!jobs.some(j=>j.recoveredAt)
+   // Read-only transfer re-verifies the original receipts and the current
+   // sources. It cannot operate, resume or alter a previous owner's jobs.
+   const owned=(transfer||!epoch.pending&&epoch.provider===r.group.owner&&epoch.epoch===r.group.epoch)&&!jobs.some(j=>j.recoveredAt)
    const id=hash([r.id,recorded.key,p.seq,snapshot(p).id,after,cur.proof])
    const reviewed=checked?.id===id&&checked.seq===p.seq&&hash(checked.source)===hash(after)&&checked.proof===cur.proof
    if(reviewed)diff=checked.fields

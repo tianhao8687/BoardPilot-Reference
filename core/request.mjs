@@ -4,7 +4,7 @@ import { quote,check } from './sources.mjs'
 import { inspectMove } from './board.mjs'
 
 // Explicit quantities are separate estimates. Preserve original UTF-16 spans for review.
-const supplySignal=/供货|库存|采购|缺料|缺口|[料物]价|单价|替代|替换料|备料|报价|多少钱|物料|下单|批量|用量|料号|用料|缺几|还差(?:几|多少)颗|还缺|需求量|\d\s*(?:套|块板|整拼)/
+const supplySignal=/供货|库存|采购|缺料|缺口|[料物]价|单价|替代|替换料|备料|报价|多少钱|物料|下单|批量|用量|料号|用料|缺几|够不够|够吗|还差(?:几|多少)颗|还缺|需求量|\d\s*(?:套|块板|整拼)/
 const refPattern=/(?<![a-z0-9_])([a-z]{1,7}\d+[a-z]?)(?![a-z0-9_])/ig
 const numberPattern=/(?<![A-Za-z0-9_.])([+−负\-]?\s*\d+(?:,\d+)*(?:\.\d+)?)\s*(整拼|块板|单机|套|片|台|块|板|颗|个|张|箱|盘|件|批|只|pcs|sets?)?/gi
 const unitSet=new Set(['套','块板','整拼','台','单机','块','板','片'])
@@ -34,7 +34,7 @@ const clauseAt=(text,pos)=>text.slice(0,pos).replace(/[^,;。！？\n]/g,'').len
 const roleTerms={
  layout:/左移|右移|向左|向右|平移|挪|移动|调到|横坐标|中心.{0,13}\d|\bX\s*(?:=|为|改到|至|设为)\s*[\d.]+|对齐开孔|布局/i,
  silk:/丝印|文字跟|标注跟|印字|标识跟/,
- procurement:/库存|采购|缺料|缺口|备料|报价|物料|用量|单价|核价|算料|算价|备货|还缺|还差(?:几|多少)颗/,
+ procurement:/库存|采购|缺料|缺口|备料|报价|物料|用量|单价|核价|算料|算价|备货|还缺|够不够|够吗|还差(?:几|多少)颗/,
  signal:/引脚|固件|软硬件|I[²2]C|[Ss][Dd][Aa]|[Ss][Cc][Ll]|[Gg][Pp][Ii][Oo]|线序|管脚|脚位|接线|测试点/,
  datasheet:/手册|规格书|数据表|datasheet|替代料|等效替换/i,
  bench:/样机|板号|复测|实测|波形|串口记录/,

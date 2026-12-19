@@ -549,7 +549,10 @@ async function swap(ctx){
      const before=tally(h,c),proposal=await preview(v)
      const closed=await groupOf(v,g)
      check(F,k+scenario+' · 终态全部确认后才有预览，未分享的意见与原件不在交接内容',
-       !!proposal.digest&&!JSON.stringify(proposal).includes(secret)&&!proposal.options.length&&
+       !!proposal.digest&&!JSON.stringify(proposal).includes(secret)&&
+       proposal.options.length===(scenario==='safe'?1:0)&&
+       proposal.options.every(y=>y.report?.group===g.group&&y.kind==='协作核对结果')&&
+       !proposal.selected.length&&!proposal.delivered.length&&!proposal.known.length&&
        same(tally(h,c),before)&&(await owner(v)).epoch===original.epoch)
      if(scenario==='safe'){
        const stale=await packet(v,proposal)

@@ -9,6 +9,22 @@ const identity=v=>typeof v==='string'&&/^[a-zA-Z0-9._:-]{1,160}$/.test(v)
 const empty=value=>Array.isArray(value)&&!value.length
 const object=v=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const count=v=>Number.isSafeInteger(v)&&v>=0
+// Advisory cache noise in 2.1.353. Never use it to open the send gate.
+export function invalidation(frame,session){
+  if(frame.type!=='system'||frame.subtype!=='ui_invalidate')return false
+  check(frame.session_id===session&&identity(frame.uuid)&&
+    Object.keys(frame).every(k=>['type','subtype','event','uuid','session_id','written_at'].includes(k)),invalid)
+  return true
+}
+export function checkControl(r,request,config){
+  check(r?.subtype==='success'&&r.request_id===request&&object(r.response),invalid)
+  const m=r.response
+  check((!('claude_code_version' in m)||m.claude_code_version===config.version)&&
+    (!('current_permission_mode' in m)||m.current_permission_mode==='dontAsk')&&
+    (!('session_id' in m)||m.session_id===config.session)&&
+    ['commands','agents'].every(k=>empty(m[k]))&&
+    ['plugins','skills','tools','hooks','mcp_servers','slash_commands'].every(k=>!(k in m)||empty(m[k])),denied)
+}
 export class LineReader{
   decoder=new TextDecoder('utf-8',{fatal:true})
   tail=''
@@ -78,7 +94,9 @@ export class ClaudeStream{
       this.seen.set(frame.uuid,sum)
     }
     check(!this.result,invalid)
+    if(invalidation(frame,this.config.session))return
     if(frame.type==='control_response'){
+      check(!('session_id' in frame)||frame.session_id===this.config.session,invalid)
       check(frame.response?.subtype==='success'&&identity(frame.response.request_id),invalid)
       this.deliver('response',{value:frame.response})
       return

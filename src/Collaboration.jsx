@@ -69,7 +69,7 @@ function Preview({spec,leave,back,disabled=false}){
  </div>
 }
 export function Invitations({leave,composing}){
- const {assignments:a,ui,pop}=useDesk()
+ const {assignments:a,ui,pop,edit}=useDesk()
  const [spec,set]=useState(null),[skip,ignore]=useState(false)
  const root=useRef()
  const ref=ui.refs.length===1?ui.refs[0]:null
@@ -85,7 +85,10 @@ export function Invitations({leave,composing}){
     el?.focus({preventScroll:true})
  },[!!spec])
  return <div className="bpInvites" ref={root} role="group" aria-label="邀请助手">
-  {reason?<><p role="status">{reason}</p><button onClick={leave}>返回草稿</button></>:!spec?<>
+  {reason?<><p role="status">{reason}</p>{!a.groupEnabled&&<>
+      <button onClick={()=>{edit({model:''});leave()}}>改用本机核对 · 保留草稿</button>
+      <button onClick={()=>{leave();pop('settings')}}>查看连接与资料</button>
+    </>}<button onClick={leave}>返回草稿</button></>:!spec?<>
     <b>{a.simulated?'模拟 · ':''}只问一次，不换负责人</b>
     {Object.entries(names).map(([id,name])=><button key={id} disabled={!a.connections?.[id]?.ready} onClick={()=>one(id)}>
        @ {name}{!a.connections?.[id]?.ready?' · 未连接':''}

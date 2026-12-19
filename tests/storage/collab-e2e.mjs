@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {mock} from 'node:test'
+import {workerEnv} from './worker-env.mjs'
 import {Worker} from 'node:worker_threads'
 import {join,dirname,basename} from 'node:path'
 import {cpSync,existsSync,readdirSync,readFileSync,writeFileSync} from 'node:fs'
@@ -43,9 +44,10 @@ const entryCount=db=>{
 const sprint=(ctx,key,seq,tickets)=>{
  const barrier=new SharedArrayBuffer(4)
  const engine=engineAt(ctx.profile)
- return Promise.all(tickets.map(d=>new Promise((resolve,reject)=>{
+ return Promise.all(tickets.map((d,i)=>new Promise((resolve,reject)=>{
+   const {env,name}=workerEnv(i)
    const w=new Worker(join(process.cwd(),'tests/storage/claim-copy.mjs'),
-     {workerData:{root:ctx.root,barrier,engine,key,seq,d},execArgv:[]})
+     {env,workerData:{root:ctx.root,barrier,engine,key,seq,d,name},execArgv:[]})
    let value
    w.once('message',r=>{value=r})
    w.once('error',reject)
@@ -227,7 +229,7 @@ async function race(ctx,x,w,thread,legacy){
  const i=winner===one.id?0:1,loser=[one,two][1-i],ticket=tickets[i]
  const state=job(winner),poison=job(loser.id)
  check(B,label+'两个数据库连接同时提交，只有一条命令获得执行权，另一条批准失效',
-   races[0].worker!==races[1].worker&&races.filter(r=>!!r.claim).length===1&&state.state==='staging'&&
+   races.map(w=>w.rootName).join()==='SYSTEMROOT,SystemRoot'&&races[0].worker!==races[1].worker&&races.filter(r=>!!r.claim).length===1&&state.state==='staging'&&
    state.claimId&&state.grant.used&&state.grant.id===ticket.approval&&poison.state==='revoked'&&
    poison.grant.withdrawn&&poison.replacedBy===winner&&db.data.native.leaseForJob(winner)&&!db.data.native.leaseForJob(loser.id))
  const attempts=await Promise.all(Array.from({length:20},()=>issue(ticket)))

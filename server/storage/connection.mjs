@@ -2,21 +2,32 @@
 // credentials in the process command line, transition journal or API result.
 import {execFileSync} from 'node:child_process'
 import {existsSync,lstatSync} from 'node:fs'
-import {join} from 'node:path'
+import {join,resolve} from 'node:path'
 import {configOf} from './pg-channel.mjs'
 import {Postgres} from './postgres.mjs'
 import {readJSON,writeRecord,ensure} from '../updates/release.mjs'
 
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)
+function vaultComponent(){
+  // Windows main threads expose case-insensitive environment keys. Workers
+  // receive ordinary, case-sensitive copies. Reject conflicting roots.
+  const unavailable=()=>Object.assign(Error('Windows 凭据保护组件不可用。请核对系统安装目录和 PowerShell，未切换资料库。'),{code:'BP_VAULT_UNAVAILABLE'})
+  const roots=Object.keys(process.env).filter(k=>k.toLowerCase()==='systemroot').map(k=>process.env[k])
+  if(!roots.length||roots.some(d=>!d||!/^[a-z]:[\\/]/i.test(d)||resolve(d).toLowerCase()!==resolve(roots[0]).toLowerCase()))throw unavailable()
+  const file=join(roots[0],'System32','WindowsPowerShell','v1.0','powershell.exe')
+  try{if(!lstatSync(file).isFile())throw unavailable()}catch{throw unavailable()}
+  return file
+}
 function vault(bytes,unseal){
   if(process.platform!=='win32')throw Error('当前版本仅在 Windows 上支持 PostgreSQL 凭据保护。可继续离线使用 SQLite。')
+  const powershell=vaultComponent()
   try{
     const command="$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;"+
       '$b=[Convert]::FromBase64String([Console]::In.ReadToEnd());'+
       '$r=[Security.Cryptography.ProtectedData]::'+(unseal?'Unprotect':'Protect')+
       '($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);'+
       '[Console]::Out.Write([Convert]::ToBase64String($r))'
-    const encrypted=execFileSync(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+    const encrypted=execFileSync(powershell,
       ['-NoLogo','-NoProfile','-NonInteractive','-Command',command],
       {input:bytes.toString('base64'),windowsHide:true,timeout:12000,stdio:['pipe','pipe','pipe']})
     const data=Buffer.from(encrypted.toString('ascii'),'base64')
@@ -33,7 +44,7 @@ export function protect(config){
 export function unlock(ref){
   let config
   try{config=configOf(JSON.parse(vault(Buffer.from(ref.sealed,'base64'),true).toString('utf8')))}
-  catch{throw Error('PostgreSQL 连接记录无效。请用原 Windows 账户重启，未切换到其他库。')}
+  catch(e){if(e.code==='BP_VAULT_UNAVAILABLE')throw e;throw Error('PostgreSQL 连接记录无效。请用原 Windows 账户重启，未切换到其他库。')}
   ensure(config.database===ref.database&&config.port===ref.port,'PostgreSQL 连接目标已改变。')
   return config
 }

@@ -144,7 +144,7 @@ export function literalTrial(text,intent){
   if(intent.mentions.length){
     // Allow a material and one explicit total in a plain lookup only.
     const fields=v.toUpperCase().replace(/[A-Z]{1,7}\d+[A-Z]?/g,'#')
-    if(fields.replace(/#|[?。!:,、;]|数量|还|查询|准备|看看|查|看|按|做|核对|本机|本地|批量|试算|核算|生产|需|共|要|算|买|物料|板子|多少|缺料|库存|的|还缺|差|几|缺口|缺|颗|报价|套|片|整拼|块板|块|板|台|呢|吗|[0-9]/g,''))return false
+    if(fields.replace(/#|[?。!:,、;]|数量|还|查询|准备|看看|查|看|按|做|核对|本机|本地|批量|试算|核算|生产|需|共|要|算|买|物料|板子|多少|够不够|够吗|缺料|库存|的|还缺|差|几|缺口|缺|颗|报价|套|片|整拼|块板|块|板|台|呢|吗|[0-9]/g,''))return false
     return intent.amounts.length===1&&intent.amounts[0].operation==='total'
   }
   if(intent.amounts.some(a=>a.operation==='ask'))return true
@@ -153,6 +153,7 @@ export function literalTrial(text,intent){
 export function resolveEstimate(db,p,thread,text,refs,stamp,selection=null,context=null){
   const intent=estimateIntent(text,refs)
   if(!intent)return null
+  if(/损耗|抛料/.test(text))return fail('请确认损耗比例、计算基数和取整方法。没有计入额外损耗或更改原批量。')
   if(!literalTrial(text,intent))return fail(/别|不要|不加|禁止/.test(text)?'已保留原批量。未生成计划。':
     '未改批量，也没有生成计划。要试算，请写明物料位号和总板数。未计损耗。')
   const previous=context?context.previous:lastEvidence(db,p,thread)

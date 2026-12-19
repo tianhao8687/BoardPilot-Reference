@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
+import {workerEnv} from './worker-env.mjs'
 import {Worker} from 'node:worker_threads'
 import {spawnSync} from 'node:child_process'
 import {check,refuse,logs,folder,running,version} from '../updates/helpers.mjs'
@@ -200,15 +201,16 @@ async function routes(ctx){
 
 function dispatchers(ctx){
  const barrier=new SharedArrayBuffer(4),engine=engineAt(ctx.profile)
- const one=()=>new Promise((resolve,reject)=>{
+ const one=i=>new Promise((resolve,reject)=>{
+   const {env,name}=workerEnv(i)
    const worker=new Worker(pathToFileURL(join(process.cwd(),'tests/storage/claim-session.mjs')),
-     {workerData:{root:ctx.root,barrier,engine},execArgv:[]})
+     {env,workerData:{root:ctx.root,barrier,engine,name},execArgv:[]})
    let result
    worker.once('message',r=>{result=r})
    worker.once('error',reject)
    worker.once('exit',code=>code||!result?reject(Error('独立派发者检查中止')):resolve(result))
  })
- return Promise.all([one(),one()])
+ return Promise.all([one(0),one(1)])
 }
 async function dedupe(ctx){
  const h=localHost(),k=ctx.kind+' · '
@@ -230,6 +232,7 @@ async function dedupe(ctx){
    const workers=await dispatchers(ctx)
    const original=ticket(h,first)
    check(B,k+'两个独立数据库连接同时抢同一任务，只有一个领取成功',workers[0].worker!==workers[1].worker&&
+      workers.map(w=>w.rootName).join() === 'SYSTEMROOT,SystemRoot'&&
       workers.filter(x=>x.claimed===first.attempt).length===1&&workers.filter(x=>x.claimed===null).length===1&&
       original.state==='sending'&&attached(h.db,original)&&!w.claim())
    w.pump=pump

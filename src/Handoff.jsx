@@ -6,47 +6,72 @@ const names={codex:'Codex',claude:'Claude Code'}
 const mode={full:'新会话 · 精简交接',blank:'新会话 · 仅发新问题',delta:'接回原会话'}
 const categories={goal:'目标',constraint:'限制',next:'待查',decision:'用户决定',correction:'更正',withdrawn:'不再交接'}
 const modes={pin:{net:'仅板端',line:'仅固件行',both:'板端和固件行'},quote:{usage:'仅用量',stock:'仅库存与缺口',both:'用量与库存'}}
-export function Handoff({target,close}){
+// Keep denials across menu changes. Only the digest of a local source is
+// retained in this tab. Positive selections never carry to another preview.
+function remembered(id){
+ try{
+   const d=JSON.parse(sessionStorage.getItem(id))
+   return Array.isArray(d)?d.filter(x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x)):[]
+ }catch{return []}
+}
+const without=(list=[],key)=>list.filter(v=>v!==key)
+export function Handoff({target,close,composing}){
  const {assignments:a,ui,flush,focusInput,group}=useDesk()
- const [spec,set]=useState({}),[preview,show]=useState(null),[error,fail]=useState(''),[waiting,busy]=useState(false)
- const [revision,update]=useState(0),[more,expand]=useState(false)
- const lock=useRef(false)
  const provider=target.provider,thread=group.thread.id
- const watch=JSON.stringify([ui.draft,ui.refs.map(r=>r.proof),provider,target.session,thread,a.owner,a.latest,a.delivering])
- // Keep the same inputs while recalculating a selection. Never display an
- // earlier recipient's content or allow sending with an earlier digest.
+ const cache='bp:omit:'+thread+':'+provider
+ const [spec,set]=useState(()=>({excluded:remembered(cache)}))
+ const [preview,show]=useState(null),[error,fail]=useState(''),[waiting,busy]=useState(false)
+ const [revision,update]=useState(0),[more,expand]=useState(false)
+ const lock=useRef(false),latest=useRef(0),list=useRef(null)
+ const watch=JSON.stringify([ui.scroll,ui.draft,ui.refs.map(r=>r.proof),provider,target.session,thread,a.owner,a.latest,a.delivering])
  const requested=JSON.stringify([spec,revision])
  const data=preview?.watch===watch?preview.data:null
  const pending=!data||preview.requested!==requested
- const chosen=pending&&spec.selected?spec.selected:data?.selected
+ const chosen=pending&&spec.selected?spec.selected:data?.selected||[]
  useEffect(()=>{
    if(!a.handoffEnabled)return
-   let valid=true
+   const seq=++latest.current
    async function load(){
      fail('')
      try{
        await flush()
-       if(!valid)return
-       const preview=await a.remote('previewHandoff',{provider,...spec})
-       if(valid)show({watch,requested,data:preview})
-     }catch(e){if(valid)fail(e.message)}
+       if(seq!==latest.current)return
+       const next=await a.remote('previewHandoff',{provider,...spec})
+       if(seq===latest.current)show({watch,requested,data:next})
+     }catch(e){if(seq===latest.current)fail(e.message)}
    }
    void load()
-   return()=>{valid=false}
+   return()=>{latest.current++}
  },[watch,spec,revision,provider,a.handoffEnabled])
  const leave=()=>{close();focusInput()}
- const toggle=k=>{
-   const checked=chosen.includes(k)
-   const selected=checked?chosen.filter(x=>x!==k):[...chosen,k]
-   set({...spec,selected,blank:false})
+ const change=patch=>{
+   if(lock.current)return
+   const next={...spec,selected:undefined,...patch}
+   try{sessionStorage.setItem(cache,JSON.stringify(next.excluded))}catch{}
+   set(next)
+ }
+ function toggle(row,on){
+   const {key,sourceId}=row
+   const same=new Set(data.options.filter(x=>on?x.key===key:x.sourceId===sourceId).map(x=>x.key))
+   const selected=chosen.filter(k=>!same.has(k)),excluded=without(spec.excluded,sourceId)
+   const preferred=(spec.preferred||[]).filter(k=>!same.has(k))
+   if(on){preferred.push(key);selected.push(key)}else excluded.push(sourceId)
+   change({excluded,preferred,selected,blank:false})
  }
  function field(ref,value){
    const fields=(spec.fields||[]).filter(f=>f.proof!==ref.proof)
    if(value)fields.push({proof:ref.proof,mode:value})
-   set({fields})
+   const reset=data.options.filter(x=>x.report?.proof===ref.proof).map(x=>x.report.group)
+   change({fields,reports:(spec.reports||[]).filter(f=>!reset.includes(f.group))})
+ }
+ function portion(row,value){
+   const {group}=row.report
+   const reports=(spec.reports||[]).filter(f=>f.group!==group)
+   reports.push({group,mode:value})
+   change({reports,preferred:without(spec.preferred,row.key)})
  }
  async function confirm(){
-   if(lock.current||pending||!data?.digest||!ui.draft.trim())return
+   if(lock.current||pending||error||composing||data?.critical||data?.draftConflict||!data?.digest||!ui.draft.trim())return
    lock.current=true;busy(true)
    try{
      const ok=await a.act('confirmHandoff',{provider,...spec,selected:data.selected,version:data.version,
@@ -55,37 +80,60 @@ export function Handoff({target,close}){
      else{show(null);fail('交接未确认。请检查原消息和最新草稿。')}
    }finally{busy(false);lock.current=false}
  }
+ const row=x=><label key={x.key} className="bpHandItem">
+   <input type="checkbox" checked={chosen.includes(x.key)} disabled={waiting||x.withheld} onChange={e=>toggle(x,e.target.checked)}/>
+   <span><b>{x.report?'带上这次核对结果':x.kind}{pending?'':x.withheld?' · 含排除原文，已略过':data.known.includes(x.key)?' · 原会话已知':data.delivered.includes(x.key)?' · 将带上':''}</b>{x.value}</span>
+ </label>
+ const reports=data?.options?.filter(x=>x.report)||[],text=data?.options?.filter(x=>!x.report)||[]
+ const answers=text.filter(x=>x.kind.startsWith('助手原话'))
+ const active=!!a.handoffEnabled&&!error&&!!data&&!data.blocked
+ const recheck=()=>{change({preferred:[],reports:[],fields:[],blank:true});update(v=>v+1)}
  return <div className="bpHandoff" aria-label="交接预览" role="group">
-   <strong>{target.version==='replay'?'模拟 · ':''}交给 {names[provider]}</strong>
+   <div className="bpHandHeading"><strong>{target.version==='replay'?'模拟 · ':''}交给 {names[provider]}</strong>
+     {active&&<p role="status">{pending?'正在核对所选内容…':mode[data.mode]+' · 带上 '+data.delivered.length+' 条'+(data.known.length?'，已知 '+data.known.length+' 条不重复发':'')}</p>}
+   </div>
+   <div className="bpHandContent">
    {!a.handoffEnabled?<p>两位助手的真实交接还未验证。原稿保留，当前负责人不变。</p>:
-     error?<><p role="alert">{error}</p><button onClick={()=>{set({});update(revision+1)}}>重新预览</button></>:
+     error?<><p role="alert">{error}</p><button onClick={recheck}>重新预览 · 仅发新问题</button></>:
      !data?<p role="status">正在本机核对…</p>:data.blocked?<><p role="status">{data.blocked}</p>
        {data.wait&&<small>结束后自动更新预览，仍要你确认。</small>}
        {data.stop&&<button disabled={!!a.busy} onClick={()=>a.act('interrupt',data.stop)}>停止原轮，等回执</button>}
        <button disabled={!!a.busy} onClick={()=>{a.refresh();update(revision+1)}}>重新核对</button></>:<>
-     <p role="status">{pending?'正在核对所选内容…':mode[data.mode]+' · 带上 '+data.delivered.length+' 条'+(data.known.length?'，已知 '+data.known.length+' 条不重复发':'')}</p>
      {data.reason&&<small>{data.reason}</small>}
      {data.mode!=='blank'&&<>
         {ui.refs.filter(r=>modes[r.type]).map(r=><label className="bpHandField" key={r.proof}>{r.label}
-          <select aria-label={'交接字段 '+r.label} value={spec.fields?.find(s=>s.proof===r.proof)?.mode||''} onChange={e=>field(r,e.target.value)}>
+          <select aria-label={'交接字段 '+r.label} disabled={waiting} value={spec.fields?.find(s=>s.proof===r.proof)?.mode||''} onChange={e=>field(r,e.target.value)}>
             <option value="">不带这份资料</option>
-            {Object.entries(modes[r.type]).map(([k,v])=><option value={k} key={k}>{v}</option>)}
+            {Object.entries(modes[r.type]).map(([k,v])=><option key={k} value={k}>{v}</option>)}
           </select></label>)}
-        {data.options.length>0&&<details open={more} onToggle={e=>expand(e.currentTarget.open)}>
-          <summary>核对或删减内容 · {data.bytes} 字节</summary>
-          {data.options.map(x=><label key={x.key} className="bpHandItem">
-            <input type="checkbox" checked={chosen.includes(x.key)} onChange={()=>toggle(x.key)}/>
-            <span><b>{x.kind}{pending?'':data.known.includes(x.key)?' · 原会话已知':data.delivered.includes(x.key)?' · 将带上':''}</b>{x.value}</span>
-          </label>)}
+        {reports.map(x=><div key={x.report.group} className="bpHandReport">{row(x)}
+          <label>可带的内容 <select aria-label="协作结果字段" disabled={waiting} value={x.report.mode} onChange={e=>portion(x,e.target.value)}>
+            {Object.entries(modes.pin).filter(([m])=>!x.report.limit||x.report.limit==='both'||x.report.limit===m)
+               .map(([k,v])=><option key={k} value={k}>{v}</option>)}
+          </select></label>
+        </div>)}
+        {!!data.staleResults&&<small>有核对结果已变化或未完成。请回原消息复核，未带入交接。</small>}
+        {!reports.length&&!!answers.length&&!answers.some(x=>chosen.includes(x.key))&&<small>上一位的答复未选。要继续上次的工作，可在下方选择原句。</small>}
+        {!more&&text.filter(x=>data.delivered.includes(x.key)).slice(0,2).map(x=><div className="bpHandBrief" key={x.key}><b>{x.kind}</b> {x.value}</div>)}
+        {text.length>0&&<details ref={list} open={more} onToggle={e=>expand(e.currentTarget.open)}>
+          <summary>核对或删减内容 · 共 {text.length} 条</summary>
+          {answers.length>8&&<button type="button" className="dLink" onClick={()=>list.current?.querySelector('.bpHandItem:last-of-type input')?.focus()}>到最后一条</button>}
+          {text.map(row)}
+          <small>本次新增 {data.bytes} 字节，最多 16 KiB。{data.hidden?'不符合条件的历史未列入。':''}</small>
         </details>}
-        {data.omitted>0&&<small>未带 {data.omitted} 条{data.truncated?'，其中 '+data.truncated+' 条超过 16 KiB':''}。历史只作引用。</small>}
-        {data.critical&&<p role="alert">有选中内容放不下。请先取消部分条目或从空白开始。</p>}
+        {data.repeats>0&&<small>另有 {data.repeats} 条复述了排除的原文，已一起略过。</small>}
+        {data.omitted>0&&<small>未带 {data.omitted} 条{data.truncated?'，其中 '+data.truncated+' 条超过 16 KiB':''}。历史仅作引用。</small>}
      </>}
-     <button type="button" className="dLink" onClick={()=>{expand(false);set(spec.blank?{}:{blank:true})}}>{spec.blank?'改用精简交接':'从空白开始'}</button>
-     <small>{target.version==='replay'?'协议回放，不产生费用。':target.alias+' · '+target.model+' · '+(target.budgetUSD?'估算限额 $'+target.budgetUSD:'费用未知')+'。'}只带上述内容和下方新问题。无工具、附件或写入权限。</small>
-     <button className="bpHandSend" disabled={pending||waiting||!!a.busy||data.critical||!ui.draft.trim()} onClick={confirm}>{waiting?'正在确认…':!ui.draft.trim()?'先写下新问题':'交接并发送'}</button>
+     <button type="button" disabled={waiting} className="dLink" onClick={()=>{expand(false);change({blank:!spec.blank})}}>{spec.blank?'改用精简交接':'从空白开始'}</button>
+     <small>{target.version==='replay'?'协议回放，不产生费用。':target.alias+' · '+target.model+' · '+(target.budgetUSD?'估算限额 $'+target.budgetUSD:'费用未知')+'。'}只带所选内容和下方新问题。无工具、附件或写入权限。</small>
    </>}
-   <button type="button" disabled={waiting} onClick={leave}>取消交接</button>
+   </div>
+   {active&&data.draftConflict&&<p role="alert">新问题含已排除的原文，请修改问题或调整选择。</p>}
+   {active&&data.critical&&<p role="alert">已选内容超过 16 KiB，选择已保留。请先减少条目。</p>}
+   <div className="bpHandActions">
+     <button type="button" disabled={waiting} onClick={leave}>取消交接</button>
+     {active&&<button type="button" className="bpHandSend" disabled={pending||waiting||composing||!!a.busy||data.critical||data.draftConflict||!ui.draft.trim()} onClick={confirm}>{waiting?'正在确认…':!ui.draft.trim()?'先写下新问题':'交接并发送'}</button>}
+   </div>
  </div>
 }
 export function HandoffLine({j}){

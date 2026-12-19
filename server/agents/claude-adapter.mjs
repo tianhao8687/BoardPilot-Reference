@@ -6,7 +6,7 @@ import {jsonHash} from './facts.mjs'
 import {currentAgent} from './account-view.mjs'
 import {attached} from './sessions.mjs'
 import {adapterEvents,allows} from './adapter.mjs'
-import {ClaudeStream} from './claude-stream.mjs'
+import {ClaudeStream,checkControl} from './claude-stream.mjs'
 import {claudeTools,mcpName} from './claude-tools.mjs'
 import {stateOf,checkInstallation,workspace,inspectArea,official,launchParameters,reasons,fingerprint} from './claude-profile.mjs'
 
@@ -140,8 +140,8 @@ class ClaudeRun{
     if(type==='response'){
       const r=data.value
       if(r.request_id===this.stop&&this.stopping)return
-      check(!this.initialized&&r.request_id===this.init&&r.response&&
-        ['agents','commands','plugins'].every(k=>!(k in r.response)||Array.isArray(r.response[k])&&!r.response[k].length),denied)
+      check(!this.initialized,denied)
+      checkControl(r,this.init,this.frames.config)
       this.initialized=true
       return
     }

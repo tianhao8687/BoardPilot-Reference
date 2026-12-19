@@ -497,6 +497,13 @@ async function ui(ctx){
          await open('Claude Code')
          check(A,k+width+' · Esc、中文候选与重新打开不消耗轮次',c.runs.length===n&&h.runs.length===b&&
            (await pop.innerText()).includes('模拟')&&await fit())
+         // A cancelled preview retains an explicit denial even when reopened.
+         // Restore the goal deliberately before asserting a one-copy receipt.
+         await pop.locator('summary').press('Enter')
+         const savedGoal=pop.locator('.bpHandItem').filter({hasText:goal}).first().getByRole('checkbox')
+         check(A,k+width+' · 重新打开仍保留明确的排除项',!await savedGoal.isChecked())
+         await savedGoal.check()
+         await pop.getByText(/带上 1 条/).waitFor()
          if(width===390)await button(pop,'交接并发送').tap()
          else await button(pop,'交接并发送').press('Enter')
          const record=page.locator('.bpHandLine')
