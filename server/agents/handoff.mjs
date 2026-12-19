@@ -326,6 +326,7 @@ function project(w,p,d,confirm=false){
    includedSources:catalog.options.filter(x=>sel.delivered.includes(x.key)).map(x=>x.sourceId),
    results:catalog.available.filter(x=>sel.delivered.includes(x.key)||sel.known.includes(x.key)),
    references:catalog.references.filter(x=>sel.delivered.includes(x.key)||sel.known.includes(x.key))}
+ if(meta.results.some(x=>x.route))check(process.env.BOARDPILOT_OFFLINE==='1'&&s.version==='replay',denied)
  const digest=signed([meta,t.version,p.id,thread,s.session,s.previous,s.capabilities,s.alias,s.model,
    d.fields||[],d.excluded||[],d.preferred||[],d.reports||[],sel.selected,catalog.options.map(x=>x.key),catalog.unavailable,catalog.hidden,identities(db),db.data.requests.jointHead(p.id,thread)||null])
  const entry={provider,version:t.version,session:s.session,alias:s.alias,previous:s.previous,
@@ -360,6 +361,7 @@ export function canDeliver(db,p,j,terminal=false){
      hash(prior.map(({j:r})=>[r.id,r.state,r.receiveHash,r.contextHash,r.historyMark||null]))!==m.source)return false
    const {options,available}=createCatalog(db,p,j.thread,prior,side,m.references.map(x=>x.ref),
       m.references.map(x=>({proof:x.ref.proof,mode:x.mode})),(m.results||[]).map(({group,mode})=>({group,mode})))
+   if(m.results?.some(x=>x.route)&&(j.dialog.host!=='replay'||process.env.BOARDPILOT_OFFLINE!=='1'))return false
    if(m.results?.some(x=>!available.some(s=>s.key===x.key&&s.seal===x.seal&&x.mode===s.mode)))return false
    const omit=new Set(m.excludedSources||[])
    if(options.some(x=>omit.has(x.sourceId)&&(m.known.includes(x.key)||m.delivered.includes(x.key))))return false

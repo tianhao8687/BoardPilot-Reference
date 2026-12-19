@@ -21,7 +21,7 @@ const ownerKey=randomBytes(32)
 const receipt=data=>createHmac('sha256',ownerKey).update(hash(data)).digest('hex')
 const busy='CALL_UNKNOWN · 请先等这组结束，或在原记录核对未确认的项目。'
 const selected=(db,p,thread)=>db.option('current')===p.id&&db.option('thread:'+p.id)===thread&&db.data.threads.openKind(p.id,thread)
-const labels={position:'丝印坐标',text:'仅本次问题',net:'板端',line:'固件行',usage:'物料用量',stock:'报价库存',both:'两侧摘录'}
+const labels={routeBoard:'板端线路',routeConfig:'对应固件定义',position:'丝印坐标',text:'仅本次问题',net:'板端',line:'固件行',usage:'物料用量',stock:'报价库存',both:'两侧摘录'}
 const same=(a,b)=>hash(a)===hash(b)
 const valid=x=>['codex','claude'].includes(x)
 const grantSide=(db,p,thread,ref,field)=>{
@@ -31,7 +31,7 @@ const grantSide=(db,p,thread,ref,field)=>{
 }
 function division(kind,items,ref){
   check(Array.isArray(items)&&items.length>0&&items.length<=5,denied)
-  check(kind==='ask'?items.length===1:kind==='suggest'?items.length===2&&ref?.type==='silk':kind==='check'&&items.length>=2&&ref?.type==='pin',denied)
+  check(kind==='ask'?items.length===1:kind==='suggest'?items.length===2&&ref?.type==='silk':kind==='check'&&(items.length>=2&&ref?.type==='pin'||items.length===2&&ref?.type==='anchor'),denied)
   const rows=items.map(x=>{
     check(x&&Object.keys(x).every(k=>['provider','key','dependencies','via','field'].includes(k))&&
       valid(x.provider)&&typeof x.key==='string'&&/^[a-z][a-z0-9_-]{0,23}$/.test(x.key)&&x.key!=='explain'&&
@@ -39,6 +39,7 @@ function division(kind,items,ref){
       new Set(x.dependencies).size===x.dependencies.length&&x.dependencies.every(k=>typeof k==='string'),denied)
     const {key,provider,dependencies,via,field}=x
     check(kind==='ask'&&field==='text'?via==='attached':
+      ref?.type==='anchor'?kind==='check'&&['routeBoard','routeConfig'].includes(field)&&via==='query'&&!dependencies.length:
       ref?.type==='silk'?field==='position'&&via==='attached'&&!dependencies.length:ref?.type==='pin'?['net','line'].includes(field):ref?.type==='quote'&&['usage','stock'].includes(field),denied)
     return {key,provider,field,via,dependencies:[...dependencies].sort()}
   })
@@ -69,13 +70,13 @@ function previous(w,p,d){
   const access=identities(db)
   if(d.kind==='retry'){
     const j=current.get(d.key)
-    check(j&&d.key!=='explain'&&['failed','rejected'].includes(j.state)&&!j.recoveredAt&&
+    check(j&&d.key!=='explain'&&(['failed','rejected'].includes(j.state)||j.sources?.[0]?.ref.type==='anchor'&&['cancelled','interrupted'].includes(j.state))&&!j.recoveredAt&&
       canSeeJob(j,access)&&dependency(j,current)==='ready'&&!extra,wrong)
     const spec=r.group.items.find(x=>x.key===d.key)
     return {r,parts:[spec],ref:j.sources?.[0].ref,text:j.context.text,round:j.epoch+1,prior:j.id}
   }
   const summary=reduction(r,jobs)
-  check(d.kind==='explain'&&!d.key&&r.group.kind==='check'&&!extra&&summary&&jobs.every(j=>canSeeJob(j,access)),wrong)
+  check(d.kind==='explain'&&!d.key&&r.group.kind==='check'&&!extra&&summary&&!summary.route&&jobs.every(j=>canSeeJob(j,access)),wrong)
   return {r,parts:[{key:'explain',provider:r.group.owner,field:'both',via:'attached',dependencies:[]}],
     result:summary.key,ref:jobs[0].sources[0].ref,text:'只解释本次板端与固件行的资料对照，说明还需核实什么。不要推断编译或样机结果。',round:1}
 }
@@ -107,6 +108,7 @@ function project(w,p,d,confirm=false){
    const status=w.dialogStatus(p,thread,receiver(task.provider))
    const {name,alias,model,capabilities:c,session}=status
    check(status.ready&&c.start&&!c.readOnly,'AUTH_REQUIRED · '+name+' 暂不可用。可取消后只问已连接的一位。')
+   if(ref?.type==='anchor')check(process.env.BOARDPILOT_OFFLINE==='1'&&status.version==='replay'&&task.via==='query',denied)
    const selection=grantSide(db,p,thread,ref,task.field)
    const tools=task.via==='query'
    check(tools?selection&&c.tools:!selection||c.attach,denied)
@@ -140,6 +142,8 @@ export function confirmGroup(w,p,d){
  const plan=r?.group.plan||hash([group,digest,rows.map(x=>x.task)])
  if(!r){
    const header={v:1,kind,owner,epoch,basis,...view.format?{format:view.format}:{},proof:ref?.proof||null,from:d.from||null,
+     ...ref?.type==='anchor'?{routeTarget:p.fw?.target||null,
+       routeFiles:{pcb:ref.fileHash,enet:p.files.sch.hash,firmware:p.files.fw.hash}}:{},
      plan,items:rows.map(x=>x.task),count:rows.length,share:false,expires:view.expires}
    db.data.requests.create(group,p.id,thread,base.id,at,{id:group,project:p.id,thread,seq:p.seq,at,baseline:base,
      refs:[],scope:{},selected:'',plan:{source:label,requirements:[],constraints:[],unknown:[],preview:true},group:header})
@@ -199,7 +203,7 @@ export function groupView(w,p,r){
    const attempts=all.filter(t=>t.branch.key===b.key).reverse().map(t=>publicAttempt(t,ids))
    const canAct=!restricted&&!archived
    const controls={interrupt:canAct&&allows(c,j,'interrupt'),inspect:canAct&&!!j.remote&&allows(c,j,'inspect'),
-     retry:canAct&&fresh&&w.groupEnabled&&['failed','rejected'].includes(j.state)&&b.key!=='explain'&&held==='ready'&&!extra}
+     retry:canAct&&fresh&&w.groupEnabled&&(['failed','rejected'].includes(j.state)||j.sources?.[0]?.ref.type==='anchor'&&['cancelled','interrupted'].includes(j.state))&&b.key!=='explain'&&held==='ready'&&!extra}
    return {key:b.key,id:j.requirement,request:j.request,provider:j.provider,epoch:j.epoch,phase:j.state,state,
      title,attempt:j.id,restricted,attempts,wait:held!=='ready'&&activePart(j),controls,
      dependencies:b.dependencies,field:b.field,via:b.via,archived}
@@ -226,6 +230,7 @@ export function groupView(w,p,r){
    group:{kind:g.kind,format:g.format,epoch:g.epoch,owner:g.owner,count:g.count,stamp:stateStamp(current),
      complete:jobs.filter(j=>j.state==='returned'&&j.partProof).length,
      attempts:all.length,active,summary,frozen,changed,evidence:assessment,simulated:jobs.some(j=>j.dialog.host==='replay'),
-     canExplain:!!(w.groupEnabled&&summary&&g.kind==='check'&&!extra),restricted:!evidence},
+     routeSource:summary?.route||frozen?.route?jobs[0].sources[0].ref:undefined,
+     canExplain:!!(w.groupEnabled&&summary&&!summary.route&&g.kind==='check'&&!extra),restricted:!evidence},
    comparison:evidence&&jobs[0].sources?.[0]?.ref.type==='silk'?comparisonFor(db,p,r,jobs):undefined,items,complete:false}
 }

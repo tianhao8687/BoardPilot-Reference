@@ -8,10 +8,13 @@ import {Handoff,HandoffLine,HandoffMark} from './Handoff'
 import {NativeQuestion,FollowUp} from './LiveTurn'
 import './dialogTurn.css'
 
-const fields={anchor:{label:'只附位号',nets:'本器件引脚和网络',neighbors:'网络和同网端点',sheet:'原理图页与行号',material:'报价料号与用量',usageSite:'单点装配用量',usageBoard:'整板同料位置与用量',stockBoard:'整板同料和可贴库存'},silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
+const fields={anchor:{label:'只附位号',nets:'本器件引脚和网络',neighbors:'网络和同网端点',sheet:'原理图页与行号',material:'报价料号与用量',usageSite:'单点装配用量',usageBoard:'整板同料位置与用量',stockBoard:'整板同料和可贴库存',routeBoard:'只查板端线路',routeConfig:'只查对应固件定义',routeBoth:'沿线路查固件定义'},silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
 export function Fields({fact:f}){
   return <div className="bdFact">
     {f.component&&<span>器件 {f.component}</span>}
+    {f.controller&&<span>{f.controller} · 默认映射 {f.branch}</span>}
+    {f.paths?.map(x=><span key={x.signal}>{x.signal} · {x.from} → {x.net} → {x.to} · {x.port} · PCB 第 {x.fromLine}、{x.line} 行</span>)}
+    {f.definitions?.map(x=><span key={x.signal}>{x.signal} · {x.file} 第 {x.line} 行 · {x.pin}</span>)}
     {f.connections?.map(n=><span key={n.line}>第 {n.line} 行 · {n.pin} 脚 / {n.net}</span>)}
     {f.usage&&<span>{f.code} · {f.scope==='site'?'只算这一处':'整板同料'} · 每板 {f.perBoard} 颗</span>}
     {f.usage?.map(t=><span key={t.ref}>{t.ref} · {t.fitted?'实装':'不装'} · 第 {t.line} 行</span>)}
@@ -149,6 +152,8 @@ function RelatedLines({r,j,callKey,index,f}){
      onClick={e=>inspection.record(e.currentTarget,{...sourceTarget(r,j,link),related})}>{label} · 第 {row.line} 行</button>
  }
  return <div className="bpAnchorLinks">
+   {f.paths?.map(t=>line('path',t,t.net+' · '+t.to))}
+   {f.definitions?.map(t=>line('definition',t,t.file+' · '+t.signal))}
    {f.connections?.map(t=>line('net',t,t.net+' / '+t.pin+' 脚'))}
    {f.ends?.map(t=>line('end',t,t.ref+'.'+t.pin))}
    {f.usage?.filter((t,i,rows)=>rows.findIndex(v=>v.line===t.line)===i).map(t=>line('bom',t,'BOM'))}

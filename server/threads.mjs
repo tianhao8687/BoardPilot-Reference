@@ -121,10 +121,13 @@ export function readThreads(db,p,d={}) {
   const basis=stamp(p)
   annotateEstimates(db,p,tid,turns,basis)
   lotStatus(db,p,turns)
+  routeStatus(db,p,turns)
   return {thread:current, all, turns, owner,stamp:basis,source:drawingKey(db,p)}
 }
 import {anchorSource,localAnchor} from './anchors.mjs'
 import {compareLot,lotStatus} from './lots.mjs'
+import {previousRoute} from './agents/route-history.mjs'
+import {canTrace,localRoute,reviewRoute,routeStatus} from './routes.mjs'
 function canonicalRef(db,p,r,thread) {
   if(r?.type==='anchor')return anchorSource(db,p,thread,r).ref
   if(r?.type==='silk')return checkedSilk(db,p,r,thread).value.citation
@@ -389,6 +392,16 @@ export function editThread(db,p,d) {
     return readThreads(db,p,{thread:tid,select:true})
   }
   const t=active(db,p.id,d.thread)
+  if(d.op==='reviewRoute')return db.transaction(()=>{
+    check(!t.archived,'请回到可编辑的对话。')
+    const old=d.viaGroup===true?previousRoute(db,p,t.id,d):null
+    const {ref,route,key}=reviewRoute(db,p,t.id,d,old)
+    const prior=db.data.threads.history(t.id).map(r=>JSON.parse(r.body)).find(v=>v.routeKey===key)
+    const addedTurn=prior?.id||append(db,p,t.id,{kind:'check',text:'按当前资料核对 '+ref.ref+' 的线路与固件',
+      routeKey:key,routeOrigin:d.origin,refs:[ref],selected:ref.ref,
+      reply:{roles:[],components:[],evidence:[],routes:[route]}})
+    return {...readThreads(db,p,{thread:t.id}),addedTurn}
+  })
   if(d.op==='previewLot')return compareLot(db,p,t.id,d)
   if(d.op==='keepLot')return db.transaction(()=>{
     check(!t.archived,'请回到可编辑的对话。')
@@ -447,7 +460,10 @@ export function editThread(db,p,d) {
     const picked=d.op==='check'?clarification(db,p,t,text):null
     const reply=picked?.reply||(d.op==='check'?answer(db,p,t.id,text,t.ui.refs,t.ui.target):null)
     if(reply&&t.ui.refs.some(r=>r.type==='anchor')){
-      reply.anchors=t.ui.refs.filter(r=>r.type==='anchor').map(ref=>localAnchor(anchorSource(db,p,t.id,ref)))
+      const items=t.ui.refs.filter(r=>r.type==='anchor').map(ref=>anchorSource(db,p,t.id,ref))
+      reply.anchors=items.map(localAnchor)
+      const routes=items.filter(canTrace).map(a=>localRoute(a))
+      if(routes.length)reply.routes=routes
     }
     const uid=append(db,p,t.id,{kind:d.op,text,choiceOf:picked?.id,refs:t.ui.refs,selected:t.ui.target,reply})
     if(t.title==='新对话')db.data.threads.rename(text.replace(/\s+/g,' ').slice(0,28),t.id)

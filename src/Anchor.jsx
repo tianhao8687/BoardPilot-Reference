@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react'
 import {Crosshair,ArrowUpRight} from 'lucide-react'
 import {useApp,stamp} from './shared'
 import {useDesk} from './Studio'
+import {RecheckRoute,PathEvidence} from './Routes'
 import {LotAction} from './Lots'
 import './anchor.css'
 
@@ -74,6 +75,8 @@ export function AnchorOutcome({turn}){
      <div>{x.sheet?<button type="button" className="ixLink" onClick={e=>go(inspection,e.currentTarget,r,'sheet')}>原理图 {x.sheet.page} 第 {x.sheet.line} 行</button>:<span>原理图待核实</span>}
        {x.material?<button type="button" className="ixLink" onClick={e=>go(inspection,e.currentTarget,r,'material')}>报价第 {x.material.line} 行</button>:<span>没有可核对的单条报价</span>}</div>
      {turn.reply.purchase&&<small>采购报价和可贴库存分开核对。</small>}
+     {!turn.reply.routes?.some(row=>row.proof===r.proof)&&x.nets?.some(n=>/(?:SCL|SDA)/i.test(n))&&
+       <RecheckRoute turn={turn} citation={r}>核对线路与固件</RecheckRoute>}
      <LotAction item={r} initial={turn.reply.purchase?.rows?.find(t=>t.ref===x.ref)?.lot}/>
    </section>
  })
@@ -94,6 +97,7 @@ export function AnchorOriginal({value}){
  return <section className="ixDetail bpAnchorDetail" aria-label="器件与关联原件">
    <b>{value.file} 第 {value.line} 行</b>
    <small>{x.board} · {x.revision} · {x.variant} · 采集于 {stamp(r.captured)} · {value.hash.slice(0,10)}</small>
+   <PathEvidence value={value}/>
    <div className="bpAnchorLinks">
      <button type="button" className="ixLink" onClick={e=>jump(e,'object')}>{r.ref} 原位置</button>
      {x.sheet&&<button type="button" className="ixLink" onClick={e=>jump(e,'sheet')}>原理图 {x.sheet.page}</button>}
@@ -105,7 +109,7 @@ export function AnchorOriginal({value}){
    <div className="bpAnchorLinks">{value.links.map(t=>
      <button className="ixLink" type="button" key={t.line} onClick={e=>jump(e,'net',t.line)}>{r.ref}.{t.pin} · {t.net}</button>)}</div>
    {value.partial&&<small>仅展示本位号字段，同料位置需另行核对。</small>}
-   <details open><summary>原行 · 第 {value.line} 行</summary><pre>{value.original}{value.truncated?'…':''}</pre></details>
+   {!value.route&&<details open><summary>原行 · 第 {value.line} 行</summary><pre>{value.original}{value.truncated?'…':''}</pre></details>}
    {r.origin==='editor'?<button className="dLink" onClick={locate}><ArrowUpRight size={14}/>在 EDA 定位 {r.ref}</button>:<small>本机原件快照，未控制专业版窗口。</small>}
    {notice&&<p role="status">{notice}</p>}
  </section>

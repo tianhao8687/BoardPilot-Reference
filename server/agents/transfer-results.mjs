@@ -6,6 +6,9 @@ import {body} from './ledger.mjs'
 import {canSeeJob,identities} from './account-view.mjs'
 import {jsonHash as hash} from './facts.mjs'
 import {branches,reduction,wrong,denied} from './branch-guard.mjs'
+import {routeText} from './route-receipt.mjs'
+import {snapshot} from './facts.mjs'
+import {workEpoch} from '../native/silk.mjs'
 import {assess} from './evidence.mjs'
 import {resolveSelection} from './attachments.mjs'
 
@@ -30,6 +33,20 @@ export function transferResults(db,p,thread,sequence,add,reports=[],fields=[]){
      const receipt=reduction(r,jobs)
      check(receipt&&!jobs.some(j=>j.recoveredAt||j.side||j.historyMark==='withdrawn')&&
        jobs.every(j=>j.branch.group===r.id&&j.dialog.target.lane===r.id+'.'+j.branch.key&&j.dialog.target.purpose==='joint'),wrong)
+     if(receipt.route){
+       const cur=jobs[0].sources[0].ref
+       check(process.env.BOARDPILOT_OFFLINE==='1'&&r.seq===p.seq&&snapshot(p).id===r.baseline.id&&
+         r.group.basis===workEpoch(db,p.id)&&jobs.every(j=>j.dialog.host==='replay'&&j.sources.length===1&&
+         j.sources[0].ref.proof===cur.proof&&hash(resolveSelection(db,p,thread,cur,j.branch.field).fact)===j.partProof.fact),wrong)
+       const mode=requested.get(r.id)||'both'
+       const seal=hash([cur.proof,receipt.key,mode])
+       const report={group:r.id,mode,proof:cur.proof,route:true}
+       const key=add(['joint',r.id,seal],sequence,'协作核对结果','版本 '+p.rev+'。'+routeText(receipt,mode),1,false,{report})
+       check(key,denied)
+       requested.delete(r.id)
+       available.push({key,group:r.id,mode,seal,route:true})
+       continue
+     }
      const result=assess(db,p,r,jobs,{transfer:true})
      const view=result?.view,cur=result?.value?.citation
      check(cur?.type==='pin'&&view?.comparison&&['conflict','match'].includes(view.state)&&

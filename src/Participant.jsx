@@ -8,7 +8,7 @@ const names={codex:'Codex',claude:'Claude Code'}
 const phase={queued:'排队中',paused:'暂停',sending:'连接中',running:'正在回复',stopping:'等待停止回执',
   failed:'未完成',rejected:'回执未通过',unknown:'结果未知，未重发',cancelled:'已取消',returned:'已回复',
   interrupted:'已停止',superseded:'仅归档'}
-const labels={position:'丝印坐标',net:'板端',line:'固件行',stock:'报价与库存',usage:'用量'}
+const labels={routeBoard:'板端线路',routeConfig:'对应固件定义',position:'丝印坐标',net:'板端',line:'固件行',stock:'报价与库存',usage:'用量'}
 const working=j=>['queued','sending','running','stopping','unknown'].includes(j.state)
 const deliver=({digest,expires})=>({digest,expires,consent:true})
 function Consent({view,send,cancel,busy}){

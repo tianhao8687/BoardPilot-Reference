@@ -16,7 +16,7 @@ const axis={type:'number',minimum:-100,maximum:100}
 import {lotModes,lotTool} from '../lots.mjs'
 const schema={
   estimate_lot:['用获准装配位置和总板数算净用量。仅在已确认贴片库存权限时给缺口。无下单权限。',object({handle,boardCount:{type:'integer',minimum:1,maximum:1000000}})],
-  inspect_related:['从本轮器件查一层网络、原理图、物料行或已允许的装配用量。查端点须用网络结果给出的临时编号。权限不足时请用户扩大范围。',object({handle,relation:{type:'string',enum:['nets','ends','sheet','material','usage']}})],
+  inspect_related:['从本轮器件查一层网络、原理图、物料行或已允许的装配用量。查端点须用网络结果给出的临时编号。path 查到控制器，definition 查定义。两侧都获准时，用 path 返回的临时编号继续查固件。权限不足时请用户扩大范围。',object({handle,relation:{type:'string',enum:['nets','ends','sheet','material','usage','path','definition']}})],
   propose_change:['仅为已选顶层文字预览相对平移，单位 mm。右为正 X，上为正 Y。没有写入或批准权限。',object({handle,dx:axis,dy:axis,unit:{type:'string',enum:['mm']}})],
   find_objects:['仅在本轮授权内查找对象。多个候选请让用户选清楚。',object({query:{type:'string',maxLength:72}},[])],
   inspect_pin:['核对一脚获准的板端或固件行。不得推断相邻焊盘。',object({handle})],
@@ -56,11 +56,14 @@ function nameOf(r,mode){
 // projection. A second hop can only use a handle minted by this exact turn.
 function related(j,args,facts){
   if(!exact(args,['handle','relation'])||typeof args.handle!=='string'||
-    !['nets','sheet','material','ends','usage'].includes(args.relation))return out()
+    !['nets','sheet','material','ends','usage','path','definition'].includes(args.relation))return out()
   const index=j.tools.handles.indexOf(args.handle)
   const source=i=>({sourceId:'source-'+(i+1),limited:true,committed:false})
   if(index>=0&&j.sources[index].ref.type==='anchor'){
     const v=facts[index],mode=j.sources[index].mode
+    if(args.relation==='path'&&v.paths)return {status:'ok',...source(index),component:v.component,
+      controller:v.controller,basis:v.basis,paths:v.paths,...mode==='routeBoth'?{next:randomBytes(12).toString('hex')}:{}}
+    if(args.relation==='definition'&&mode==='routeConfig')return {status:'ok',...source(index),...v}
     if(args.relation==='usage'&&lotModes.includes(mode))return {status:'ok',...source(index),...v}
     if(args.relation==='nets'&&v.connections){
       const handles=new Map()
@@ -75,6 +78,14 @@ function related(j,args,facts){
       return v[mode]?{status:'ok',...source(index),...v}:fail('missing','此器件没有可确认的同版原行。')
     }
     return out()
+  }
+  if(args.relation==='definition'){
+    const prior=j.tools.calls.find(c=>c.name==='inspect_related'&&c.index!=null&&c.turn===j.turn&&
+      c.output.status==='ok'&&c.output.next&&c.output.next===args.handle&&c.hash===jsonHash(c.output)&&
+      c.factHash===jsonHash(facts[c.index])&&c.proof===j.sources[c.index].ref.proof&&j.sources[c.index].mode==='routeBoth')
+    if(!prior)return out()
+    const {component,controller,basis,branch,definitions}=facts[prior.index]
+    return {status:'ok',...source(prior.index),component,controller,basis,branch,definitions}
   }
   if(args.relation!=='ends')return out()
   for(const c of j.tools.calls){

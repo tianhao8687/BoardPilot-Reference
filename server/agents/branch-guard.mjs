@@ -2,6 +2,7 @@
 // A child's primary key is derived from that triple. Both databases enforce it.
 // No model response creates evidence, unlocks another scope or changes owners.
 import {check} from '../../core/sources.mjs'
+import {joinRoutes,routeProof} from './route-receipt.mjs'
 import {dependencyProof} from './source-proof.mjs'
 import {workEpoch} from '../native/silk.mjs'
 import {body,event,findReq,findItem,storeAttempt,storeItem} from './ledger.mjs'
@@ -42,6 +43,7 @@ export function reduction(r,jobs,archive=false){
   const g=r.group
   const key=hash([r.id,g.plan,g.epoch,r.baseline.id,jobs.map(j=>[j.id,j.epoch,j.partProof])])
   if(g.kind==='ask'||g.kind==='suggest')return {key,state:'answered'}
+  if(jobs.some(j=>j.sources?.[0]?.ref.type==='anchor'))return joinRoutes(g,jobs,key)
   const facts=jobs.map(j=>j.partProof)
   const a=facts.find(x=>x.field==='net'),b=facts.find(x=>x.field==='line')
   if(!a?.port||!b?.port||!facts.every(f=>f.object===g.proof&&f.link===a.link&&
@@ -78,6 +80,7 @@ export function certify(db,p,j){
       c.hash===hash(c.output)&&c.factHash===hash(fact))
     check(!j.tools||call,'VERIFY_FAILED · 没有本轮获准字段的读取回执，不能算已查。')
     Object.assign(a,{object:ref.proof,fact:b.fact,call:call?.callKey||null})
+    if(ref.type==='anchor')Object.assign(a,routeProof(j,ref,mode,fact,call))
     if(['pin','quote'].includes(ref.type))a.source=dependencyProof(db,p,ref,value)
     if(ref.type==='pin'){
       check(value.physical&&value.focus?.pad?.number===ref.number&&value.net===ref.net&&

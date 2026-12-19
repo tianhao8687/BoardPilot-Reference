@@ -108,7 +108,7 @@ export function Handoff({target,close,composing}){
           </select></label>)}
         {reports.map(x=><div key={x.report.group} className="bpHandReport">{row(x)}
           <label>可带的内容 <select aria-label="协作结果字段" disabled={waiting} value={x.report.mode} onChange={e=>portion(x,e.target.value)}>
-            {Object.entries(modes.pin).filter(([m])=>!x.report.limit||x.report.limit==='both'||x.report.limit===m)
+            {Object.entries(x.report.route?{net:'只带板端线路',line:'只带固件定义',both:'两侧与本机结论'}:modes.pin).filter(([m])=>!x.report.limit||x.report.limit==='both'||x.report.limit===m)
                .map(([k,v])=><option key={k} value={k}>{v}</option>)}
           </select></label>
         </div>)}

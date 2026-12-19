@@ -37,10 +37,21 @@ export function activeConfig(p){
  try{return pinConfig(p.fw.text).find(t=>t.key===p.fw.target)||null}catch{return null}
 }
 export function resolvePorts(p,branch){
- const spec=targets.find(t=>t.key===branch?.key)
+ check(p.files.fw?.hash,'MISSING_INPUT · 缺少固件文件')
+ const board=resolveBus(p,branch?.key)
+ const pins=board.pins.map(row=>{
+   const source=branch.pins.find(t=>t.signal===row.signal)
+   check(source,'MISSING_INPUT · 缺少目标信号定义')
+   return {...row,source,match:source.pin===row.port}
+ })
+ return {...board,pins}
+}
+// A wiring map does not assert which firmware branch was built or flashed.
+export function resolveBus(p,key){
+ const spec=targets.find(t=>t.key===key)
  check(spec,'MISSING_TARGET · 必须先选择一个实际构建目标')
  const a=p.observation
- check(p.g?.doc&&p.files.fw?.hash&&p.index?.origin==='professional-reopen'&&a?.receipt&&
+ check(p.g?.doc&&p.index?.origin==='professional-reopen'&&a?.receipt&&
      a.board===p.board&&a.doc===p.g.doc&&a.enet===p.files.sch?.hash&&a.index===p.files.source?.hash&&
      p.index.geometry===p.files.geometry?.hash,'MISSING_INPUT · 请先在工程副本中读取并确认已保存的专业版网表')
  check(!a.conflict?.length&&!a.properties?.length,'SPLIT · 原理图与板端尚未同步')
@@ -58,9 +69,8 @@ export function resolvePorts(p,branch){
     const list=rows=>JSON.stringify(rows.map(v=>[v.ref,v.pin]).sort())
     const target=pads.find(t=>t.ref===cpu.ref&&t.pin===pin)
     check(pads.length>=2&&target&&list(pads)===list(schematic),'SPLIT · '+net+' 有断脚或端点不符')
-    const source=branch.pins.find(t=>t.signal===signal)
     return {signal,net,ref:cpu.ref,uid:cpu.uid,pin,port,page,pcbLine:target.line,sheet:native.sourceDocument,
-      sourceLine:native.sourceLine,netlist:native.line,source,match:source.pin===port,ends:pads.map(t=>t.ref+'.'+t.pin).sort()}
+      sourceLine:native.sourceLine,netlist:native.line,ends:pads.map(t=>t.ref+'.'+t.pin).sort()}
  })
  check(pins[0].net!==pins[1].net,'SPLIT · 两个信号落在同一网络')
  return {pins,controller:spec.controller,key:spec.key,device:'STM32F103C8T6',package:'LQFP48',doc:p.g.doc,board:p.board,receipt:a.receipt,

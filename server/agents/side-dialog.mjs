@@ -94,6 +94,8 @@ function project(w,p,d,confirm){
    const c=w.capabilities(provider),enabled=w.enabled(provider)
    const s=dialogStatus(db,p,thread,enabled,c,target)
    check(s.ready&&c.start&&!c.readOnly&&(!source||c.attach),denied)
+   if(source?.ref.type==='anchor')check(kind==='private'&&process.env.BOARDPILOT_OFFLINE==='1'&&
+     room?.j.dialog.host==='replay'&&s.version==='replay',denied)
    const selection=source?{...projectSelection(db,p,thread,[source.ref],[{proof:source.ref.proof,mode:source.mode}]),
        refs:[source.ref],selection:[{proof:source.ref.proof,mode:source.mode}]}:null
    const recipient={provider,name:s.name,alias:s.alias,model:s.model,limitUSD:c.budgetUSD??null}

@@ -60,6 +60,8 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
   const selected=child?child.selection:!move&&!waiting&&t.ui.refs.length?previewSelection(db,p,d,s):null
   check(child?(side?!part&&!d.tools&&['private','joint'].includes(target.purpose):target.purpose==='joint')&&d.fresh&&!move&&!waiting:selected?d.digest===selected.digest&&(!selected.fresh||d.fresh):!d.selection&&!d.digest,
     'SCOPE_DENIED · 原会话范围或待发送资料已改变，请重新预览。')
+  if(selected?.refs?.some(ref=>ref.type==='anchor'))check(s.version==='replay'&&process.env.BOARDPILOT_OFFLINE==='1'&&
+    (!child||part&&d.tools===true||side&&target.purpose==='private'&&side.record.attach===true),denied)
   check(d.tools===undefined||d.tools===true&&selected&&d.fresh&&toolsEnabled,'SCOPE_DENIED · 暂不能启动独立查询，请使用附带摘录。')
   const owner=ownerClaim(db,p,thread,target,move,!!selected&&d.fresh)
   check(!selected||(d.tools?capabilities.tools!==false:capabilities.attach!==false),denied)

@@ -1,4 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {RecheckRoute,RouteReview} from './Routes'
 import {CandidateLinks} from './Candidate'
 import {Evidence,ParticipantLink} from './Participant'
 import {ChevronDown} from 'lucide-react'
@@ -56,6 +57,7 @@ function Preview({spec,leave,back,disabled=false}){
        <b>{x.name}　{x.label}</b>
        <small>{x.fact?channel(x.via)+' · ':''}{x.model} · {x.alias}{x.limitUSD?' · 估算限额 $'+x.limitUSD:''}</small>
        {x.fact&&<Fields fact={x.fact}/>}
+       {x.fact?.controller&&<details><summary>允许查询的全部字段</summary><code>{JSON.stringify(x.fact)}</code></details>}
        {x.dependencies.length>0&&<small>前置项 {x.dependencies.join('、')}</small>}
      </div>)}
      <small>{data.share?'额外 1 次，只给负责人以上摘录。':'每项独立发送 1 次，不转发给负责人。'}
@@ -93,6 +95,9 @@ export function Invitations({leave,composing}){
     {Object.entries(names).map(([id,name])=><button key={id} disabled={!a.connections?.[id]?.ready} onClick={()=>one(id)}>
        @ {name}{!a.connections?.[id]?.ready?' · 未连接':''}
     </button>)}
+    {ref?.type==='anchor'&&a.simulated&&<button className="bpTogether" disabled={!both}
+       onClick={()=>set({kind:'check',parts:[{...job('codex','routeBoard'),via:'query'},{...job('claude','routeConfig'),via:'query'}]})}>
+       分别查 {ref.ref} 线路和固件</button>}
     {ref?.type==='pin'?<>
       <button className="bpTogether" disabled={!both} onClick={()=>set({kind:'check',parts:[job('codex','net'),job('claude','line')]})}>
         一起核对 {ref.ref}.{ref.number}
@@ -101,7 +106,7 @@ export function Invitations({leave,composing}){
         <button onClick={()=>ignore(true)}>不采纳</button></div>}
     </>:ref?.type==='silk'?<button className="bpTogether" disabled={!both}
        onClick={()=>set({kind:'suggest',parts:[job('codex','position'),job('claude','position')]})}>
-       各提一种 {ref.ref} 位移</button>:<small>从原件引用一个引脚，就能分别核对板端和固件。</small>}
+       各提一种 {ref.ref} 位移</button>:ref?.type==='anchor'?<small>{a.simulated?'两人分别查原件，拿到两份回执才对照。':'选区查询限本机，暂不对外发送。'}</small>:<small>从原件引用一个引脚，就能分别核对板端和固件。</small>}
     {!both&&<button onClick={()=>{leave();pop('settings')}}>查看连接</button>}
     <button onClick={leave}>取消邀请</button>
   </>:<>
@@ -109,8 +114,9 @@ export function Invitations({leave,composing}){
        <select value={spec.parts[0].field} onChange={e=>change(0,{field:e.target.value,via:'attached'})}>
          {(ref.type==='pin'?['net','line','text']:ref.type==='silk'?['position','text']:['usage','stock','text']).map(k=><option key={k} value={k}>{fields[k]}</option>)}
        </select></label>}
-     {spec.kind==='check'&&!spec.from&&<button onClick={()=>set({...spec,parts:spec.parts.map(x=>job(x.provider,x.field==='net'?'line':'net'))})}>互换板端与固件分工</button>}
-     {!spec.from&&spec.parts.map((x,i)=>!['text','position'].includes(x.field)&&a.connections?.[x.provider]?.tools&&
+     {spec.kind==='check'&&ref?.type==='anchor'&&<button onClick={()=>set({...spec,parts:spec.parts.map(x=>({...x,field:x.field==='routeBoard'?'routeConfig':'routeBoard'}))})}>互换线路与固件分工</button>}
+     {spec.kind==='check'&&ref?.type!=='anchor'&&!spec.from&&<button onClick={()=>set({...spec,parts:spec.parts.map(x=>job(x.provider,x.field==='net'?'line':'net'))})}>互换板端与固件分工</button>}
+     {ref?.type!=='anchor'&&!spec.from&&spec.parts.map((x,i)=>!['text','position'].includes(x.field)&&a.connections?.[x.provider]?.tools&&
        <label key={x.key}>{names[x.provider]}<select aria-label={names[x.provider]+' 读取方式'} value={x.via} onChange={e=>change(i,{via:e.target.value})}>
           <option value="attached">只附摘录</option><option value="query">让它只查这一项</option></select></label>)}
      {!ui.draft.trim()?<><p>先写下要问的问题，再点 @。</p><button onClick={leave}>返回草稿</button></>:
@@ -190,7 +196,9 @@ export function GroupTurn({r}){
     {!open&&items.some(t=>t.phase==='returned'&&t.key!=='explain'&&!t.restricted)&&<div className="bpPeople">
        {items.filter(t=>t.phase==='returned'&&t.key!=='explain'&&!t.restricted).map(t=><ParticipantLink r={r} t={t} key={t.id}/>)}
     </div>}
-    {g.frozen&&<p className="dFine">原组记录 · {g.frozen.state==='answered'?'已收到回复':g.frozen.pad+' 板端 '+g.frozen.board+'，固件 '+g.frozen.firmware} · 仅供追溯</p>}
+    {g.frozen&&<p className="dFine">原组记录 · {g.frozen.route?g.frozen.route.ref+' · '+g.frozen.route.controller+' 旧线路':g.frozen.state==='answered'?'已收到回复':g.frozen.pad+' 板端 '+g.frozen.board+'，固件 '+g.frozen.firmware} · 仅供追溯</p>}
+    {g.frozen?.route&&g.routeSource&&<RecheckRoute turn={r} citation={g.routeSource}>用当前资料复核这组线路</RecheckRoute>}
+    {s?.route&&<RouteReview value={{...s.route,state:s.state}} citation={g.routeSource}/>}
     <CandidateLinks data={r.comparison}/>
     {!open&&s?.state==='answered'&&!r.comparison&&items.map(t=><div key={t.key} className="bdAnswer">{t.attempts[0].answer}</div>)}
     <Evidence r={r}/>

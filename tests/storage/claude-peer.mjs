@@ -99,6 +99,16 @@ async function query(r){
  assert(!resume||existsSync(transcript))
  input=r.message.content
  note({kind:'input',input,session,resume,model,empty:arg('--tools')==='',limit:Number(arg('--max-budget-usd'))})
+ if(mode==='route'){
+   const {objects}=await tool('find_objects',{})
+   const {handle,fields}=objects[0]
+   const relation=fields==='routeConfig'?'definition':'path'
+   const other=await new Promise(resolve=>process.once('message',m=>resolve(m.other)))
+   await tool('inspect_related',{handle:other,relation})
+   await tool('inspect_related',{handle,relation:relation==='path'?'definition':'path'})
+   await tool('inspect_related',{handle,relation})
+   return finish()
+ }
  if(mode==='split'){
    const {objects}=await tool('find_objects',{})
    const handle=objects[0].handle
