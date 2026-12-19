@@ -3,6 +3,7 @@ import {Crosshair,ArrowUpRight} from 'lucide-react'
 import {useApp,stamp} from './shared'
 import {useDesk} from './Studio'
 import {RecheckRoute,PathEvidence} from './Routes'
+import {BatchAction} from './Batches'
 import {LotAction} from './Lots'
 import './anchor.css'
 
@@ -78,6 +79,7 @@ export function AnchorOutcome({turn}){
      {!turn.reply.routes?.some(row=>row.proof===r.proof)&&x.nets?.some(n=>/(?:SCL|SDA)/i.test(n))&&
        <RecheckRoute turn={turn} citation={r}>核对线路与固件</RecheckRoute>}
      <LotAction item={r} initial={turn.reply.purchase?.rows?.find(t=>t.ref===x.ref)?.lot}/>
+     <BatchAction item={r}/>
    </section>
  })
 }

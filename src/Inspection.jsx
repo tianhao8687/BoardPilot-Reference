@@ -7,6 +7,7 @@ import {PinAction,PinProgress} from './PinReview'
 
 // Keep a peek out of the saved thread state. Closing it must not change the source selection.
 import {LotOriginal} from './Lots'
+import {BatchOriginal} from './Batches'
 import {AnchorOriginal} from './Anchor'
 export function useInspection(group,reader,composer){
   const {p,api,clearSuccess}=useApp()
@@ -271,7 +272,7 @@ export function InspectionHeader(){
     </div>
     {error?<p role="alert">{error} <button className="dLink" onClick={()=>{dismiss(false);viewTab('files')}}>核对工程资料</button></p>:!value?<p role="status">正在核对 {title} 的当前版本…</p>:
       value.kind!=='pins'?<div className="ixFinding" aria-live="polite"><b>{value.title}</b>
-        <span>{{lot:'备料依据',anchor:'PCB 快照 · '+value.source?.revision,part:'PCB 器件',net:'PCB 端点 · '+value.ends?.length+' 处',sample:'样机记录',file:'原始资料',original:'原件预览',price:'用量与报价',silk:'顶层丝印'}[value.kind]}</span>
+        <span>{{batch:'装配对照依据',lot:'备料依据',anchor:'PCB 快照 · '+value.source?.revision,part:'PCB 器件',net:'PCB 端点 · '+value.ends?.length+' 处',sample:'样机记录',file:'原始资料',original:'原件预览',price:'用量与报价',silk:'顶层丝印'}[value.kind]}</span>
       </div>:<div className="ixFinding" aria-live="polite"><b>{value.net}</b><span>{value.physical?'板端':'网络提示'} <strong>{value.boardPin}</strong></span>
         <span>固件 <strong>{value.firmwarePin}</strong></span>
         {value.archive?<strong>原记录 · 当前目标未知</strong>:<span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>}
@@ -286,6 +287,7 @@ export function InspectionDetail(){
   const {inspection}=useDesk()
   const {value:r}=inspection.entry
   if(!r)return null
+  if(r.kind==='batch')return <BatchOriginal value={r}/>
   if(r.kind==='lot')return <LotOriginal value={r}/>
   if(r.kind==='anchor')return <AnchorOriginal key={r.citation.proof} value={r}/>
   if(r.kind==='silk')return <section className="ixDetail"><b>{r.fact.silk} · 顶层丝印</b><p>{r.file} 第 {r.line} 行</p><p>画布原点 (0, 0)，向右为正 X，向上为正 Y</p><p>原位置 ({r.fact.x}, {r.fact.y}) mil</p></section>

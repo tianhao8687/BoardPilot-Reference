@@ -320,8 +320,10 @@ const fields={pins:['geometry','firmware','net','line','conflicts','expected','l
   price:['key','hash','lot','record','part','expected','lookup','pick','lotFrom'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
 import {inspectAnchor} from './anchors.mjs'
 import {lotRecord} from './lots.mjs'
+import {batchRecord} from './production/batches.mjs'
 import {inspectRoute} from './routes.mjs'
 export function inspectReference(db,p,seq,d){
+  if(d?.kind==='batch')return batchRecord(db,p,seq,d)
   if(d?.kind==='anchor'&&['path','definition'].includes(d.edge))return inspectRoute(db,p,seq,d)
   if(d?.kind==='lot')return lotRecord(db,p,seq,d)
   if(d.kind==='anchor')return inspectAnchor(db,p,seq,d)

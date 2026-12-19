@@ -8,10 +8,30 @@ import {Handoff,HandoffLine,HandoffMark} from './Handoff'
 import {NativeQuestion,FollowUp} from './LiveTurn'
 import './dialogTurn.css'
 
-const fields={anchor:{label:'只附位号',nets:'本器件引脚和网络',neighbors:'网络和同网端点',sheet:'原理图页与行号',material:'报价料号与用量',usageSite:'单点装配用量',usageBoard:'整板同料位置与用量',stockBoard:'整板同料和可贴库存',routeBoard:'只查板端线路',routeConfig:'只查对应固件定义',routeBoth:'沿线路查固件定义'},silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
+const fields={anchor:{label:'只附位号',nets:'本器件引脚和网络',neighbors:'网络和同网端点',sheet:'原理图页与行号',material:'报价料号与用量',usageSite:'单点装配用量',usageBoard:'整板同料位置与用量',stockBoard:'整板同料和可贴库存',routeBoard:'只查板端线路',routeConfig:'只查对应固件定义',routeBoth:'沿线路查固件定义',batchSite:'只查这处装配对照',batchBoard:'查已复核的整板差异'},silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
+function BatchSelection({title,item}){
+ const {selected:t,count:c}=item
+ return <span>
+   {title} · {t.fitted==null?'实装范围待核':t.fitted?'列入':'不装'}
+   {t.code?' · '+t.code:''}{t.pack?' · '+t.pack:''}
+   {t.unit?<><br/>中心 ({t.mx}, {t.my}) {t.unit} · 元件原点 ({t.x}, {t.y}) {t.unit} · {t.side==='T'?'顶面':'底面'} {t.angle}°</>:<> · 坐标不可比，未附数值</>}
+   {c&&<><br/>整板 {c.positions} 个位置 · 计划实装 {c.fitted} · 纯贴片 {c.smd}
+     {!!c.manual.length&&<> · 非纯贴片 {c.manual.join('、')}</>}</>}
+ </span>
+}
 export function Fields({fact:f}){
   return <div className="bdFact">
     {f.component&&<span>器件 {f.component}</span>}
+    {f.assemblyCheck&&<BatchSelection title={f.assemblyCheck.scope==='site'?'仅本位置 · 本批':'已复核的整板范围 · 本批起点'} item={f.assemblyCheck}/>}
+    {f.priorCheck&&<>
+      <BatchSelection title="对照资料" item={f.priorCheck}/>
+      <details><summary>查看 {f.priorCheck.results.length} 处装配差异和待核项</summary>
+        {f.priorCheck.results.map(x=><div key={x.ref}>{x.ref} · {x.fields.length?x.fields.join('、'):x.unresolved.length?'待核实':'已查字段一致'}
+          {x.movement.map(t=><div key={t.field}>{t.field} {t.delta>0?'+':''}{t.delta} {t.unit}</div>)}
+          {!!x.unresolved.length&&<div>{x.unresolved.join('。')}</div>}</div>)}
+        {f.priorCheck.outstanding?.map(d=><div key={d.ref+d.field}>{d.ref} {d.field} 仍未解除</div>)}
+      </details>
+    </>}
     {f.controller&&<span>{f.controller} · 默认映射 {f.branch}</span>}
     {f.paths?.map(x=><span key={x.signal}>{x.signal} · {x.from} → {x.net} → {x.to} · {x.port} · PCB 第 {x.fromLine}、{x.line} 行</span>)}
     {f.definitions?.map(x=><span key={x.signal}>{x.signal} · {x.file} 第 {x.line} 行 · {x.pin}</span>)}
@@ -152,6 +172,8 @@ function RelatedLines({r,j,callKey,index,f}){
      onClick={e=>inspection.record(e.currentTarget,{...sourceTarget(r,j,link),related})}>{label} · 第 {row.line} 行</button>
  }
  return <div className="bpAnchorLinks">
+   {[...f.assemblyCheck?.lines||[],...f.priorCheck?.lines||[]].map(t=>line('batch-'+t.field,t,
+      {bom:'本批 BOM',position:'本批坐标',oldBom:'对照 BOM',oldPosition:'对照坐标',skipped:'不装清单'}[t.field]))}
    {f.paths?.map(t=>line('path',t,t.net+' · '+t.to))}
    {f.definitions?.map(t=>line('definition',t,t.file+' · '+t.signal))}
    {f.connections?.map(t=>line('net',t,t.net+' / '+t.pin+' 脚'))}
@@ -174,7 +196,7 @@ function ToolEvidence({j,r,stale}){
         <button type="button" className="ixLink" onClick={()=>showSilk({job:f.preview})}>查看提案记录</button></div>:f.boardCount!=null?
       <div key={callKey}>{f.boardCount} 块 · 需采购 {f.orderPieces} 颗，库存 {f.stockPieces} 颗，缺 {f.shortagePieces} 颗。仅试算，未计损耗。</div>:
       <div key={callKey}><Fields fact={f}/><RelatedLines {...{r,j,callKey,index,f}}/>{f.state==='conflict'&&<b className="ixRisk">引脚仍有冲突</b>}</div>)}
-    <small>{used.some(c=>c.output.usage&&c.output.scope==='board')?'仅按已授权的同料范围核算。':'没有检查整板，'}不能据此放行或视作已解决。{!used.length?'可改为附上所选摘录。':''}</small>
+    <small>{used.some(c=>c.output.assemblyCheck?.scope==='board')?'仅按获准的整板装配对照。':used.some(c=>c.output.usage&&c.output.scope==='board')?'仅按已授权的同料范围核算。':'没有检查整板，'}不能据此放行或视作已解决。{!used.length?'可改为附上所选摘录。':''}</small>
     {!!calls.length&&<details><summary>本轮工具调用 · {calls.length} 次</summary>
       {calls.map(c=><div key={c.callKey}>{actions[c.name]} · {c.output.status==='ok'?'已返回':c.output.notice||'未提供资料'}</div>)}
     </details>}

@@ -2,6 +2,7 @@
 // transport boundary. A provider's response never creates a clickable source.
 import {check} from '../../core/sources.mjs'
 import {lotProjection,lotModes,computeLot,lotStamp} from '../lots.mjs'
+import {batchProjection,batchModes,batchEdges,batchLine} from '../production/batches.mjs'
 import {routeModes,routeProjection,routeOriginal} from '../routes.mjs'
 import {anchorSource,projection,anchorModes,anchorDetail} from '../anchors.mjs'
 import {checkedSilk} from '../native/silk.mjs'
@@ -14,14 +15,15 @@ import {findAttempt,findReq} from './ledger.mjs'
 const denied='SCOPE_DENIED · 仅可附上这轮明确选择的引脚、固件行、报价、器件或丝印字段。请重新查看预览。'
 const stale='STALE_BASE · 资料或原消息已变化。仅保留当时的只读摘录，请重新取证。'
 const safe=v=>typeof v==='string'&&/^[\w.+-]{1,72}$/.test(v)&&!/token|password|bearer|secret|api[_-]?key|sk-|gh[pousr]_|github_pat_/i.test(v)
-const modes={anchor:[...anchorModes,...lotModes,...routeModes],silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
+const modes={anchor:[...anchorModes,...lotModes,...routeModes,...batchModes],silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
 
 export function resolveSelection(db,p,thread,ref,mode){
   check(ref&&Object.hasOwn(modes,ref.type)&&modes[ref.type].includes(mode)&&safe(ref.ref),denied)
   if(ref.type==='anchor'){
     const a=anchorSource(db,p,thread,ref)
-    return {fact:routeModes.includes(mode)?routeProjection(a,mode):lotModes.includes(mode)?lotProjection(a,mode):projection(a,mode),get value(){return anchorDetail(a)},
+    return {fact:batchModes.includes(mode)?batchProjection(a,mode):routeModes.includes(mode)?routeProjection(a,mode):lotModes.includes(mode)?lotProjection(a,mode):projection(a,mode),get value(){return anchorDetail(a)},
       open(edge,line){
+        if(batchEdges.includes(edge))return {...anchorDetail(a),...batchLine(a,mode,edge,line)}
         if(['path','definition'].includes(edge)){
           check(routeModes.includes(mode)&&mode!==(edge==='path'?'routeConfig':'routeBoard'),denied)
           return routeOriginal(a,edge,line)
@@ -111,7 +113,7 @@ export function attachmentRecord(db,p,d){
   let {value}=resolved
   if(d.related!==undefined)check(j.tools&&source.ref.type==='anchor'&&d.related&&
     Object.keys(d.related).length===3&&typeof d.related.callKey==='string'&&
-    ['net','end','sheet','material','bom','quote','path','definition'].includes(d.related.edge)&&Number.isSafeInteger(d.related.line),denied)
+    ['net','end','sheet','material','bom','quote','path','definition',...batchEdges].includes(d.related.edge)&&Number.isSafeInteger(d.related.line),denied)
   if(j.tools){
     const call=j.tools.calls.find(c=>c.index===index&&c.proof===source.ref.proof&&c.turn===j.turn&&
        (!d.related||c.callKey===d.related.callKey))
@@ -119,9 +121,10 @@ export function attachmentRecord(db,p,d){
     if(d.related){
       const {edge,line}=d.related,o=call.output
       check(['inspect_related','estimate_lot'].includes(call.name)&&o.status==='ok'&&Number.isInteger(line),denied)
-      const list=edge==='path'?o.paths:edge==='definition'?o.definitions:edge==='bom'?o.usage:edge==='quote'?[o.inventory]:edge==='net'?o.connections:edge==='end'?o.ends:edge==='sheet'?[o.sheet]:edge==='material'?[o.material]:null
+      const lines=o.assemblyCheck?.lines||o.priorCheck?.lines
+      const list=batchEdges.includes(edge)?lines?.filter(x=>edge==='batch-'+x.field):edge==='path'?o.paths:edge==='definition'?o.definitions:edge==='bom'?o.usage:edge==='quote'?[o.inventory]:edge==='net'?o.connections:edge==='end'?o.ends:edge==='sheet'?[o.sheet]:edge==='material'?[o.material]:null
       check(list?.some(x=>x?.line===line),denied)
-      value=resolved.open(edge,['net','end','bom','quote','path','definition'].includes(edge)?line:null)
+      value=resolved.open(edge,['net','end','bom','quote','path','definition',...batchEdges].includes(edge)?line:null)
       check(value.edge===edge&&value.line===line,stale)
     }
   }else check(jsonHash(fact)===jsonHash(j.context.facts?.[index]),stale)

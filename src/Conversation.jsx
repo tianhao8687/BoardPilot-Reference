@@ -1,3 +1,4 @@
+import {BatchReview} from './Batches'
 import {RouteReview} from './Routes'
 import {LotReview} from './Lots'
 import {AnchorPicker,AnchorOutcome} from './Anchor'
@@ -275,6 +276,7 @@ function Turn({t}){
     </div>:r&&<div className="dProse">
       {stale?<p className="bpOutdated">历史核对结果，工程输入已变化。请重新核对。</p>:<LocalOutcome turn={t}/>}
       {r.routes?.map(row=><RouteReview key={row.proof} turn={t} value={row} citation={t.refs.find(x=>x.proof===row.proof)} stale={stale}/>)}
+      {r.batch&&<BatchReview turn={t}/>}
       {r.lotReview&&<LotReview turn={t}/>}
       {!stale&&r.anchors?.length>0&&<AnchorOutcome turn={t}/>}
       {!stale&&(r.needSignals||r.needQuote)&&<Materials r={{id:t.id,plan:{...r.plan,source:t.text,supply:r.purchase},turn:t}}/>}

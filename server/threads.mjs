@@ -122,10 +122,12 @@ export function readThreads(db,p,d={}) {
   annotateEstimates(db,p,tid,turns,basis)
   lotStatus(db,p,turns)
   routeStatus(db,p,turns)
+  batchStatus(db,p,turns)
   return {thread:current, all, turns, owner,stamp:basis,source:drawingKey(db,p)}
 }
 import {anchorSource,localAnchor} from './anchors.mjs'
 import {compareLot,lotStatus} from './lots.mjs'
+import {batchStatus,exportBatch,prepareBatch} from './production/batches.mjs'
 import {previousRoute} from './agents/route-history.mjs'
 import {canTrace,localRoute,reviewRoute,routeStatus} from './routes.mjs'
 function canonicalRef(db,p,r,thread) {
@@ -392,6 +394,13 @@ export function editThread(db,p,d) {
     return readThreads(db,p,{thread:tid,select:true})
   }
   const t=active(db,p.id,d.thread)
+  if(d.op==='previewBatch')return prepareBatch(db,p,t.id,d)
+  if(d.op==='exportBatch')return exportBatch(db,p,t.id,d)
+  if(d.op==='keepBatch')return db.transaction(()=>{
+    check(!t.archived,'请回到可编辑的对话。')
+    const addedTurn=prepareBatch(db,p,t.id,d,append)
+    return {...readThreads(db,p,{thread:t.id}),addedTurn}
+  })
   if(d.op==='reviewRoute')return db.transaction(()=>{
     check(!t.archived,'请回到可编辑的对话。')
     const old=d.viaGroup===true?previousRoute(db,p,t.id,d):null

@@ -88,3 +88,40 @@ export function compare(a,type,contents){
  for(const ref of fitted.keys())if(!seen.has(ref))flag(ref,'缺少实装件',null)
  return {status:issues.length?'blocked':'matched',count:issues.length,issues:issues.slice(0,100),digest:a.digest,sha256:sha(Buffer.from(contents)),production:false}
 }
+
+// The change list deliberately omits archives, fabrication layers and raw
+// tables. Record their digests and physical line numbers for local review.
+export function changePackage(report,review){
+ const {prior,current,scope,ref,count,rows,tables,files,follow,limits,diff}=report
+ const cleanText=s=>String(s).replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ')
+ const label=(r,k)=>r.lines[k]&&tables[k]?.name?cleanText(tables[k].name)+' 第 '+r.lines[k]+' 行':null
+ const txt=['BoardPilot · 本批变化清单 · 只供评审',review.historic?'历史快照，不能按当前工程认领。':'对应导出时的工程快照。',
+   '本批 '+cleanText(current.revision)+' / '+cleanText(current.variant),
+   '本批 PCB '+(current.pcb||'待补')+' · 制板原件 '+(current.gerber||'待补'),
+   (review.amendment?'对照修订稿 ':'对照原资料 ')+cleanText(prior.name||'来源待补')+' · '+cleanText(prior.revision||'版本未确认')+' / '+cleanText(prior.variant||'装配未确认'),
+   '对照 PCB '+(prior.pcb||'待补')+' · 制板原件 '+(prior.gerber||'待补'),
+   ...(prior.reviewGerber?['评审包内制板文件 '+prior.reviewGerber+'，单独记录，不判定与制板原件相同。']:[]),
+   scope==='site'?'只检查 '+ref+'。其余位置未检查。':'本板 '+count.positions+' 个坐标位置 · '+count.lines+' 行物料 · '+count.smd+' 处纯贴片标记 · '+count.fitted+' 处计划实装',
+   '有变化的位号　'+(report.affected.join('、')||'在可比范围内未发现'),
+   '仍待核实　'+(report.pending.join('、')||'请核对以下范围限制'),
+   '需重出或复核　'+(files.join('、')||'请结合工艺与范围确认'),...follow,limits.bare,limits.assembly,
+   '未提交订单，未批准生产。']
+ if(diff)txt.push('已复核消除　'+(diff.cleared.map(d=>d.ref+' '+d.field).join('、')||'无'),
+   '缺证据未解除　'+(diff.unverified.map(d=>d.ref+' '+d.field).join('、')||'无'))
+ for(const r of rows){
+   txt.push('',r.ref+'　'+({same:'已查字段一致',changed:'有变化',pending:'待核对'}[r.status]),
+      '本批　'+(['bom','position'].map(k=>label(r,k)).filter(Boolean).join('、')||'未列'),
+      '对照　'+(['oldBom','oldPosition','skipped'].map(k=>label(r,k)).filter(Boolean).join('、')||'未列或待补'))
+   for(const d of r.changes)txt.push('  '+d.field+'　'+cleanText(d.from)+' → '+cleanText(d.to)+
+      (d.unit?' mm（'+(d.delta>0?'+':'')+d.delta+' mm）':''))
+   if(r.files.length)txt.push('  处理　'+r.files.join('、'))
+   for(const s of r.notes)txt.push('  待查　'+s)
+   if(r.checked.length)txt.push('  一致　'+r.checked.join('、'))
+ }
+ const data={'本批变化清单.txt':Buffer.from('\uFEFF'+txt.join('\r\n')+'\r\n'),'review.json':json({...report,review})}
+ data['manifest.json']=json({schema:'boardpilot.assembly-changes.1',...review,files:digestFiles(data),
+    production:false,orderPlaced:false})
+ const result=zip(data)
+ check(result.length<=8*1024*1024,'资料超过评审包大小限制，请按范围拆分。')
+ return result
+}
