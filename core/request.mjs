@@ -92,7 +92,7 @@ export function estimateIntent(source,refs=[]){
  if(!text.trim()||text.length>400||/下单|外发|发给|改板|报价时间|不要|不算|不查|取消|排除|不改|无需|禁止|codex|workbuddy/i.test(text)||
    Object.entries(roleTerms).some(([role,re])=>role!=='procurement'&&re.test(text)))return null
  const mentions=unique(Array.from(text.matchAll(refPattern),m=>m[0].toUpperCase()))
- const cited=unique(refs.filter(r=>['object','quote'].includes(r.type)&&r.ref).map(r=>r.ref.toUpperCase()))
+ const cited=unique(refs.filter(r=>['object','quote','anchor'].includes(r.type)&&r.ref).map(r=>r.ref.toUpperCase()))
  const q=quantities(text)
  const relative=q.some(m=>relation(text,m)!=='total')
  const next=relative||/^(?:\s*(?:(?:增|减|加|增大|增加|减少|降低)(?:到|至|为)|那么?|再|如果|改|换|还是|继续|接着|上(?:一|次)|这次|按原|同样|也算|只算))|呢\s*[?？。]*$/.test(text)
@@ -115,7 +115,7 @@ export function estimateIntent(source,refs=[]){
 }
 export function unitKind(unit){return unitSet.has(unit)?normalizedUnits(unit):null}
 function getSelection(p,refs){
- return unique(refs.filter(r=>['object','quote'].includes(r.type)&&r.ref).map(x=>x.ref))
+ return unique(refs.filter(r=>['object','quote','anchor'].includes(r.type)&&r.ref).map(x=>x.ref))
 }
 export function purchase(p,source,refs=[],selected=''){
  const {text,map}=normalize(source)

@@ -24,7 +24,7 @@ const ops={
  followDialog:[...task,'version','session','text','mode','turn','instance','consent'],
  changeFollow:[...task,'entry','revision','change','text','consent','session','fresh'],
  answerDialog:[...task,'instance','turn','token','choice','answers','consent'],
- previewDialog:['session','selection','tools','provider'],dialogRecord:['request',...task,'index','proof'],
+ previewDialog:['session','selection','tools','provider'],dialogRecord:['request',...task,'index','proof','related'],
  previewPin:['ref','provider'],runPin:['ref','provider','alias','ticket','digest','epoch','confirm','consent'],
  pinRecord:['request',...task],
  continueEstimate:['turn','confirm'],planTrial:['origin','proof','quantity','token','confirm'],

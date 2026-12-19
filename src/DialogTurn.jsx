@@ -8,9 +8,15 @@ import {Handoff,HandoffLine,HandoffMark} from './Handoff'
 import {NativeQuestion,FollowUp} from './LiveTurn'
 import './dialogTurn.css'
 
-const fields={silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
+const fields={anchor:{label:'只附位号',nets:'本器件引脚和网络',neighbors:'网络和同网端点',sheet:'原理图页与行号',material:'报价料号与用量'},silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
 export function Fields({fact:f}){
   return <div className="bdFact">
+    {f.component&&<span>器件 {f.component}</span>}
+    {f.connections?.map(n=><span key={n.line}>第 {n.line} 行 · {n.pin} 脚 / {n.net}</span>)}
+    {f.sheet&&<span>{f.sheet.page} 第 {f.sheet.line} 行</span>}
+    {f.material&&<span>{f.material.part} · 每板 {f.material.quantity} · 报价第 {f.material.line} 行</span>}
+    {f.ends&&<span>{f.net} · {f.ends.map(e=>e.ref+'.'+e.pin).join('、')||'没有其他端点'}</span>}
+    {f.adjacent?.map(n=><span key={n.net}>{n.net} · {n.ends.map(e=>e.ref+'.'+e.pin).join('、')}</span>)}
     {f.silk&&<span>{f.silk} · 顶层丝印 ({f.x}, {f.y}) mil · 画布零点，正向右和上</span>}
     {f.pad&&<span>{f.pad} · {f.net} · {f.port}</span>}
     {f.firmware&&<code>{f.firmware.file} 第 {f.firmware.line} 行　{f.firmware.text}</code>}
@@ -26,7 +32,7 @@ function SendSources({c,choose}){
   const [askTools,allow]=useState(false)
   const tools=c.tools&&askTools
   const allowed=(c.capabilities?.attach!==false||tools)&&ui.refs.every(r=>fields[r.type]&&r.proof)
-  const selection=ui.refs.map(r=>({proof:r.proof,mode:options[r.proof]||(r.type==='pin'?'net':r.type==='silk'?'position':'usage')}))
+  const selection=ui.refs.map(r=>({proof:r.proof,mode:options[r.proof]||(r.type==='anchor'?'label':r.type==='pin'?'net':r.type==='silk'?'position':'usage')}))
   const key=JSON.stringify([group.thread.id,c.session,c.previous,ui.draft,selection,p.seq,tools])
   useEffect(()=>{
     if(!allowed)return
@@ -42,6 +48,7 @@ function SendSources({c,choose}){
     load()
     return()=>{here=false}
   },[key,allowed])
+  if(ui.refs.some(r=>r.type==='anchor')&&c.version!=='replay')return <p>新选区仅支持本机核对。真实宿主的查询权限尚未验证，未发送。</p>
   if(c.capabilities?.attach===false&&!tools)return <p>此连接不接受附件。请移除引用后只发文字，或留在本机核对。</p>
   if(!allowed)return <p>暂时只能附精确焊盘、对应的固件行、单条报价和顶层文字。请移除其他引用，或留在本机核对。</p>
   const v=preview?.key===key?preview:null
@@ -52,12 +59,13 @@ function SendSources({c,choose}){
     {ui.refs.map((r,i)=><div key={r.proof}>
       <label>{r.type==='pin'?r.ref+'.'+r.number:r.ref}
         <select aria-label={r.label+' 附带范围'} value={selection[i].mode} onChange={e=>set({...options,[r.proof]:e.target.value})}>
-          {Object.entries(fields[r.type]).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+          {Object.entries(fields[r.type]).filter(([k])=>r.type!=='anchor'||tools||k==='label').map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
       </label>
       {v?.facts&&<Fields fact={v.facts[i]}/>}
     </div>)}
     {!v?<span>正在本机核对…</span>:v.error?<span role="alert">{v.error}</span>:<>
+      {tools&&ui.refs.some(r=>r.type==='anchor')&&<details><summary>展开全部可查字段和原行号</summary><code>{JSON.stringify(v.facts)}</code></details>}
       {tools?<span>只先发正文。可查本轮对象。{v.tools.includes('propose_change')?'允许提出文字位移预览。':''}{v.tools.includes('estimate_material')?'可按明确板数试算。':''}不改工程、不下单。每次新开隔离会话。</span>:
         <><details><summary>查看实际发送字段</summary><code>{JSON.stringify(v.facts)}</code></details>
         <span>另附当前输入的正文。未授权读取其他内容。{v.fresh?'范围有变化，将使用新的空白会话。':''}</span></>}
@@ -126,19 +134,35 @@ export function DialogMenu({choose,close,composing,provider='codex'}){
 const states={queued:'未发送 · 等待派发',sending:'正在连接',running:'正在回答',stopping:'正在停止',interrupted:'已停止',
   failed:'发送或回答失败',cancelled:'已取消 · 未发送',paused:'已暂停 · 未发送',unknown:'结果待核对 · 未自动重发',
   rejected:'回执未通过核对',superseded:'已返回，未采纳',returned:'已回答'}
-const actions={propose_change:'提出丝印位移预览',find_objects:'查找获准对象',inspect_pin:'对照引脚',get_material:'查物料快照',estimate_material:'试算用量',denied:'已拦截'}
-function ToolEvidence({j,stale}){
+const actions={inspect_related:'沿关联查原件',propose_change:'提出丝印位移预览',find_objects:'查找获准对象',inspect_pin:'对照引脚',get_material:'查物料快照',estimate_material:'试算用量',denied:'已拦截'}
+function RelatedLines({r,j,callKey,index,f}){
+ const {inspection}=useDesk()
+ const link=j.links?.find(x=>x.index===index&&x.kind==='anchor')
+ if(!link)return null
+ function line(edge,row,label){
+   const related={callKey,edge,line:row.line}
+   return <button type="button" key={edge+row.line} className="ixLink"
+     onClick={e=>inspection.record(e.currentTarget,{...sourceTarget(r,j,link),related})}>{label} · 第 {row.line} 行</button>
+ }
+ return <div className="bpAnchorLinks">
+   {f.connections?.map(t=>line('net',t,t.net+' / '+t.pin+' 脚'))}
+   {f.ends?.map(t=>line('end',t,t.ref+'.'+t.pin))}
+   {f.sheet&&line('sheet',f.sheet,f.sheet.page)}
+   {f.material&&line('material',f.material,'报价')}
+ </div>
+}
+function ToolEvidence({j,r,stale}){
   const {showSilk}=useDesk()
   const calls=j.tools.calls
   const used=calls.filter(c=>c.index!=null&&c.output.status==='ok')
   return <section className="bdTools" aria-label="本机工具记录">
     <b>{stale?'旧版记录 · 请重新核对':used.length?'仅核对 '+j.links.map(x=>x.label).join('、'):'未获得可用的工程证据'}</b>
-    {used.map(({callKey,output:f})=>f.preview?
+    {used.map(({callKey,index,output:f})=>f.preview?
       <div key={callKey}><strong>{f.silk} · 仅预览，未生成副本</strong>
         <Displacement preview={f}/>
         <button type="button" className="ixLink" onClick={()=>showSilk({job:f.preview})}>查看提案记录</button></div>:f.boardCount!=null?
       <div key={callKey}>{f.boardCount} 块 · 需采购 {f.orderPieces} 颗，库存 {f.stockPieces} 颗，缺 {f.shortagePieces} 颗。仅试算，未计损耗。</div>:
-      <div key={callKey}><Fields fact={f}/>{f.state==='conflict'&&<b className="ixRisk">引脚仍有冲突</b>}</div>)}
+      <div key={callKey}><Fields fact={f}/><RelatedLines {...{r,j,callKey,index,f}}/>{f.state==='conflict'&&<b className="ixRisk">引脚仍有冲突</b>}</div>)}
     <small>没有检查整板，不能据此放行或视作已解决。{!used.length?'可改为附上所选摘录。':''}</small>
     {!!calls.length&&<details><summary>本轮工具调用 · {calls.length} 次</summary>
       {calls.map(c=><div key={c.callKey}>{actions[c.name]} · {c.output.status==='ok'?'已返回':c.output.notice||'未提供资料'}</div>)}
@@ -180,7 +204,7 @@ export function DialogTurn({r}){
         {j.live&&state==='running'&&<div className="bdAnswer bdStreaming" data-progress={j.live.progress}>{j.live.text}<small>正在生成，内容待确认</small></div>}
         {j.questions?.map(q=><NativeQuestion key={q.token} q={q} j={j}/>)}
         {j.followUps?.map(f=><FollowUp key={f.id+'-'+f.revision} f={f} j={j}/>)}
-        {j.tools&&<ToolEvidence j={j} stale={t.state==='stale'}/>}
+        {j.tools&&<ToolEvidence j={j} r={r} stale={t.state==='stale'}/>}
         {state==='returned'&&j.answer&&(j.comparison&&!j.tools?<details><summary>原始位移建议</summary><div className="bdAnswer">{j.answer}</div></details>:<div className="bdAnswer">{j.answer}</div>)}
          <CandidateLinks data={j.comparison}/>
         {j.links?.length>0&&<div className="bdSources">

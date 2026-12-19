@@ -46,7 +46,8 @@ export function publicAttempt(j,identity,buddy){
  }
  if(sources)visible.links=attachmentLinks(j)
  if(j.tools)visible.tools={names:j.tools.names,calls:j.tools.calls.map(({name,output,index,callKey,turn})=>({
-   name,index,callKey,turn,output:name==='find_objects'?{status:output.status,count:output.objects?.length}:output}))}
+   name,index,callKey,turn,output:name==='find_objects'?{status:output.status,count:output.objects?.length}:
+      output.connections?{...output,connections:output.connections.map(({handle,...row})=>row)}:output}))}
  return visible
 }
 export function localOnly(t){

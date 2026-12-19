@@ -14,6 +14,7 @@ const object=(properties,required=Object.keys(properties))=>({type:'object',prop
 const handle={type:'string',minLength:16,maxLength:32}
 const axis={type:'number',minimum:-100,maximum:100}
 const schema={
+  inspect_related:['从本轮器件查一层网络、原理图或物料行。查端点须用网络结果给出的临时编号。权限不足时请用户扩大范围。',object({handle,relation:{type:'string',enum:['nets','ends','sheet','material']}})],
   propose_change:['仅为已选顶层文字预览相对平移，单位 mm。右为正 X，上为正 Y。没有写入或批准权限。',object({handle,dx:axis,dy:axis,unit:{type:'string',enum:['mm']}})],
   find_objects:['仅在本轮授权内查找对象。多个候选请让用户选清楚。',object({query:{type:'string',maxLength:72}},[])],
   inspect_pin:['核对一脚获准的板端或固件行。不得推断相邻焊盘。',object({handle})],
@@ -22,6 +23,7 @@ const schema={
 }
 export function toolNames(refs,selection){
   const names=['find_objects']
+  if(refs.some(r=>r.type==='anchor'))names.push('inspect_related')
   if(refs.some(r=>r.type==='silk'))names.push('propose_change')
   if(refs.some(r=>r.type==='pin'))names.push('inspect_pin')
   if(refs.some(r=>r.type==='quote'))names.push('get_material')
@@ -42,12 +44,48 @@ const fail=(reason,notice)=>({status:reason,notice,committed:false})
 const invalid=()=>fail('invalid_input','请明确总板数和板数单位。数量须为 1 至 1000000 的整数。')
 const out=()=>fail('outside_scope','对象或字段不在本轮许可内。请由用户补选，不能扩大到整板。')
 function nameOf(r,mode){
+  if(r.type==='anchor')return r.ref
   if(r.type==='silk')return r.ref+' · TOP_SILK'
   if(r.type==='quote')return r.ref+' · 报价第 '+r.line+' 行'
   return mode==='line'?'固件第 '+r.line+' 行':r.ref+'.'+r.number+' · '+r.net
 }
-function evaluate(db,p,j,name,args){
+// No IDs, filenames, paths, counts or derived fields outside the selected
+// projection. A second hop can only use a handle minted by this exact turn.
+function related(j,args,facts){
+  if(!exact(args,['handle','relation'])||typeof args.handle!=='string'||
+    !['nets','sheet','material','ends'].includes(args.relation))return out()
+  const index=j.tools.handles.indexOf(args.handle)
+  const source=i=>({sourceId:'source-'+(i+1),limited:true,committed:false})
+  if(index>=0&&j.sources[index].ref.type==='anchor'){
+    const v=facts[index],mode=j.sources[index].mode
+    if(args.relation==='nets'&&v.connections){
+      const handles=new Map()
+      const connections=v.connections.map(r=>{
+        if(mode!=='neighbors')return r
+        if(!handles.has(r.net))handles.set(r.net,randomBytes(12).toString('hex'))
+        return {...r,handle:handles.get(r.net)}
+      })
+      return {status:'ok',...source(index),component:v.component,connections}
+    }
+    if(mode===args.relation&&['sheet','material'].includes(mode)){
+      return v[mode]?{status:'ok',...source(index),...v}:fail('missing','此器件没有可确认的同版原行。')
+    }
+    return out()
+  }
+  if(args.relation!=='ends')return out()
+  for(const c of j.tools.calls){
+    if(c.name!=='inspect_related'||c.index==null||c.turn!==j.turn||c.output.status!=='ok'||
+      c.hash!==jsonHash(c.output)||c.factHash!==jsonHash(facts[c.index])||c.proof!==j.sources[c.index].ref.proof||
+      j.sources[c.index].mode!=='neighbors')continue
+    const net=c.output.connections?.find(t=>t.handle===args.handle&&t.handle)?.net
+    const linked=net&&facts[c.index].adjacent.find(x=>x.net===net)
+    if(linked)return {status:'ok',...source(c.index),net,ends:linked.ends}
+  }
+  return out()
+}
+function evaluate(db,p,j,name,args,facts){
   const {sources,tools,thread}=j
+  if(name==='inspect_related'&&tools.names.includes(name))return related(j,args,facts)
   if(!tools.names.includes(name)||!exact(args,['query','handle','boardCount','unit','loss','dx','dy']))return out()
   if(name==='find_objects'){
     if(!exact(args,['query'])||args.query!==undefined&&(typeof args.query!=='string'||!/^[\w+.\- ]{0,72}$/.test(args.query)))return out()
@@ -75,7 +113,7 @@ function evaluate(db,p,j,name,args){
       fromUM,requestedUM,toUM,errorUM,axes,layer:'TOP_SILK',affected:1,ancillary:plan.ops[0].ancillary,
       notice:'仅预览一处文字，未生成副本。尚需核对丝印边界和间隙。'}
   }
-  if(sources[index].ref.type==='silk'||!exact(args,name==='estimate_material'?['handle','boardCount','unit','loss']:['handle']))return out()
+  if(['anchor','silk'].includes(sources[index].ref.type)||!exact(args,name==='estimate_material'?['handle','boardCount','unit','loss']:['handle']))return out()
   const {ref,mode}=sources[index]
   if((name==='inspect_pin')!==(ref.type==='pin'))return out()
   const {value,fact}=resolveSelection(db,p,thread,ref,mode)
@@ -120,11 +158,12 @@ export function callTool(db,job,binding,call,authorize){
     }
     check(j.tools.calls.length<32,denied)
     event(db,j.project,j.request,j.id,'readTool.request',{callKey,turn:j.turn,input},'request:'+callKey)
-    const output=evaluate(db,p,j,call.name,call.arguments)
+    const output=evaluate(db,p,j,call.name,call.arguments,v.facts)
     check(JSON.stringify(output).length<=10000,denied)
     const name=j.tools.names.includes(call.name)?call.name:'denied'
     const entry={callKey,input,name,output,turn:j.turn,hash:jsonHash(output)}
-    const index=j.tools.handles.indexOf(call.arguments?.handle)
+    const index=name==='inspect_related'&&output.sourceId?
+       Number(output.sourceId.slice('source-'.length))-1:j.tools.handles.indexOf(call.arguments?.handle)
     if(output.sourceId&&index>=0){
       entry.index=index
       entry.proof=j.sources[index].ref.proof

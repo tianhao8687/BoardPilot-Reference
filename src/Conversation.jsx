@@ -1,3 +1,5 @@
+import {AnchorPicker,AnchorOutcome} from './Anchor'
+import {Crosshair} from 'lucide-react'
 import {suggestion} from '../core/object-key.mjs'
 import {Invitations} from './Collaboration'
 import {DialogMenu} from './DialogTurn'
@@ -270,6 +272,7 @@ function Turn({t}){
       {group.turns.some(v=>v.correctionOf===t.id)?'已另存重算结果。':<ExplicitTotal turn={t}/>}
     </div>:r&&<div className="dProse">
       {stale?<p className="bpOutdated">历史核对结果，工程输入已变化。请重新核对。</p>:<LocalOutcome turn={t}/>}
+      {!stale&&r.anchors?.length>0&&<AnchorOutcome turn={t}/>}
       {!stale&&(r.needSignals||r.needQuote)&&<Materials r={{id:t.id,plan:{...r.plan,source:t.text,supply:r.purchase},turn:t}}/>}
       {!stale&&r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}
       {r.unanswered&&!stale&&<div className="bpReplyHelp">
@@ -449,7 +452,7 @@ export function Composer(){
   const protectedRequest=/(?:请|让|委托)\s*(?:codex|workbuddy)\b|外发|发给|发往|转给|上传|对外|外部\s*(?:agent|模型)|调用.+模型|(?:修改|写入|改动|保存|布局|申请改|写回).{0,12}(?:板|PCB|原理图|工程|固件)|改板|烧录|下单|移动|左移|右移|上移|下移|平移|挪动|改丝印|重铺/i.test(text)
   const installed=planners.filter(x=>x.installed)
   const model=installed.find(x=>x.id===ui.model)
-  const outdated=r=>r.source&&r.source!==group.source||['pin','quote','silk'].includes(r.type)&&(r.pointer?.stamp!==group.stamp||r.thread!==group.thread.id)
+  const outdated=r=>r.source&&r.source!==group.source||['pin','quote','silk','anchor'].includes(r.type)&&(r.pointer?.stamp!==group.stamp||r.thread!==group.thread.id)
   const missing=ui.refs.some(outdated)
   const active=p.tasks.find(t=>t.role==='model'&&t.state==='running')
   useEffect(()=>{
@@ -466,7 +469,7 @@ export function Composer(){
   },[ui.draft])
   async function issue(op){
     if(waiting||busy||sending.current||!ui.draft.trim()||composing)return
-    if(menu==='invite')return
+    if(menu==='invite'||menu==='anchor')return
     if(handTarget)return
     if(remote&&op==='send'&&a.owner?.pending)return toast('交接待核对。没有发送新消息。',true)
     if(op!=='note'&&missing)return toast('引用属于旧图纸，请移除后重新选择。',true)
@@ -509,6 +512,7 @@ export function Composer(){
   function pick(k){M(menu===k?'':k)}
   return <div className="dComposerWrap"><div ref={root} className="dComposer">
     {menu&&<div className="dPop" role="group">
+      {menu==='anchor'&&<AnchorPicker close={()=>{M('');focusInput()}}/>}
       {menu==='invite'&&<Invitations composing={composing} leave={()=>{M('');focusInput()}}/>}
       {menu==='add'&&<>
         <button onClick={()=>{M('');pop('add')}}><Link2 size={16}/>引用位号、网络、文件或样机</button>
@@ -570,6 +574,7 @@ export function Composer(){
       }}/>
     <div className="dBar">
       {handTarget?<span className="bpIncoming">接收者 · {receiving}</span>:<><Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>
+      {group.source&&p.g?.parts?.length>0&&<Icon icon={Crosshair} label="引用 EDA 选中项" active={menu==='anchor'} aria-expanded={menu==='anchor'} onClick={()=>pick('anchor')}/>}
       <button className="bpAt" aria-label="@ 单问或一起核对" aria-expanded={menu==='invite'} title="@ 单问或一起核对" disabled={waiting||!!busy} onClick={()=>pick('invite')}>@</button>
       <span className="dGrow"/>
       <button className="bpMode" aria-label={remote?'切换接收者，当前为 '+who:undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>

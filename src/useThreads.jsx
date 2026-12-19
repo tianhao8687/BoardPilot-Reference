@@ -188,11 +188,12 @@ export function useThreads(active) {
       return false
     }finally{pending.current=false}
   }
-  async function cite(ref,tid=current.current) {
+  async function cite(ref,tid=current.current,accept=null) {
     const b=buffers.current.get(tid)
     if(!b)return false
     try {
       const r=await request('thread',{op:'cite',thread:tid,ref})
+      if(accept&&!accept())return false
       if(b.ui.refs.length>=16)throw Error('引用已满，请先移除不用的对象')
       edit(ui=>({refs:[...ui.refs.filter(x=>!(x.objectId===r.objectId && x.docId===r.docId&& x.source===r.source)),r]}),0,tid)
       if(current.current===tid&&alive.current)stage('已引用')

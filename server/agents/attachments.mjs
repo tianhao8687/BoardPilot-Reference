@@ -1,6 +1,7 @@
 // Resolve a saved citation locally. Only the projection below can cross the
 // transport boundary. A provider's response never creates a clickable source.
 import {check} from '../../core/sources.mjs'
+import {anchorSource,projection,anchorModes,anchorDetail} from '../anchors.mjs'
 import {checkedSilk} from '../native/silk.mjs'
 import {checkedPin,checkedQuote} from '../references.mjs'
 import {readThreads} from '../threads.mjs'
@@ -8,13 +9,17 @@ import {jsonHash} from './facts.mjs'
 import {currentAgent} from './account-view.mjs'
 import {findAttempt,findReq} from './ledger.mjs'
 
-const denied='SCOPE_DENIED · 仅可附上这轮明确选择的引脚、固件行、报价或丝印字段。请重新查看预览。'
+const denied='SCOPE_DENIED · 仅可附上这轮明确选择的引脚、固件行、报价、器件或丝印字段。请重新查看预览。'
 const stale='STALE_BASE · 资料或原消息已变化。仅保留当时的只读摘录，请重新取证。'
 const safe=v=>typeof v==='string'&&/^[\w.+-]{1,72}$/.test(v)&&!/token|password|bearer|secret|api[_-]?key|sk-|gh[pousr]_|github_pat_/i.test(v)
-const modes={silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
+const modes={anchor:anchorModes,silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
 
 export function resolveSelection(db,p,thread,ref,mode){
   check(ref&&Object.hasOwn(modes,ref.type)&&modes[ref.type].includes(mode)&&safe(ref.ref),denied)
+  if(ref.type==='anchor'){
+    const a=anchorSource(db,p,thread,ref)
+    return {fact:projection(a,mode),get value(){return anchorDetail(a)},open:(edge,line)=>anchorDetail(a,edge,line)}
+  }
   if(ref.type==='silk')return checkedSilk(db,p,ref,thread)
   if(ref.type==='pin'){
     const value=checkedPin(db,p,ref,thread)
@@ -67,6 +72,12 @@ export function previewSelection(db,p,d,status){
   const t=readThreads(db,p,{thread}).thread
   check(t.id===thread,denied)
   const refs=t.ui.refs
+  if(refs.some(x=>x.type==='anchor')){
+    check(status.version==='replay'&&process.env.BOARDPILOT_OFFLINE==='1',
+      'SCOPE_DENIED · 实时选区查询未通过真实宿主验证。请使用本机核对。')
+    check(refs.every((x,i)=>x.type!=='anchor'||d.tools===true||selection?.[i]?.mode==='label'),
+      'SCOPE_DENIED · 只附位号时不会附带相邻资料。请单独核准查询范围。')
+  }
   const {facts,scope}=projectSelection(db,p,thread,refs,selection)
   const digest=jsonHash([status.session,status.previous,scope,t.ui.draft,d.tools===true?'query':'attached'])
   const fresh=!!status.previous&&(status.needsNew||status.lastScope!==scope)
@@ -81,10 +92,24 @@ export function attachmentRecord(db,p,d){
   check(r.dialog?.attempt===attempt&&r.thread===thread&&Number.isInteger(index)&&index>=0,denied)
   const source=j.sources?.[index]
   check(source&&source.ref.proof===proof&&jsonHash(j.context)===j.contextHash,denied)
-  const {value,fact}=resolveSelection(db,p,thread,source.ref,source.mode)
+  const resolved=resolveSelection(db,p,thread,source.ref,source.mode)
+  const {fact}=resolved
+  let {value}=resolved
+  if(d.related!==undefined)check(j.tools&&source.ref.type==='anchor'&&d.related&&
+    Object.keys(d.related).length===3&&typeof d.related.callKey==='string'&&
+    ['net','end','sheet','material'].includes(d.related.edge)&&Number.isSafeInteger(d.related.line),denied)
   if(j.tools){
-    const call=j.tools.calls.find(c=>c.index===index&&c.proof===source.ref.proof&&c.turn===j.turn)
+    const call=j.tools.calls.find(c=>c.index===index&&c.proof===source.ref.proof&&c.turn===j.turn&&
+       (!d.related||c.callKey===d.related.callKey))
     check(call&&call.factHash===jsonHash(fact)&&call.hash===jsonHash(call.output),stale)
+    if(d.related){
+      const {edge,line}=d.related,o=call.output
+      check(call.name==='inspect_related'&&o.status==='ok'&&Number.isInteger(line),denied)
+      const list=edge==='net'?o.connections:edge==='end'?o.ends:edge==='sheet'?[o.sheet]:edge==='material'?[o.material]:null
+      check(list?.some(x=>x?.line===line),denied)
+      value=resolved.open(edge,['net','end'].includes(edge)?line:null)
+      check(value.edge===edge&&value.line===line,stale)
+    }
   }else check(jsonHash(fact)===jsonHash(j.context.facts?.[index]),stale)
   return {request,item,attempt,thread,epoch,index,ref:value.citation,value}
 }

@@ -1,0 +1,108 @@
+import React,{useEffect,useRef,useState} from 'react'
+import {Crosshair,ArrowUpRight} from 'lucide-react'
+import {useApp,stamp} from './shared'
+import {useDesk} from './Studio'
+import './anchor.css'
+
+function target(p,group){
+ return {project:p.id,board:p.board,doc:p.g.doc,stamp:group.stamp,thread:group.thread.id,source:group.source}
+}
+export function AnchorPicker({close}){
+ const {api,p,desktop}=useApp()
+ const {group,ui,flush,getCurrent,latestUi,cite}=useDesk()
+ const [search,filter]=useState(''),[loading,busy]=useState(false),[issue,warn]=useState('')
+ const lock=useRef(false),alive=useRef(true)
+ const key=JSON.stringify(target(p,group))
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
+ const revision=useRef(key)
+ revision.current=key
+ const parts=p.g?.parts||[]
+ const hint=search.trim().toUpperCase()
+ const picked=parts.find(r=>r.ref===ui.target)
+ const rows=parts.filter(r=>r.ref&&r.ref.toUpperCase().includes(hint)).sort((a,b)=>
+    Number(b.ref.toUpperCase()===hint)-Number(a.ref.toUpperCase()===hint)||a.ref.localeCompare(b.ref,'en',{numeric:true}))
+ const current=hint?rows.find(r=>r.ref.toUpperCase()===hint):picked
+ const rest=rows.filter(r=>r!==current)
+ async function useItem(item){
+   if(lock.current)return
+   lock.current=true;busy(true);warn('')
+   const original=ui.target,thread=group.thread.id
+   const here=()=>alive.current&&getCurrent()===thread&&revision.current===key&&latestUi().target===original
+   try{
+     await flush()
+     if(!here())throw Error('选择已变化，请重新核对。')
+     const body=item?{op:'snapshot',ref:item.ref,object:item.id}:{op:'editor',confirm:true}
+     const {ref}=await api('selectedObject',p.id,p.seq,{...body,...target(p,group)})
+     if(!here()||!ref||item&&(ref.objectId!==item.id||ref.ref!==item.ref))throw Error('对象已变化，没有添加引用。')
+     if(await cite(ref,thread,here)&&here())close()
+   }catch(e){if(alive.current)warn(e.message.replace(/^[A-Z_]+ · /,''))}
+   finally{lock.current=false;if(alive.current)busy(false)}
+ }
+ return <section className="bpSelect" aria-label="引用板上器件">
+   <b>{p.index?.boardName||p.slot||'当前 PCB'} · {p.rev} · {p.variant}</b>
+   <small>本机快照，尚未验证专业版实时选区。只加到草稿。</small>
+   {desktop?.verified&&<button type="button" disabled={loading} onClick={()=>useItem(null)}>核实专业版选区</button>}
+   <input autoFocus type="search" value={search} onChange={e=>filter(e.target.value)} disabled={loading}
+     aria-label="查找板上位号" placeholder="输入位号" onKeyDown={e=>{
+       if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.stopPropagation();e.preventDefault();if(current)useItem(current)}
+     }}/>
+   {current&&<button className="bpChosen" disabled={loading} onClick={()=>useItem(current)}><Crosshair size={16}/>
+     引用{hint?'':'当前'}快照 · {current.ref}<span>第 {current.line} 行</span></button>}
+   {!!rest.length&&<div className="bpSelectList">{rest.slice(0,36).map(t=>
+     <button key={t.id} disabled={loading} onClick={()=>useItem(t)}>{t.ref}</button>)}</div>}
+   {!rows.length&&<small>本板没有这个位号。</small>}
+   {rest.length>36&&<small>另有 {rest.length-36} 项。输入位号可缩小范围。</small>}
+   {issue&&<p role="alert">{issue}</p>}
+   <button type="button" onClick={close} className="dLink">取消引用</button>
+ </section>
+}
+function go(inspection,trigger,r,edge='object',token=null,replace=false){
+ const point={kind:'anchor',expected:r.proof,citation:r,edge,token,key:r.label}
+ return inspection.inspect(trigger,[point],0,replace?'step':'open',null,true)
+}
+export function AnchorOutcome({turn}){
+ const {inspection}=useDesk()
+ return turn.reply.anchors.map(x=>{
+   const r=turn.refs.find(r=>r.proof===x.proof)
+   if(!r)return null
+   return <section className="bpOutcome bpConnections" key={r.proof} aria-label={r.ref+' 关联原件'}>
+     <small>本机快照 · {x.board} / {x.revision} · {x.variant}</small>
+     <div><button type="button" className="ixLink" onClick={e=>go(inspection,e.currentTarget,r)}>{x.ref} · PCB 第 {x.line} 行</button>
+       {x.nets?.length?<span>连接 {x.nets.slice(0,8).join('、')}{x.nets.length>8?' 等 '+x.nets.length+' 个网络':''}</span>:
+          <span>连接待核实</span>}</div>
+     <div>{x.sheet?<button type="button" className="ixLink" onClick={e=>go(inspection,e.currentTarget,r,'sheet')}>原理图 {x.sheet.page} 第 {x.sheet.line} 行</button>:<span>原理图待核实</span>}
+       {x.material?<button type="button" className="ixLink" onClick={e=>go(inspection,e.currentTarget,r,'material')}>报价第 {x.material.line} 行</button>:<span>没有可核对的单条报价</span>}</div>
+   </section>
+ })
+}
+export function AnchorOriginal({value}){
+ const {group,inspection}=useDesk()
+ const {api,p}=useApp()
+ const r=value.citation,x=value.source
+ const [notice,set]=useState('')
+ const jump=(e,edge,token)=>go(inspection,e.currentTarget,r,edge,token,true)
+ async function locate(){
+   const token=inspection.entry.token
+   try{
+     const res=await api('selectedObject',p.id,p.seq,{op:'locate',confirm:true,citation:r,...target(p,group)})
+     if(inspection.isCurrent(token))set(res.located?'专业版已回读唯一选区。':res.reason)
+   }catch{if(inspection.isCurrent(token))set('无法核实专业版窗口，已保留快照。')}
+ }
+ return <section className="ixDetail bpAnchorDetail" aria-label="器件与关联原件">
+   <b>{value.file} 第 {value.line} 行</b>
+   <small>{x.board} · {x.revision} · {x.variant} · 采集于 {stamp(r.captured)} · {value.hash.slice(0,10)}</small>
+   <div className="bpAnchorLinks">
+     <button type="button" className="ixLink" onClick={e=>jump(e,'object')}>{r.ref} 原位置</button>
+     {x.sheet&&<button type="button" className="ixLink" onClick={e=>jump(e,'sheet')}>原理图 {x.sheet.page}</button>}
+     {x.material&&<button type="button" className="ixLink" onClick={e=>jump(e,'material')}>报价 · {x.material.part}</button>}
+   </div>
+   {value.ends?<><b>同一网络的其他端点</b><div className="bpAnchorLinks">
+     {value.ends.map(t=><button type="button" key={t.line} className="ixLink" onClick={e=>jump(e,'end',t.line)}>{t.ref}.{t.pin}</button>)}
+     {!value.ends.length&&<span>未查到其他端点</span>}</div></>:null}
+   <div className="bpAnchorLinks">{value.links.map(t=>
+     <button className="ixLink" type="button" key={t.line} onClick={e=>jump(e,'net',t.line)}>{r.ref}.{t.pin} · {t.net}</button>)}</div>
+   <details open><summary>原行 · 第 {value.line} 行</summary><pre>{value.original}{value.truncated?'…':''}</pre></details>
+   {r.origin==='editor'?<button className="dLink" onClick={locate}><ArrowUpRight size={14}/>在 EDA 定位 {r.ref}</button>:<small>本机原件快照，未控制专业版窗口。</small>}
+   {notice&&<p role="status">{notice}</p>}
+ </section>
+}

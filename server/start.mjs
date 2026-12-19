@@ -8,6 +8,7 @@ import {BuildJobs} from './firmware/jobs.mjs'
 import {claimWorkspace}from'./owner.mjs'
 import { NativeJobs } from './native/jobs.mjs'
 import { Work } from './agents/work.mjs'
+import {CurrentSelection} from './native/current-selection.mjs'
 import { DesktopBridge } from './desktop.mjs'
 import { drawing, saveAnnotations, viewerPage } from './drawing.mjs'
 import { setupThreads, readThreads, editThread, threadPlan, threadContext, recordAction } from './threads.mjs'
@@ -62,6 +63,7 @@ function startOwned(root,port,source,release,bound=null,control=null) {
   const app=new Controller(engine?.files||root,!engine&&!control,engine?()=>openPostgres(engine):undefined)
   control?.attach(app.db)
   setupThreads(app.db)
+  const selected = new CurrentSelection(app.db)
   const desktop = new DesktopBridge(app.db)
   const work = new Work(app.db,desktop)
   const native = new NativeJobs(app.db,desktop)
@@ -204,6 +206,7 @@ function startOwned(root,port,source,release,bound=null,control=null) {
       if (cmd === 'population') return end(200,await production.handle(id,seq,body))
       if (cmd === 'fwBuild') return end(200,firmware.handle(id,seq,body))
       if (cmd === 'work') return end(200,await work.handle(id,seq,body))
+      if (cmd === 'selectedObject') return end(200,await selected.handle(id,seq,body))
       if (cmd === 'desktop') return end(200, await desktop.execute(id,seq,body))
       if(control&&cmd==='rememberPosition')return end(200,control.drafts.remember(app.db,id,body))
       if(control&&cmd==='recoverDraft'){

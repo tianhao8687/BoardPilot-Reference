@@ -1,0 +1,15 @@
+.dComposerWrap .dPop:has(.bpSelect){width:min(358px,100%);display:block;padding:12px}
+.bpSelect{display:grid;gap:7px;min-width:0;color:#172f50}
+.bpSelect input{font:inherit;width:100%;min-width:0;padding:8px;border:1px solid #b2c5e1;border-radius:6px}
+.dPop .bpSelect .bpChosen{display:flex;align-items:center;gap:7px;color:#154aaa;background:#edf4ff;font-weight:600}
+.bpSelect .bpChosen span{margin-left:auto;font-weight:400;font-size:12px}
+.bpSelectList{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-height:min(23dvh,180px);overflow:auto;gap:3px}
+.bpSelectList button{min-width:0;overflow-wrap:anywhere;min-height:34px}
+.bpSelect small,.bpAnchorDetail small,.bpConnections small{color:#4e637b;line-height:1.6;overflow-wrap:anywhere}
+.bpSelect [role=alert]{margin:0;color:#9b4012}
+.bpConnections>div,.bpAnchorLinks{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.bpAnchorDetail.ixDetail{display:flex;flex-direction:column;gap:6px;align-items:stretch;min-width:0;overflow-wrap:anywhere}
+.bpAnchorDetail .ixLink,.bpConnections .ixLink{min-height:29px}
+.bpAnchorDetail details{min-width:0}
+.bpAnchorDetail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:8rem;overflow:auto;margin:5px 0;background:#f4f7fa;padding:8px}
+@media(max-width:510px){.bpAnchorDetail .ixLink,.bpConnections .ixLink{min-height:35px}}

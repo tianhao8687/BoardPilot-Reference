@@ -349,6 +349,7 @@ export function Workbench({fatal}) {
   function follow(r,trigger){
     if(!r || !group)return
     if(r.source&&r.source!==group.source)return toast('此引用属于旧图纸，请在资料中重新核对。',true)
+    if(r.type==='anchor')return inspection.inspect(trigger,[{kind:'anchor',expected:r.proof,citation:r,key:r.ref}],0,'open',null,true)
     if(r.type==='silk')return showSilk({proof:r.proof})
     if(['pin','quote'].includes(r.type)){
       if(r.thread!==group.thread.id||r.projectId!==p.id||r.pointer?.stamp!==group.stamp||!r.proof)

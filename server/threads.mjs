@@ -122,7 +122,9 @@ export function readThreads(db,p,d={}) {
   annotateEstimates(db,p,tid,turns,basis)
   return {thread:current, all, turns, owner,stamp:basis,source:drawingKey(db,p)}
 }
+import {anchorSource,localAnchor} from './anchors.mjs'
 function canonicalRef(db,p,r,thread) {
+  if(r?.type==='anchor')return anchorSource(db,p,thread,r).ref
   if(r?.type==='silk')return checkedSilk(db,p,r,thread).value.citation
   if(r?.type==='quote')return checkedQuote(db,p,r,thread).citation
   if(r?.type==='pin')return checkedPin(db,p,r,thread).citation
@@ -211,6 +213,11 @@ function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
     return {roles:['procurement'],components:[],evidence:[],estimateQuestion:estimate.question,
       estimateIssue:estimate.issue?{message:estimate.issue,ref:estimate.ref}:undefined}
   }
+  // A selected component is a bounded local lookup. Do not substitute
+  // the default controller trace or a parked layout selection.
+  if(!estimate&&refs.length&&refs.every(x=>x.type==='anchor')){
+    return {roles:[],components:[],evidence:[]}
+  }
   const text=engineeringText(source)
   const tokens=new Set([...text.toUpperCase().matchAll(/\b[A-Z]{1,6}\d+\b/g)].map(x=>x[0]))
   for (const r of refs) if (r.ref) tokens.add(r.ref)
@@ -241,6 +248,8 @@ function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
     if(supply.total===1)reply.supply=supply.rows[0]
     if(supply.error)reply.error=supply.error
   }
+  const anchors=refs.filter(r=>r.type==='anchor')
+  const scoped=anchors.length?new Set(anchors.flatMap(r=>p.pcb.filter(x=>x.ref===r.ref).map(x=>x.name))):null
   const pins=refs.filter(r=>r.type==='pin')
   const address=pinAddress(text,true)
   const exact=address&&pinMatches(p,address)
@@ -251,7 +260,7 @@ function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
     return reply
   }
   if (!estimate?.calculation&&(address||pins.length||/引脚|固件|测试点|线序|连接|传感器|原理图|[A-Z]+_PIN|SDA|SCL/i.test(text) || components.some(c=>['test','sensor','control'].includes(c.kind)))) {
-    reply.trace=trace(p).filter(t=>!address||t.name===exact[0].name).filter(t=>!pins.length||pins.some(r=>r.net===t.name&&r.line===t.line)).sort((a,b)=>Number(!!b.bound)-Number(!!a.bound)).slice(0,24).map(({name,pin,value,reason,macro,line,mismatch,tests,pcb,bound})=>({name,pin,value,reason,macro,line,mismatch,tests,bound,refs:[...new Set(pcb?.map(r=>r.ref))].slice(0,15)}))
+    reply.trace=trace(p).filter(t=>!scoped||scoped.has(t.name)).filter(t=>!address||t.name===exact[0].name).filter(t=>!pins.length||pins.some(r=>r.net===t.name&&r.line===t.line)).sort((a,b)=>Number(!!b.bound)-Number(!!a.bound)).slice(0,24).map(({name,pin,value,reason,macro,line,mismatch,tests,pcb,bound})=>({name,pin,value,reason,macro,line,mismatch,tests,bound,refs:[...new Set(pcb?.map(r=>r.ref))].slice(0,15)}))
     if(address&&!reply.trace.length)reply.needSignals='这一脚缺少同版固件映射。'
     reply.roles.push('signal')
   }
@@ -259,7 +268,7 @@ function answer(db,p,thread,source,refs,selected,choice=null,preset=null) {
     reply.samples=p.samples.slice(0,24).map(({id,part,build})=>({id,part,build}))
     reply.roles.push('bench')
   }
-  if (p.g && (/接口|位置|移动|对齐|开孔|布线|丝印|DRC|版图|毫米|mm|布局/i.test(text)||tokens.has(p.g.ref))) {
+  if (!anchors.length&&p.g && (/接口|位置|移动|对齐|开孔|布线|丝印|DRC|版图|毫米|mm|布局/i.test(text)||tokens.has(p.g.ref))) {
     reply.layout={ref:p.g.ref,x:p.g.parts.find(c=>c.ref===p.g.ref)?.x,silk:p.g.silk?.x,
       silkText:p.g.silk?.text,holes:p.g.holes?.length,readOnly:p.g.readOnly,proposal:p.pending?.id,locked:!!p.g.fixed}
     reply.roles.push('layout')
@@ -412,7 +421,7 @@ export function editThread(db,p,d) {
     let ref=d.ref
     if (ref.type==='net') ref={...ref,fileHash:finger(p.pcb.filter(n=>n.name===ref.ref))}
     if (ref.type==='sample') ref={...ref,fileHash:finger(check(p.samples.find(s=>s.id===ref.ref),'没有该样机'))}
-    return canonicalRef(db,p,['pin','quote','silk'].includes(ref.type)?ref:{...brief(p),...ref},t.id)
+    return canonicalRef(db,p,['pin','quote','silk','anchor'].includes(ref.type)?ref:{...brief(p),...ref},t.id)
   }
   if (d.op==='save') return saveUI(db,t,d.version,nextView(db,p,t,d.ui))
   if (d.op==='seen'){
@@ -425,6 +434,9 @@ export function editThread(db,p,d) {
   return db.transaction(()=>{
     const picked=d.op==='check'?clarification(db,p,t,text):null
     const reply=picked?.reply||(d.op==='check'?answer(db,p,t.id,text,t.ui.refs,t.ui.target):null)
+    if(reply&&t.ui.refs.some(r=>r.type==='anchor')){
+      reply.anchors=t.ui.refs.filter(r=>r.type==='anchor').map(ref=>localAnchor(anchorSource(db,p,t.id,ref)))
+    }
     const uid=append(db,p,t.id,{kind:d.op,text,choiceOf:picked?.id,refs:t.ui.refs,selected:t.ui.target,reply})
     if(t.title==='新对话')db.data.threads.rename(text.replace(/\s+/g,' ').slice(0,28),t.id)
     const next=saveUI(db,t,d.version,{...t.ui,draft:'',refs:[]})

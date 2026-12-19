@@ -318,7 +318,9 @@ function selectedValue(p,d,value,citation){
 }
 const fields={pins:['geometry','firmware','net','line','conflicts','expected','lookup','pick'],original:['key','hash','partRef'],part:['key','hash','object'],
   price:['key','hash','lot','record','part','expected','lookup','pick','lotFrom'],net:['key','hash'],file:['key','hash'],sample:['key','hash']}
+import {inspectAnchor} from './anchors.mjs'
 export function inspectReference(db,p,seq,d){
+  if(d.kind==='anchor')return inspectAnchor(db,p,seq,d)
   const keys=['kind','project','board','doc','revision','variant','stamp','thread','turn','item','attempt','epoch','input']
   check(typeof d?.kind==='string'&&Object.hasOwn(fields,d.kind)&&exact(d,[...keys,...fields[d.kind]]),denied)
   const ctx=context(db,p,seq,d)

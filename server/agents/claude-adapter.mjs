@@ -14,7 +14,7 @@ const denied='SCOPE_DENIED · Claude Code 身份、预算或隔离条件已变�
 const disconnected='本机已断开，远端结果未知。没有自动重发。'
 const stale='STALE_ATTEMPT · 无法确认原会话。请明确新开会话，未自动搬运记录。'
 const transportError='Claude Code 未能安全启动，本轮未发送。'
-const commands=['find_objects','inspect_pin','get_material','estimate_material','propose_change']
+const commands=['find_objects','inspect_related','inspect_pin','get_material','estimate_material','propose_change']
 export class ClaudeCliAdapter{
   constructor(work){this.work=work}
   status(){return stateOf()}
