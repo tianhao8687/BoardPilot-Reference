@@ -3,6 +3,7 @@ import {useApp} from './shared'
 import {useDesk} from './Studio'
 import {stamp} from './shared'
 import {Displacement} from './SilkPreview'
+import {Handoff,HandoffLine,HandoffMark} from './Handoff'
 import {NativeQuestion,FollowUp} from './LiveTurn'
 import './dialogTurn.css'
 
@@ -88,6 +89,7 @@ export function DialogMenu({choose,close,provider='codex'}){
   const {assignments:a,pop,ui,edit,focusInput}=useDesk()
   const claude=provider==='claude',name=claude?'Claude Code':'Codex'
   const c=a.connections?.[provider]||(!claude?a.dialog:null)
+  if(a.owner?.provider&&a.owner.provider!==provider&&c?.ready)return <Handoff key={provider} target={c} close={close}/>
   return <>
     <strong>{name} 对话 · 预览{c?.version==='replay'?' · 模拟':''}</strong>
     {!c?.ready?<p role="status">{c?.reason||'正在核对连接。'} 草稿仍在本机。</p>:<>
@@ -156,6 +158,7 @@ function SessionReceipt({j}){
     {!j.restricted&&x.generation&&<div>{({main:'主对话',private:'单独追问',joint:'协作',tool:'本轮查询'})[x.purpose]} · 第 {x.generation} 次会话 · 第 {x.position} 轮</div>}
     <div>{note}</div>
     {!j.restricted&&j.provider==='claude'&&!local&&<div>{j.dialog?.host==='replay'?'模拟 · ':''}{j.cost==null?'费用未知':'客户端估算 $'+j.cost} · 估算限额 ${j.dialog.budgetUSD}</div>}
+    <HandoffMark j={j}/>
     <small>{j.dialog?.host==='replay'?'模拟 · 未调用真实模型':local||j.restricted?'仅本机记录':x.usage!=null?'本轮报告 '+x.usage+' 个 token':'用量未提供'}</small>
   </details>
 }
@@ -169,6 +172,7 @@ export function DialogTurn({r}){
   const text=j.context?.text
   return <article className="dTurn waAssignment bdTurn" data-request={r.id}>
     <section tabIndex={-1} data-item={t.id} data-attempt={j.id}>
+      {!j.restricted&&<HandoffLine j={j}/>}
       {!j.restricted&&text&&<div className="dRequest bdQuestion">{text}</div>}
       <div className="bdMeta" role="status" data-phase={state}>{j.dialog?.host==='replay'?'模拟 · ':''}{j.provider==='claude'?'Claude Code':'Codex'}　{states[state]||'待核对'} · {stamp(j.created)}</div>
       {j.restricted?<p className="dCaution">已隐藏原账号的记录。请重新检测原账号。</p>:<>

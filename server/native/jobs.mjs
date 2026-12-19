@@ -334,6 +334,7 @@ export class NativeJobs{
         save(db,j);mark(db,j,'withdrawn',{stop:!!j.stop})
         return {state:j.state,stop:j.stop}
       }
+      check(!db.data.sessions.switching(key),'SCOPE_DENIED · 正在核对交接。请等接收状态明确后再批准写入。')
       this.guard(cur,j)
       if(j.scope.order)check(!cur.observation?.conflict?.length&&!cur.observation?.properties?.length,'MISSING_INPUT · 当前工作版本仍有网表差异，不批准几何副本')
       check(!j.scope.previewOnly,'SCOPE_DENIED · 仅预览的提案不能转成写入许可')

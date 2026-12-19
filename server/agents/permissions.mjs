@@ -7,6 +7,9 @@ const task=['item','attempt','epoch']
 const mapped=['raw','entry','read','scope','ref','lot']
 const ops={
  connectCodex:['enable','consent'],connectClaude:['consent'],probeTools:[],dialogReceipt:['command'],sendDialog:['provider','version','session','alias','previous','consent','fresh','text','selection','digest','tools','separate'],
+ previewHandoff:['provider','selected','fields','blank'],
+ confirmHandoff:['provider','selected','fields','blank','expires','digest','consent','text','version'],
+ markHistory:[...task,'mark','revision','confirm'],
  followDialog:[...task,'version','session','text','mode','turn','instance','consent'],
  changeFollow:[...task,'entry','revision','change','text','consent','session','fresh'],
  answerDialog:[...task,'instance','turn','token','choice','answers','consent'],
@@ -44,7 +47,7 @@ export function command(db,key,d){
      check(!d.item||a.requirement===d.item,'SCOPE_DENIED · 任务和运行的归属不一致')
      req=findReq(db,key,a.request)
    }
-   if(req?.dialog)check(['history','dialogRecord','followDialog','changeFollow','answerDialog','interrupt','withdraw','reconcile'].includes(d.op),
+   if(req?.dialog)check(['history','dialogRecord','markHistory','followDialog','changeFollow','answerDialog','interrupt','withdraw','reconcile'].includes(d.op),
      'SCOPE_DENIED · 对话只有查看、停止与核对权限。')
    if(req?.pinReview)check(['history','pinRecord','interrupt','withdraw','reconcile'].includes(d.op),
      'SCOPE_DENIED · 单脚复核只可查询、停止或对账。再次执行请从焊盘重新授权。')

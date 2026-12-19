@@ -1,3 +1,4 @@
+import {jsonHash} from '../agents/facts.mjs'
 import {workspaceSnapshot} from '../storage/sqlite.mjs'
 import {existsSync,statSync} from 'node:fs'
 import {join} from 'node:path'
@@ -10,9 +11,44 @@ import {quoteTime} from '../../core/pricing.mjs'
 
 const fingerprint=v=>hash(JSON.stringify(v))
 const optional=f=>existsSync(f)?statSync(f).size:0
+// A verified original may be materialized from objects on restore. Predict
+// the *complete* output from the source before comparing the destination.
+// No directory is exempt and no original attachment may change or vanish.
+const fileDigest=rows=>fingerprint(rows.map(r=>[r.path,r.size,r.hash]).sort(([a],[b])=>a<b?-1:a>b?1:0))
+function recoveryProof(report,nativePlans){
+  const byPath=new Map(report.manifest.map(r=>[r.path,r]))
+  const source=fileDigest(report.manifest)
+  let rebound=false
+  for(const row of nativePlans){
+    if(!['review','split'].includes(row.state))continue
+    const j=JSON.parse(row.body),t=j.tree
+    ensure(j.state===row.state&&j.receipt?.reopened&&t?.hash===jsonHash([t.index,t.dirs,t.files])&&
+      /^[a-f0-9]{64}$/.test(t.hash),'原件快照标识或重开记录有变化。')
+    const restored=j.recovery?.mode==='archived-snapshot'&&j.recovery.sourceHash===t.hash
+    if(restored)rebound=true
+    for(const f of t.files){
+      const path='native-recovered/'+t.hash+'/'+f.name
+      const blob=byPath.get('objects/'+f.hash)
+      ensure(blob?.hash===f.hash&&blob.size===f.size&&f.name.split('/').every(n=>n&&n!=='.'&&n!=='..'&&!/[\\:]/.test(n)),
+        '原件快照无法按原始内容重建。')
+      const old=byPath.get(path)
+      if(old||restored)ensure(old?.size===f.size&&old.hash===f.hash,'还原的原件文件已变化或丢失。')
+      else byPath.set(path,{path,size:f.size,hash:f.hash})
+    }
+  }
+  return {source,expected:fileDigest([...byPath.values()]),extra:byPath.size-report.manifest.length,rebound,
+    binding:fingerprint([report.cover.attachmentDigest,report.engineering.hash])}
+}
+const restored=(a,b)=>a?.extra>0&&b?.rebound&&a.expected===b.source&&b.extra===0&&a.binding===b.binding
+export function assertRestoredFiles(before,current,source,target){
+  const prior=before.fileProof,next=current.fileProof
+  const a=fileDigest(source),b=fileDigest(target)
+  ensure((!prior||a===prior.source)&&b===next.source&&(a===b||restored(prior,next)),
+     '附件或工作文件已改变或缺失，请核对后重试。')
+}
 export function inventory(root){
   const report=inspect(root)
-  const {projects,threads,messages,options:settings,requests,attempts,grants,sessions,links}=workspaceSnapshot(dbFile(root))
+  const {projects,threads,messages,options:settings,requests,attempts,grants,sessions,links,nativePlans}=workspaceSnapshot(dbFile(root))
   const options=settings.filter(o=>/^(current$|thread:|nav:|annotations:|preference|settings|model)/.test(o.key)).sort((a,b)=>a.key.localeCompare(b.key))
   const projectIds=new Set(projects.map(p=>p.id))
   const owners=new Map(threads.map(t=>[t.id,t.project]))
@@ -25,6 +61,15 @@ export function inventory(root){
     return ids.has(t.attempt)&&r&&(t.ownership==='ambiguous'?!t.slot:s?.project===r.project&&s.thread===r.thread)
   }),'会话、轮次和原对话的归属不一致，已停止。')
   const sessionKeys=[...sessions.map(s=>fingerprint(s)),...links.map(({ownership,...t})=>fingerprint(t))]
+  for(const row of attempts){
+    const j=JSON.parse(row.body)
+    if(j.handoff||j.historyMark){
+      const turn=links.find(x=>x.attempt===j.id)
+      const receipt=j.handoff?.receipt
+      ensure(turn&&(!receipt||turn.slot===receipt.slot&&receipt.epoch===j.handoff.epoch+1),'交接回执与会话不符。')
+      sessionKeys.push(fingerprint([j.id,j.handoff,j.historyMark,j.markRevision,j.contextHash,j.context,j.answer]))
+    }
+  }
   const drafts=threads.map(r=>[r.id,JSON.parse(r.ui)])
   const attachments=report.manifest.filter(r=>!r.path.startsWith('objects/')).map(r=>[r.path,r.hash])
   const bindings=projects.map(p=>[p.id,p.family,p.parent,p.slot,p.board,p.rev,p.variant,p.g,p.fw,p.files,p.parts,p.pcb,p.sch,p.observation,p.archive,p.copies,p.samples,p.logs,p.releases])
@@ -41,14 +86,14 @@ export function inventory(root){
     snapshots:projects.filter(p=>p.observation||p.native||Object.values(p.files||{}).some(f=>f?.hash)).length,
     authorizations:report.approved.length+grants.filter(t=>!t.withdrawn).length
   }
-  return {key:reportKey,sessionKeys,warnings,totals:{projects:projects.length,threads:threads.length,messages:messages.length,
+  return {key:reportKey,sessionKeys,fileProof:recoveryProof(report,nativePlans),warnings,totals:{projects:projects.length,threads:threads.length,messages:messages.length,
     drafts:drafts.filter(([,u])=>u.draft).length,attachments:report.cover.attachments+attachments.length,requests:requests.length},
     objects:report.manifest.filter(t=>t.path.startsWith('objects/')).map(t=>t.hash),summary:report.content,
     bytes:report.manifest.reduce((sum,o)=>sum+o.size,0)+optional(dbFile(root))+optional(dbFile(root)+'-wal')}
 }
 export function assertPreserved(prior,current){
   const names={projects:'工程与版次',threads:'对话',messages:'消息',drafts:'草稿、引用和分栏',settings:'偏好与当前位置',requests:'委托',attempts:'任务',attachments:'附件与工作副本'}
-  for(const k in names)ensure(prior.key[k]===current.key[k],names[k]+'的标识或内容不一致，未开放编辑')
+  for(const k in names)ensure(prior.key[k]===current.key[k]||k==='attachments'&&restored(prior.fileProof,current.fileProof),names[k]+'的标识或内容不一致，未开放编辑')
   const retained=new Set(current.sessionKeys)
   ensure((prior.sessionKeys||[]).every(key=>retained.has(key)),'会话归属或记录丢失，未开放编辑。')
   const hashes=new Set(current.objects)

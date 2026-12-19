@@ -1,6 +1,7 @@
 // Ordinary text uses the existing command, outbox, attempt and grant ledger.
 // Provider content stays on the identity-guarded attempt. No engineering role,
 // parser, board prompt, file name, draft sibling or approval is inferred here.
+import {ownerClaim,canDeliver,usableHistory,previousProof} from './handoff.mjs'
 import {primary,sessionHead,attached,linkDialog} from './sessions.mjs'
 import {workEpoch} from '../native/silk.mjs'
 import {toolScope,newTools} from './read-tools.mjs'
@@ -32,7 +33,7 @@ export function dialogStatus(db,p,thread,enabled,capabilities={},target=primary)
   const active=!!j&&busy.has(j.state)
   const epoch=workEpoch(db,p.id)
   const same=ready&&j&&(j.dialog.basis??null)===epoch&&j.account===account&&j.dialog.profile===current&&dialogKey(p,pair.r)===j.input
-  const resumable=!!(same&&pair.matches&&j.accept&&!j.recoveredAt&&capabilities.resume!==false&&!j.tools&&(target.provider!=='claude'||!j.sources&&j.message?.transcript&&j.dialog.budgetUSD===capabilities.budgetUSD)&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace)
+  const resumable=!!(same&&pair.matches&&j.accept&&!j.recoveredAt&&capabilities.resume!==false&&!j.tools&&(target.provider!=='claude'||!j.sources&&j.message?.transcript&&j.dialog.budgetUSD===capabilities.budgetUSD)&&j.state==='returned'&&j.remote&&j.turn&&j.message?.turn===j.turn&&j.workspace&&usableHistory(db,p,j))
   const session=ready?jsonHash(['dialog-v2',target,current,host.at,p.id,thread,threadStamp(p),...(epoch?[epoch]:[])]):null
   return {provider:target.provider,name,enabled,ready,reason,session,alias:ready?host.alias:null,model:ready?host.model:null,
     effort:ready?host.reasoningEffort||null:null,version:ready?host.version:null,
@@ -40,7 +41,7 @@ export function dialogStatus(db,p,thread,enabled,capabilities={},target=primary)
     previous:j?.id||null,active,resumable,needsNew:!!j&&!active&&!resumable,
     lastScope:same?j.dialog.scope:null,mode:'text',status:j?.state||null,request:j?.request||null}
 }
-export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},waiting=null,target=primary){
+export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},waiting=null,target=primary,move=null){
   const {thread,version,text}=d
   check(d.consent===true&&d.provider===target.provider&&['codex','claude'].includes(target.provider)&&typeof d.fresh==='boolean',denied)
   check(typeof text==='string'&&text.trim().length&&text.length<=4000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text),denied)
@@ -52,22 +53,24 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
   check(!s.active||s.status==='unknown'&&d.fresh&&d.separate===true,'CALL_UNKNOWN · 请等待原轮结束，或先核对原记录。')
   check(d.fresh||!s.needsNew,'AUTH_REQUIRED · 不能恢复先前范围。请明确选择开启空白会话。')
   const t=readThreads(db,p,{thread}).thread
-  check(t.id===thread&&(waiting||t.version===version&&t.ui.draft===text&&t.ui.model===target.provider),'STALE_BASE · 发送前草稿或接收者已改变。')
-  const selected=!waiting&&t.ui.refs.length?previewSelection(db,p,d,s):null
+  check(t.id===thread&&(waiting||t.version===version&&t.ui.draft===text&&(move||t.ui.model===target.provider)),'STALE_BASE · 发送前草稿或接收者已改变。')
+  const selected=!move&&!waiting&&t.ui.refs.length?previewSelection(db,p,d,s):null
   check(selected?d.digest===selected.digest&&(!selected.fresh||d.fresh):!d.selection&&!d.digest,
     'SCOPE_DENIED · 原会话范围或待发送资料已改变，请重新预览。')
   check(d.tools===undefined||d.tools===true&&selected&&d.fresh&&toolsEnabled,'SCOPE_DENIED · 暂不能启动独立查询，请使用附带摘录。')
+  const owner=ownerClaim(db,p,thread,target,move,!!selected&&d.fresh)
   check(!selected||(d.tools?capabilities.tools!==false:capabilities.attach!==false),denied)
   const scope=d.tools?toolScope(selected.scope):selected?.scope||'text'
   check(!s.previous||d.fresh||s.lastScope===scope,'AUTH_REQUIRED · 范围变化，请新开空白会话。')
   const provider=target.provider,account=currentAgent(db,provider),parent=s.resumable&&!d.fresh?findAttempt(db,p.id,s.previous):null
   const request=id(),item=id(),attempt=id(),at=now(),base=snapshot(p)
-  const label=s.name+(d.tools?' 只读查询':selected?' 附资料提问':' 文字对话')
+  const label=s.name+(move?' 接手':d.tools?' 只读查询':selected?' 附资料提问':' 文字对话')
   const row={key:'dialog',role:'dialog',provider,title:label,required:false,dependencies:[],state:'active'}
   const dialog={v:1,item,attempt,revision:p.rev,board:p.board,variant:p.variant,mode:d.tools?'query':selected?'attached':'text'}
   const plan={source:label,requirements:[row],constraints:[],unknown:[],preview:true}
   const r={id:request,project:p.id,thread,seq:p.seq,at,baseline:base,refs:[],scope:{},selected:'',plan,dialog}
   const input=dialogKey(p,r),context={text}
+  if(move?.history)context.history=move.history
   if(d.tools)context.toolScope=scope
   else if(selected)context.facts=selected.facts
   const profile=jsonHash([account,s.version,s.model,s.effort,...(provider==='claude'?[body(db.data.providers.profile(provider)).seal]:[])])
@@ -77,6 +80,19 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
     dialog:{v:1,basis:workEpoch(db,p.id),command:d.requestId,profile,session:s.session,requestedModel:s.model,effort:s.effort,host:s.version,
       previous:parent?.id||null,instance:id(),scope}}
   j.dialog.capabilities={...capabilities}
+  if(owner)j.dialog.owner=owner
+  if(move){
+    const {history,...meta}=move
+    j.handoff={...meta,priorUI:{model:t.ui.model||'',refs:t.ui.refs}}
+    j.dialog.draftVersion=version+1
+    j.dialog.usesHistory=true
+    j.dialog.capabilities.steer=false
+    j.dialog.capabilities.questions=false
+    j.dialog.capabilities.autoQueue=false
+  }else if(parent?.dialog.usesHistory){
+    j.dialog.usesHistory=true
+    j.dialog.historyProof=previousProof(db,p,parent)
+  }
   if(provider==='claude'){
     j.dialog.budgetUSD=capabilities.budgetUSD
     if(!waiting)j.dialog.draftVersion=version+1
@@ -92,7 +108,7 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
   db.data.grants.issue(id(),p.id,attempt,j.contextHash,new Date(Date.now()+300000).toISOString())
   db.data.queue.enqueue(attempt,'queued',at)
   if(!waiting){
-    const saved=db.data.threads.finishPlan(at,label,thread,version)
+    const saved=move?db.data.threads.saveDraft({...JSON.parse(db.data.threads.read(p.id,thread).ui),model:provider,draft:'',refs:[]},thread,version):db.data.threads.finishPlan(at,label,thread,version)
     check(saved.changes===1,'STALE_BASE · 草稿已改变。')
   }
   event(db,p.id,request,attempt,'dialog.enqueued',{thread,provider,scope,continued:!!parent,epoch:1})
@@ -100,7 +116,8 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
 }
 export function authorizedDialog(db,p,j,enabled){
   if(!enabled||!j.dialog||!j.accept||j.account!==currentAgent(db,j.provider)||!db.data.threads.openKind(p.id,j.thread))return false
-  if(!attached(db,j))return false
+  if(!attached(db,j)||!canDeliver(db,p,j))return false
+  if(!j.handoff&&j.dialog.usesHistory&&j.dialog.previous&&!usableHistory(db,p,findAttempt(db,p.id,j.dialog.previous)))return false
   const s=dialogStatus(db,p,j.thread,enabled,j.dialog.capabilities,j.dialog.target)
   if(j.sources){
     try{

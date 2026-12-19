@@ -36,7 +36,7 @@ export function retained(F){
    await refuse(F,label+' · 没有沿用旧版授权',()=>copy(v,'approve',{job:s.proposal,digest:s.digest,confirm:true}),/仅预览|SCOPE_DENIED|许可/)
    await select(v,original)
   }
-  async function restore(ctx,{earlier:s,g}){
+  async function restore(ctx,{earlier:s,g},inspectRestore=null){
    const {kind,pg}=ctx,profile=join(folder,'prior-restored-'+kind),root=join(profile,'data-v06')
    let backup,attempts
    await ctx.latest(async(origin,v)=>{
@@ -48,6 +48,7 @@ export function retained(F){
    await restoreExport(backup,root)
    const after=inventory(root)
    assertPreserved(b,after)
+   if(inspectRestore)await inspectRestore(join(backup,'v06'),root,b,after)
    await running({profile},async origin=>{
      const dbname='prior_restored'
      const v=pg?await transition(origin,'postgres',pg.create(dbname)):await current(origin)

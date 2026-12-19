@@ -105,6 +105,7 @@ export function workspaceSnapshot(file) {
       options: rows('options'),
       requests: rows('bp_requests'),
       attempts: rows('bp_attempts'),
+      nativePlans: rows('bp_native_plans'),
       grants: rows('bp_grants'),
       sessions: rows('bp_sessions'),
       links: rows('bp_session_turns'),

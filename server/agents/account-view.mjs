@@ -34,7 +34,16 @@ export function publicAttempt(j,identity,buddy){
     const {id,requirement,request,thread,project,role,provider,epoch,input,baseline,created,started,ended,state,model,reasoningEffort}=j
     return {id,requirement,request,thread,project,role,provider,epoch,input,baseline,created,started,ended,state,model,reasoningEffort,restricted:true,reason:identityNote}
  }
- const {account,session,workspace,raw,prompt,outputSchema,sources,...visible}=j
+ const {account,session,workspace,raw,prompt,outputSchema,sources,handoff,...visible}=j
+ if(handoff){
+   const {from,to,mode,epoch,through,bytes,delivered,known,receipt}=handoff
+   visible.handoff={from,to,mode,epoch,through,bytes,count:delivered.length,kept:known.length,
+     received:!!receipt,confirmedAt:receipt?.at}
+   if(j.context?.history){
+     visible.handoff.items=JSON.parse(j.context.history).items
+     visible.context={text:j.context.text}
+   }
+ }
  if(sources)visible.links=attachmentLinks(j)
  if(j.tools)visible.tools={names:j.tools.names,calls:j.tools.calls.map(({name,output,index,callKey,turn})=>({
    name,index,callKey,turn,output:name==='find_objects'?{status:output.status,count:output.objects?.length}:output}))}

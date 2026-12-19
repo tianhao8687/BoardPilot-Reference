@@ -40,7 +40,7 @@ export function useAssignments(store,active){
      if(ctx.attention!==undefined&&ctx.attention!==attention)refreshAgenda()
      ctx.attention=attention
      ctx.cursor=state.lastSeq
-     if(state.events.some(e=>e.kind==='dialog.draft.returned')&&store.getCurrent()===thread)void store.refresh()
+     if(state.events.some(e=>e.kind==='dialog.draft.returned'||e.kind==='handoff.received'||e.kind==='handoff.returned')&&store.getCurrent()===thread)void store.refresh()
      ctx.events=[...ctx.events,...state.events].slice(-2500)
      V({...state,events:ctx.events,key})
      if(anchor&&!jump.current?.seen){
@@ -95,7 +95,7 @@ export function useAssignments(store,active){
     if(op==='interrupt'||op==='withdraw')stop(fields.attempt)
     const ctx=ref.current
     try{
-      const answer=['plan','sendDialog','followDialog'].includes(op)?await store.send(op,{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
+      const answer=['plan','sendDialog','followDialog','confirmHandoff'].includes(op)?await store.send(op,{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
       if(!ctx.active)return
       if(['probe','wbAuth','lockCodex','connectCodex','connectClaude'].includes(op)){
          ctx.cursor=0;ctx.events=[]

@@ -155,6 +155,7 @@ class ClaudeRun{
       c.bind({remote:this.session,hostVersion:this.profile.version,model:this.profile.model})
       const context=c.read({op:'context',project:j.project,attempt:j.id,digest:j.contextHash})
       const content=[{type:'text',text:context.text}]
+      if(context.history)content.unshift({type:'text',text:context.history})
       if(context.facts)content.push({type:'text',text:JSON.stringify(context.facts)})
       c.audit('turn.sending',{marker:j.id,scope:j.contextHash,model:this.profile.model})
       this.sent=true

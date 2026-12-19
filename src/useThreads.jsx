@@ -149,7 +149,7 @@ export function useThreads(active) {
       await flush(b)
       if(b.error)throw Error(b.error)
       const ui=b.ui
-      const dialogue=op==='sendDialog'||op==='followDialog'
+      const dialogue=op==='sendDialog'||op==='followDialog'||op==='confirmHandoff'
       const cmd=op==='plan'||dialogue?'work':op==='model'?'threadPlan':'thread'
       const data={op,thread:b.id,version:b.version,...fields}
       if(dialogue){
@@ -169,7 +169,7 @@ export function useThreads(active) {
       if(dialogue)b.lastCommand=null
       ownReply.current={thread:b.id,id:r.turn||r.request}
       b.version=r.version
-      b.ui=b.ui.draft===ui.draft?{...b.ui,draft:'',refs:[]}:b.ui
+      b.ui=b.ui.draft===ui.draft?{...b.ui,draft:'',refs:[],...op==='confirmHandoff'?{model:data.provider}:{}}:b.ui
       if(!alive.current||current.current!==b.id)return false
       if(op==='model')await load(p.id)
       if(!alive.current||current.current!==b.id)return false

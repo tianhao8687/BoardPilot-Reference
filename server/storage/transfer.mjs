@@ -2,7 +2,7 @@ import {existsSync,mkdirSync,statSync,unlinkSync,mkdtempSync,rmSync,realpathSync
 import {join,dirname,basename} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {ensure,space,writeRecord,readJSON} from '../updates/release.mjs'
-import {inventory,assertPreserved,secureData} from '../updates/safety.mjs'
+import {inventory,assertPreserved,secureData,assertRestoredFiles} from '../updates/safety.mjs'
 import {dbFile,lockQuotes,inspectLibrary,sameLibrary} from '../updates/library.mjs'
 import {claimWorkspace} from '../owner.mjs'
 import {manifestFiles,copyChecked,backupOwned,restoreExport,pauseForUpdate} from '../../scripts/upgrade.mjs'
@@ -107,9 +107,10 @@ export async function restorePostgres({profile,backup,before,library,move,fault=
     db.assertEmpty()
     ensure(db.identity().stamp===stamp,'目标数据库身份已改变，未复制。请重新验证。')
     await restoreExport(backup,files)
-    assertPreserved(before,inventory(files))
+    const current=inventory(files)
+    assertPreserved(before,current)
     const manifest=sealFiles(files,home)
-    checkFiles(manifest,join(backup,'v06'))
+    assertRestoredFiles(before,current,manifestFiles(join(backup,'v06')),manifest)
     const rows=sqliteRows(files)
     const engine={token,library,target,files,version}
     stageDatabase(db,{token,library,stamp},rows,fault)
@@ -150,8 +151,9 @@ export async function prepareStorage({profile,row,engine,move,fault=(_step)=>{}}
     if(move?.action==='sqlite'){
       const root=join(profile,'libraries',token)
       await restoreExport(plan.backup,root)
-      assertPreserved(plan.before,inventory(root))
-      checkFiles(plan.files,root)
+      const current=inventory(root)
+      assertPreserved(plan.before,current)
+      assertRestoredFiles(plan.before,current,plan.files,manifestFiles(root))
       return {...plan,mode:'returned',root,engine:null,text:'已把最新工作接到独立 SQLite 副本。PostgreSQL 原数据保留。'}
     }
     if(move?.action==='postgres'){

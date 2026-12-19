@@ -20,6 +20,8 @@ export function repositories(driver, tx) {
       newest:slot=>query('sessions.newest',slot)?.attempt,
       native:key=>query('sessions.native',key)?.slot,
       identify:(slot,key)=>query('sessions.identify',key,slot,key),
+      timeline:(project,thread)=>query('sessions.timeline',project,thread),
+      switching:project=>query('sessions.switching',project),
       outline:(project,thread)=>query('sessions.outline',project,thread),
     },
     agenda: {

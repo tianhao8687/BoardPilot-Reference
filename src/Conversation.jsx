@@ -346,7 +346,7 @@ export function Conversation(){
     bottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<56
     if(bottom.current)N(false)
     scroll.current=el.scrollTop
-    if(restored.current && Math.abs(ui.scroll-el.scrollTop)>1)edit({scroll:el.scrollTop},180)
+    if(restored.current&&!assignments.owner?.pending&&assignments.busy!=='confirmHandoff'&&Math.abs(ui.scroll-el.scrollTop)>1)edit({scroll:el.scrollTop},180)
   }
   const showReview=group.owner===group.thread.id
   return <div className="dConversation">
@@ -462,6 +462,8 @@ export function Composer(){
   },[ui.draft])
   async function issue(op){
     if(waiting||busy||sending.current||!ui.draft.trim()||composing)return
+    if(menu&&a.owner?.provider&&['codex','claude'].includes(menu)&&menu!==a.owner.provider)return
+    if(remote&&op==='send'&&a.owner?.pending)return toast('交接待核对。没有发送新消息。',true)
     if(op!=='note'&&missing)return toast('引用属于旧图纸，请移除后重新选择。',true)
     if((activeTurn&&op==='send'||op==='steer')&&remote){
       if(!readyForFollow)return M('dialog')
@@ -547,7 +549,8 @@ export function Composer(){
       {!c.tools&&<button type="button" disabled={waiting} className="dLink" onClick={()=>{permit(null);edit({model:''});focusInput()}}>本机核对</button>}
     </div>}
     {remote&&a.warn?.startsWith('状态未确认')&&<small className="bdWait" role="status">{a.warn}</small>}
-    {activeTurn&&<div className="bdWait">
+    {a.owner?.pending&&<div className="bdWait" role="status">{a.owner.state==='unknown'?'交接结果未知，请核对原消息。没有重发。':'已登记交接，等待接手回执。'}</div>}
+    {activeTurn&&!a.owner?.pending&&<div className="bdWait">
       <span>{waitingLabel} · 回车</span>
       {c.status==='running'&&c.capabilities?.steer&&c.control.turn&&<button type="button" className="dLink" disabled={!ui.draft.trim()||waiting||ui.refs.length>0} onClick={()=>issue('steer')}>现在补充</button>}
     </div>}
@@ -563,8 +566,8 @@ export function Composer(){
       <Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>
       <span className="dGrow"/>
       <button className="bpMode" aria-label={remote?'切换接收者，当前为 '+who:undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
-        {remote?(c?.ready?(c.version==='replay'?'模拟 · 发给 ':'发给 ')+who:who+' 未连接'):protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
-      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?(c?.ready?'发给 '+who:'查看 '+who+' 连接'):protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
+        {a.owner?.pending?'交接待核对':remote?(c?.ready?(c.version==='replay'?'模拟 · 发给 ':'发给 ')+who:who+' 未连接'):protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
+      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?(c?.ready?'发给 '+who:'查看 '+who+' 连接'):protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy||!!(remote&&a.owner?.pending)} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
   <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?ui.refs.length?(authorization.attached&&authorization.sourceKey===sourceKey?authorization.attached.tools?who+' · 仅本轮查询 · 可能耗费额度':who+' · 附所选资料 · 可能耗费额度':who+' · 需核对摘录'):who+' · 只发正文 · 可能耗费额度':(c?.ready?who+' · 发送前确认范围':c?.enabled?who+' · 账号待核对，未外发':who+' · 未连接，未外发')) :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':'本机查资料 · 不外发'}{!remote&&!ui.model&&!protectedRequest&&<button type="button" className="bpReceiver" onClick={()=>pick('dialog')}>{c?.ready?'选择 Codex':'连接 Codex'}</button>}</span>
