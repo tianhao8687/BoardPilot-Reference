@@ -1,0 +1,37 @@
+.bpPeople,.bpInline,.bpSources,.bpWho,.bpInline label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bpPeople,.bpSources{gap:4px 18px}
+.bpWho,.bpInline button{color:var(--d-blue);font-size:14px;min-height:32px;padding:2px 0}
+.bpWho:hover,.bpSendLine summary:hover,.bpSentences summary:hover{text-decoration:underline}
+.bpEvidence,.bpShared,.bpPrivate,.bpReview{min-width:0;overflow-wrap:anywhere;line-height:1.65}
+.bpPrivate{display:flex;flex:1 0 0%;flex-direction:column;min-height:min(380px,100%);background:white}
+.bpPrivate .ixHead{padding:10px 16px}
+.bpPrivate .ixHead .dRow{justify-content:space-between;gap:5px 12px;font-size:14px}
+.bpSources{font-size:14px;margin:4px 0}
+.bpSources button{min-height:28px}
+.bpPrivateRows{flex:1;overflow:auto;min-height:70px;padding:14px 16px;overscroll-behavior:contain}
+.bpPrivateRows section{border-top:1px solid var(--d-line);padding:12px 0;margin-top:12px}
+.bpSays,.bpAsk,.bpReview blockquote,.bpPrivate blockquote,.bpShared blockquote{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;font-size:15px}
+.bpAsk{background:#edf4ff;color:#143474;margin-left:18px;padding:8px 12px;border-radius:12px 12px 3px 12px}
+.bpSideReceipt,.bpSentences,.bpSendLine,.bpFactQuestion{margin:7px 0;font-size:14px}
+.bpSendLine summary,.bpSentences summary{cursor:pointer;color:var(--d-blue);width:fit-content;padding:4px 0}
+.bpSentences>div{border-left:2px solid #d8e4fb;padding-left:10px}
+.bpInline{gap:6px 16px}
+.bpInline label{min-height:32px;font-size:14px;cursor:pointer}
+.bpInline input{width:16px;height:16px;margin:0;accent-color:var(--d-blue)}
+.bpInline button.bpPrimary{padding:7px 14px;background:#215bcd;color:white;font-weight:600;border-radius:7px}
+.bpInline button.bpPrimary:disabled{opacity:.5}
+.bpPrivateInput,.bpReview{flex:none;overflow:auto;max-height:56%;padding:12px 16px;border-top:1px solid var(--d-line)}
+.bpReview{background:#f1f6fe}
+.bpReview .bpInline,.bpPrivateInput .bpInline{margin-top:6px;justify-content:space-between}
+.bpReview blockquote,.bpPrivate blockquote,.bpShared blockquote{padding:2px 12px;border-left:3px solid #b9cbed;color:#37465c}
+.bpPrivate small,.bpShared small,.bpReview small,.bpEvidence small{display:block;color:var(--d-help);line-height:1.55;font-size:13px}
+.bpPrivate>[role=status],.bpPrivate>[role=alert]{padding:4px 16px}
+.bpPrivate [role=alert],.bpEvidence [role=alert]{color:#a12d10}
+.bpPrivate textarea,.bpSendLine textarea{display:block;width:100%;resize:vertical;min-height:62px;max-height:25vh;border:1px solid #c9d4e3;border-radius:8px;margin-top:6px;padding:8px 10px;font:inherit;font-size:15px;line-height:1.55;color:inherit;background:white}
+.bpPrivate textarea:focus,.bpSendLine textarea:focus{outline:2px solid var(--d-blue);outline-offset:1px}
+@media(max-width:730px){
+ .bpWho,.bpSources button,.bpInline button,.bpInline label,.bpSendLine summary,.bpSentences summary{min-height:40px}
+ .bpSendLine textarea,.bpPrivate textarea{font-size:16px}
+ .bpPrivate .ixHead,.bpPrivateInput,.bpReview,.bpPrivateRows{padding:10px 12px}
+ .bpPrivate .ixHead .dRow{line-height:1.3}
+}

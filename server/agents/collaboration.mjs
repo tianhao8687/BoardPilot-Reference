@@ -13,6 +13,7 @@ import {canSeeJob,identities,publicAttempt} from './account-view.mjs'
 import {receiver,sessionReceipt} from './sessions.mjs'
 import {projectSelection} from './attachments.mjs'
 import {toolNames} from './read-tools.mjs'
+import {assess} from './evidence.mjs'
 import {allows} from './adapter.mjs'
 
 const ownerKey=randomBytes(32)
@@ -212,13 +213,15 @@ export function groupView(w,p,r){
      summary=reduction(r,jobs)
    }catch{changed=true}
  }
+ const assessment=evidence?assess(db,p,r,jobs)?.view:null
+ if(assessment&&['unavailable','review','frozen'].includes(assessment.state)){changed=true;summary=null}
  const archived=changed&&evidence?reduction(r,jobs,true):null
  const frozen=archived&&db.data.events.attemptHistory(p.id,jobs[0].id)
    .some(e=>e.kind==='group.reduced'&&body(e).key===archived.key)?archived:null
  return {id:r.id,at:r.at,thread:r.thread,project:p.id,plan:r.plan,baseline:r.baseline,
    group:{kind:g.kind,epoch:g.epoch,owner:g.owner,count:g.count,stamp:stateStamp(current),
      complete:jobs.filter(j=>j.state==='returned'&&j.partProof).length,
-     attempts:all.length,active,summary,frozen,changed,simulated:jobs.some(j=>j.dialog.host==='replay'),
+     attempts:all.length,active,summary,frozen,changed,evidence:assessment,simulated:jobs.some(j=>j.dialog.host==='replay'),
      canExplain:!!(w.groupEnabled&&summary&&g.kind==='check'&&!extra),restricted:!evidence},
    items,complete:false}
 }

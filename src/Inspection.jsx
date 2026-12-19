@@ -10,6 +10,7 @@ export function useInspection(group,reader,composer){
   const {p,api,clearSuccess}=useApp()
   const [shown,set]=useState(null)
   const origin=useRef(null),capture=useRef(null),restore=useRef(null),serial=useRef(0)
+  const guard=useRef(null)
   const trail=useRef([]),current=useRef(null),pendingFocus=useRef(null)
   const scope=JSON.stringify([p.id,group?.thread.id,p.seq,group?.stamp,group?.source])
   const entry=shown?.scope===scope?shown:null
@@ -19,6 +20,7 @@ export function useInspection(group,reader,composer){
   }
   useLayoutEffect(()=>{
     serial.current++
+    guard.current=null
     origin.current=null
     restore.current=null
     pendingFocus.current=null
@@ -33,7 +35,11 @@ export function useInspection(group,reader,composer){
     pendingFocus.current=null
     restoreFocus()
   },[shown,scope])
-  function dismiss(focus=true,after){
+  function dismiss(focus=true,after,ready=false){
+    if(!ready&&guard.current&&focus){
+      const start=serial.current
+      return guard.current().then(ok=>{if(ok&&start===serial.current)dismiss(focus,after,true)})
+    }
     const prior=origin.current
     const token=++serial.current
     origin.current=null
@@ -60,11 +66,21 @@ export function useInspection(group,reader,composer){
   }
   function back(focus=true){
     if(!focus||!trail.current.length)return dismiss(focus)
+    if(guard.current){
+      const start=serial.current
+      return guard.current().then(ok=>{
+        if(ok&&start===serial.current){guard.current=null;back(focus)}
+      })
+    }
     const previous=trail.current.pop()
     // Recheck the old pointer. Never keep returned source lines as a history entry.
     inspect(previous.trigger,previous.items,previous.index,'back',previous.view)
   }
   async function inspect(trigger,items,index=0,mode='open',view=null,editing=false,target=null){
+    if(guard.current){
+      const start=serial.current
+      if(!await guard.current()||start!==serial.current)return
+    }
     const token=++serial.current
     const pointer=items[index]
     if(!pointer)return dismiss()
@@ -88,8 +104,22 @@ export function useInspection(group,reader,composer){
     }
     const prior=mode==='step'&&last?.value?.focus?.pad?{ref:last.value.focus.id,view:capture.current?.()}:null
     const next={scope,items,index,token,trigger,depth:trail.current.length,view,mode,prior}
+    if(pointer.kind==='participant'){
+      display({...next,value:pointer})
+      return
+    }
     display(next)
     try{
+      if(pointer.kind==='evidence'){
+        const d=pointer.target
+        const r=await api('work',p.id,p.seq,{v:1,op:'evidenceRecord',thread:group.thread.id,requestId:crypto.randomUUID(),...d})
+        if(token!==serial.current)return
+        const value=r.value
+        if(!value||r.id!==d.digest||r.group!==d.group||r.field!==d.field||value.project!==p.id||
+           value.thread!==group.thread.id||value.stamp!==group.stamp||value.citation?.proof!==d.proof)
+           throw Error('版本或来源不同，请重新核对。')
+        return display({...next,value})
+      }
       const attached=pointer.kind==='attached'
       const record=attached||pointer.kind==='review'?await api('work',p.id,p.seq,{
         v:1,op:attached?'dialogRecord':'pinRecord',requestId:crypto.randomUUID(),...pointer.target
@@ -122,7 +152,7 @@ export function useInspection(group,reader,composer){
     if(!entry||entry.token!==serial.current||result.thread!==group.thread.id)return
     display({...entry,record:result})
   }
-  return {entry,inspect,record,track,back,dismiss,isCurrent:token=>token===serial.current,capture,restore,original:()=>origin.current?.view,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
+  return {entry,inspect,record,guard,track,back,dismiss,isCurrent:token=>token===serial.current,capture,restore,original:()=>origin.current?.view,step:n=>inspect(entry.trigger,entry.items,entry.index+n,'step')}
 }
 
 function ownerOf(turn,task){
@@ -242,10 +272,10 @@ export function InspectionHeader(){
         <span>{{part:'PCB 器件',net:'PCB 端点 · '+value.ends?.length+' 处',sample:'样机记录',file:'原始资料',original:'原件预览',price:'用量与报价',silk:'顶层丝印'}[value.kind]}</span>
       </div>:<div className="ixFinding" aria-live="polite"><b>{value.net}</b><span>{value.physical?'板端':'网络提示'} <strong>{value.boardPin}</strong></span>
         <span>固件 <strong>{value.firmwarePin}</strong></span>
-        <span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>
+        {value.archive?<strong>原记录 · 当前目标未知</strong>:<span className={value.state==='conflict'?'ixRisk':''}>{value.state==='conflict'?'引脚冲突':'两侧一致'}</span>}
       </div>}
-    {(value?.pick||value?.citation?.type==='pin')&&<CarrySource key={token} value={value} token={token}/>}
-    {value?.citation?.type==='pin'&&<PinProgress selection={value.citation}/>}
+    {!value?.archive&&(value?.pick||value?.citation?.type==='pin')&&<CarrySource key={token} value={value} token={token}/>}
+    {!value?.archive&&value?.citation?.type==='pin'&&<PinProgress selection={value.citation}/>}
     {value?.citation?.type==='quote'&&<CarrySource key={token} value={value} token={token}/>}
     {pinned&&<div className="bpPinned">已固定原视野，图中选区保持不变。<button className="dLink" onClick={()=>edit({pinned:false})}>取消固定并定位</button></div>}
   </header>
@@ -265,7 +295,7 @@ export function InspectionDetail(){
       <pre aria-label="原始源码" tabIndex={0}>{r.code.map(t=><span key={t.line} data-line={t.line}
         className={t.line===r.line?'ixLine':''}><i>{t.line}</i>{t.text}</span>)}</pre>
     </div>
-    <p className="dFine">{r.state==='conflict'?'先核对固件构建目标和封装映射。':'仅确认两侧声明一致。'}此处未验证实物通信。</p>
+    <p className="dFine">{r.archive?'仅回看当时目标 '+r.priorTarget+' 的原行。当前版本暂不可比。':r.state==='conflict'?'先核对固件构建目标和封装映射。':'仅确认两侧声明一致。'}此处未验证实物通信。</p>
   </section>
 }
 

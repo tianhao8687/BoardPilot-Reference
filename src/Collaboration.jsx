@@ -1,4 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Evidence,ParticipantLink} from './Participant'
 import {ChevronDown} from 'lucide-react'
 import {useDesk} from './Studio'
 import {Fields} from './DialogTurn'
@@ -116,7 +117,7 @@ export function Progress({group:g,items}){
  const waiting=items.find(t=>t.phase==='paused')
  const name=g.kind==='ask'?'@ '+names[items[0]?.provider]:'一起核对'
  const info=problem?problem.title+' '+states[problem.phase]:waiting?waiting.title+'已暂停':
-   g.changed?'原记录，需重新核对':g.restricted?'原账号受限':g.active&&g.complete===g.count?'正在等待解释':
+   g.evidence?.reviewed?'变动项已复核':g.evidence?.state==='unavailable'?'暂不可比':g.changed?'原记录，需重新核对':g.restricted?'原账号受限':g.active&&g.complete===g.count?'正在等待解释':
    g.complete===g.count?'已回复':items.some(t=>t.wait)?'等待前置项':'进行中'
  return <span role="status">{g.simulated?'模拟 · ':''}{name} · {g.complete}/{g.count} · {info}</span>
 }
@@ -128,24 +129,13 @@ function Source({t,children}){
    request:j.request,thread:j.thread,item:t.id,epoch:j.epoch,attempt:j.id,link
  })}>{children||link.label}</button>
 }
-function Result({r}){
- const s=r.group.summary
- if(!s||s.state==='answered')return null
- const pick=field=>r.items.find(t=>t.field===field)
- return <div className="bpComparison">
-   <b>{s.pad} · {s.net}　{s.state==='match'?'两份资料一致':'两份资料对不上'}</b>
-   <div><Source t={pick('net')}>板端 {s.board}</Source><span aria-hidden> / </span>
-     <Source t={pick('line')}>{s.file} 第 {s.line} 行 {s.firmware}</Source></div>
-   <small>本机按原件对照，未验证编译配置或样机。</small>
- </div>
-}
-function Part({t,onAction,onRetry}){
+function Part({r,t,onAction,onRetry}){
  const {assignments:a}=useDesk()
  const j=t.attempts[0],phase=t.phase
  const queued=phase==='queued'||phase==='paused',running=phase==='running'||phase==='sending'
  const act=(op,text)=><button type="button" disabled={!!a.busy} onClick={()=>onAction(op,t)}>{text}</button>
  return <section tabIndex={-1} data-item={t.id} data-attempt={j.id} data-phase={phase} className="bpGroupPart">
-   <b>{names[t.provider]} · {t.title}</b>　{t.wait&&phase==='queued'?'等待前置项':states[phase]}
+   {phase==='returned'&&!t.restricted&&t.key!=='explain'?<ParticipantLink r={r} t={t}/>:<b>{names[t.provider]} · {t.title}</b>}　{t.wait&&phase==='queued'?'等待前置项':states[phase]}
    {j.restricted?<p>请用原账号查看。</p>:<>
      <small>第 {j.epoch} 次 · {t.field==='text'?'仅文字':t.via==='query'?'工具调用 '+(j.tools?.calls.length||0)+' 次':'随附摘录，未自主查板'}
        {j.dialog?.host==='replay'?' · 模拟':(j.usage?.totalTokens!=null?' · '+j.usage.totalTokens+' token':' · 用量未知')+
@@ -184,13 +174,16 @@ export function GroupTurn({r}){
       <Progress group={g} items={items}/><ChevronDown size={15}/>
     </button>
     {open&&<div className="bpParts">
-      {items.map(t=><Part t={t} key={t.id} onAction={act} onRetry={x=>set({kind:'retry',group:r.id,key:x.key})}/>)}
+      {items.map(t=><Part r={r} t={t} key={t.id} onAction={act} onRetry={x=>set({kind:'retry',group:r.id,key:x.key})}/>)}
       {canStop.length>1&&canStop.every(t=>!t.restricted&&(['queued','paused'].includes(t.phase)||t.controls.interrupt))&&
        <button type="button" disabled={!!a.busy} className="dLink" onClick={()=>act('stopGroup')}>停止整组</button>}
     </div>}
+    {!open&&items.some(t=>t.phase==='returned'&&t.key!=='explain'&&!t.restricted)&&<div className="bpPeople">
+       {items.filter(t=>t.phase==='returned'&&t.key!=='explain'&&!t.restricted).map(t=><ParticipantLink r={r} t={t} key={t.id}/>)}
+    </div>}
     {g.frozen&&<p className="dFine">原组记录 · {g.frozen.state==='answered'?'已收到单问回复':g.frozen.pad+' 板端 '+g.frozen.board+'，固件 '+g.frozen.firmware} · 仅供追溯</p>}
     {!open&&s?.state==='answered'&&<div className="bdAnswer">{items[0].attempts[0].answer}</div>}
-    <Result r={r}/>
+    <Evidence r={r}/>
     {explain?.answer&&s&&<><small>{names[explain.provider]} 的补充解释 · 仅供参考</small>
        <div className="bdAnswer">{explain.answer}</div></>}
     {spec?<div tabIndex={-1} ref={confirm} className="bpConfirmAgain">

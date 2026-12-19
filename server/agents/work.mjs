@@ -1,3 +1,7 @@
+import {resolveEvidence} from './evidence.mjs'
+import {sideView,saveSide,previewSide,confirmSide,sideAction,chooseSentence,withdrawShare} from './side-dialog.mjs'
+import {shareView} from './shared.mjs'
+import {questionStates} from './side-guard.mjs'
 import {previewGroup,confirmGroup,preflightGroup,groupView,groupAction,suggestion} from './collaboration.mjs'
 import {settle,certify} from './branch-guard.mjs'
 import {ClaudeCliAdapter} from './claude-adapter.mjs'
@@ -163,6 +167,7 @@ export class Work{
    check(!opts.factory||process.env.BOARDPILOT_OFFLINE==='1','SCOPE_DENIED · 仅隔离测试进程允许注入适配器。')
    this.adapters=new Map([['codex',new CodexAdapter(this)]])
    this.adapters.set('claude',new ClaudeCliAdapter(this))
+   this.sideEnabled=process.env.BOARDPILOT_OFFLINE!=='1'&&process.env.BOARDPILOT_SIDE==='preview'
    this.groupEnabled=process.env.BOARDPILOT_OFFLINE!=='1'&&process.env.BOARDPILOT_COLLABORATION==='preview'
    this.handoffEnabled=process.env.BOARDPILOT_OFFLINE!=='1'&&process.env.BOARDPILOT_HANDOFF==='preview'
    this.routeFor=(project,thread)=>activeReceiver(db,project,thread)
@@ -324,6 +329,13 @@ export class Work{
      db.audit(p.id,'provider-lock','隐藏本机 Codex 记录。未操作外部账号或原生客户端。')
      return {locked:true}
    }
+   if(['sideView','previewShare','previewSide','evidenceRecord'].includes(d.op)){
+     check(p.seq===seq,'STALE_BASE · 原件有变化，请重新确认。')
+     if(d.op==='sideView')return sideView(this,p,d)
+     if(d.op==='previewShare')return chooseSentence(this,p,d)
+     if(d.op==='previewSide')return previewSide(this,p,d)
+     return resolveEvidence(db,p,d)
+   }
    if(d.op==='previewGroup'||d.op==='confirmGroup'){
      check(p.seq===seq,'STALE_BASE · 工程已变化，请重新分工。')
      if(d.op==='previewGroup')return previewGroup(this,p,d)
@@ -363,7 +375,7 @@ export class Work{
      }
      check(r.attempt&&!r.retiredOnRestore&&r.thread===d.thread,'SCOPE_DENIED · 原消息不匹配。')
      const j=findAttempt(db,key,r.attempt)
-     check((j.dialog?.command===d.command||r.entry&&j.followUps?.some(f=>f.id===r.entry&&f.command===d.command))&&canSeeJob(j,identities(db),this.buddy),identityNote)
+     check(!j.side&&(j.dialog?.command===d.command||r.entry&&j.followUps?.some(f=>f.id===r.entry&&f.command===d.command))&&canSeeJob(j,identities(db),this.buddy),identityNote)
      return {...r,replay:true}
    }
    if(d.op==='previewPin'||d.op==='pinRecord'){
@@ -399,7 +411,7 @@ export class Work{
    if(d.op==='list')return this.list(p,d)
    if(d.op==='report'){
      const req=findReq(db,key,d.request)
-     check(req.thread===d.thread,'SCOPE_DENIED · 对账表仅限所在对话')
+     check(!req.side&&!req.branch&&!req.shared&&!req.group&&req.thread===d.thread,'SCOPE_DENIED · 对账表仅限所在对话')
      check(p.seq===seq&&!this.desktop?.summary(p.id)?.drift,'STALE_BASE · 请先刷新当前工程')
      const r=this.list(p,{thread:d.thread,anchor:req.id,limit:1}).list.find(t=>t.id===req.id)
      return briefReport(db,p,r)
@@ -455,6 +467,12 @@ export class Work{
      if(d.op==='newWorkflow')return this.workflow(cur,d,true)
      if(d.op==='commitInputs'||d.op==='commitQuestion')return commitInputs(db,cur,d,(next,row,req)=>initialize(db,next,req,row,this.buddy),stateKey,deriveRequest)
      if(['followDialog','changeFollow','answerDialog'].includes(d.op))return followCommand(this,cur,d,fn=>{action=fn})
+     if(d.op==='saveSide')return saveSide(this,cur,d)
+     if(d.op==='shareSentence')return chooseSentence(this,cur,d,true)
+     if(d.op==='withdrawShare')return withdrawShare(this,cur,d)
+     if(d.op==='confirmSide')return confirmSide(this,cur,d)
+     if(d.op==='sideAction')return sideAction(this,cur,d,fn=>{action=fn})
+     if(d.op==='reviewEvidence')return resolveEvidence(db,cur,d,true)
      if(d.op==='confirmGroup')return confirmGroup(this,cur,d)
      if(d.op==='groupAction')return groupAction(this,cur,d,fn=>{action=fn})
      if(d.op==='markHistory')return markHistory(db,cur,d)
@@ -496,6 +514,14 @@ export class Work{
    let nextChange=null
    for(const r of rows){
       const v=findReq(db,p.id,r.id),later=successor(db,p.id,r.id)
+      if(v.shared){
+        const {shared}=shareView(db,p,v)
+        if(!search||[r.title,r.original,shared.text].some(x=>x?.toLowerCase().includes(search))){
+          counts.all++;counts.records++
+          if(['all','records','history',undefined].includes(d.filter))list.push({...r,shared:true,group:'history',tasks:[]})
+        }
+        continue
+      }
       const issue=v.estimate&&planWarning(db,p,v,threadStamp(p))
       if(issue)r.estimateWarning=issue
       if(v.pinReview)r.pinReview=v.pinReview
@@ -569,7 +595,7 @@ export class Work{
    const requests=db.data.requests.inbox(p.id,d.thread,limit).map(body)
    if(d.anchor&&!requests.some(q=>q.id===d.anchor)){
       const req=findReq(db,p.id,d.anchor)
-      check(req.thread===d.thread&&!req.branch,'SCOPE_DENIED · 请先回到该委托所在对话')
+      check(req.thread===d.thread&&!req.branch&&!req.side,'SCOPE_DENIED · 请先回到该委托所在对话')
       requests.push(req)
    }
    const current=snapshot(p),services=available(db,this.buddy)
@@ -583,6 +609,7 @@ export class Work{
      return access.get(attempt)
    }
    const list=requests.map(req=>{
+     if(req.shared)return shareView(db,p,req)
      if(req.group)return groupView(this,p,req)
      const rows=db.data.requirements.forRequest(req.id).map(body)
      const items=rows.map(t=>{
@@ -614,12 +641,19 @@ export class Work{
        !review(t).open)&&closedScope(req)}
      return {...r,summary:summary(db,p,r)}
    })
+   questionStates(db,p,d.thread,list)
+   for(const r of list){
+     for(const run of r.shared?.replies||r.group?.evidence?.question?.runs||[]){
+       const j=findAttempt(db,p.id,run.id),c=this.capabilities(j.provider)
+       run.controls={interrupt:allows(c,j,'interrupt'),inspect:!!(j.remote&&allows(c,j,'inspect')&&!sessionReceipt(db,j).archived)}
+     }
+   }
    const events=db.data.events.since(p.id,d.thread,Number.isSafeInteger(d.lastSeq)?d.lastSeq:0).map(v=>visibleEvent(v,hasAccess(v.attempt)))
    const dialog=this.dialogStatus(p,d.thread)
    const connections=Object.fromEntries([...this.adapters.keys()].map(provider=>[provider,
      dialog.provider===provider?dialog:this.dialogStatus(p,d.thread,receiver(provider))]))
    const owner=ownerStatus(db,p,d.thread)
-   return {list,total,dialog,connections,owner,groupEnabled:this.groupEnabled,groupBusy:db.data.requests.groupBusy(p.id,d.thread)?.parent||null,simulated:process.env.BOARDPILOT_OFFLINE==='1',handoffEnabled:this.handoffEnabled,testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
+   return {list,total,dialog,connections,owner,delivering:db.data.requests.sideBusy(p.id,d.thread)?.state||null,sideEnabled:this.sideEnabled,groupEnabled:this.groupEnabled,groupBusy:db.data.requests.groupBusy(p.id,d.thread)?.parent||null,simulated:process.env.BOARDPILOT_OFFLINE==='1',handoffEnabled:this.handoffEnabled,testProfile:process.env.BOARDPILOT_CODEX_TEST==='6.3a-medium'&&process.env.BOARDPILOT_OFFLINE!=='1',more:total>list.length,events,lastSeq:events.at(-1)?.seq??d.lastSeq??0,providers:available(db,this.buddy),base:current.id}
  }
  create(p,d,approval){
    const db=this.db, t=findItem(db,p.id,d.item), req=findReq(db,p.id,t.request)
@@ -868,7 +902,7 @@ export class Work{
      const j=claim.job
      const t=findItem(db,j.project,j.requirement),req=findReq(db,j.project,t.request)
      const project=db.read(j.project)
-     const authorized=(!j.branch||this.groupEnabled)&&(!j.handoff||this.handoffEnabled)&&canSeeJob(j,identities(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&
+     const authorized=(!j.side||this.sideEnabled)&&(!j.branch||this.groupEnabled)&&(!j.handoff||this.handoffEnabled)&&canSeeJob(j,identities(db),this.buddy)&&!successor(db,j.project,j.request)&&j.accept&&t.epoch===j.epoch&&this.granted(j)&&
        (!j.dialog||allows(this.capabilities(j.provider),j,'start')&&(!j.tools||this.diagnosis(j.provider).tools)&&authorizedDialog(db,project,j,this.enabled(j.provider)))&&
        (!req.estimate||!planWarning(db,project,req,threadStamp(project)))&&stateKey(db,project,t,req)===j.input
      if(!authorized){
@@ -939,7 +973,7 @@ export class Work{
         check(!this.closed&&t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 运行已结束或材料已变化')
         check(canSeeJob(j,identities(db),this.buddy)&&!successor(db,j.project,j.request),identityNote)
         if(j.tools)check(this.diagnosis(j.provider).tools,'SCOPE_DENIED · 工具已关闭。')
-        if(j.dialog)check(this.diagnosis(j.provider).ready&&authorizedDialog(db,db.read(j.project),findAttempt(db,j.project,j.id),this.enabled(j.provider)),'SCOPE_DENIED · 已撤权或连接发生改变。')
+        if(j.dialog)check((!j.side||this.sideEnabled)&&this.diagnosis(j.provider).ready&&authorizedDialog(db,db.read(j.project),findAttempt(db,j.project,j.id),this.enabled(j.provider)),'SCOPE_DENIED · 已撤权或连接发生改变。')
         if(j.review){
           const p=db.read(j.project),req=findReq(db,j.project,j.request)
           assertReviewSource(db,p,req)
@@ -955,7 +989,7 @@ export class Work{
        if(kind==='delta'&&j.dialog)return
        if(kind==='dialog.question'&&j.dialog){current.dialog.interactive=true;storeAttempt(db,current)}
        if(kind==='turn.sending'){
-         if(current.branch)check(this.groupEnabled&&authorizedDialog(db,db.read(j.project),current,this.enabled(j.provider)),'SCOPE_DENIED · 协作权限已变化。')
+         if(current.branch||current.side)check((current.side?this.sideEnabled:this.groupEnabled)&&authorizedDialog(db,db.read(j.project),current,this.enabled(j.provider)),'SCOPE_DENIED · 协作权限已变化。')
          check((!current.dialog||attached(db,current)&&current.dialog.instance===j.dialog.instance&&current.epoch===j.epoch)&&current.accept&&this.granted(current)&&current.state==='sending','SCOPE_DENIED · 本轮授权已失效')
          const t=findItem(db,j.project,j.requirement)
          check(t.epoch===j.epoch&&stateKey(db,db.read(j.project),t,findReq(db,j.project,t.request))===j.input,'STALE_BASE · 外发前资料已变化')
@@ -1078,6 +1112,7 @@ export class Work{
           if(j.dialog){
              check(canSeeJob(j,identities(db),this.buddy),identityNote)
              if(j.handoff)check(this.handoffEnabled,'SCOPE_DENIED · 交接入口已关闭。')
+             if(j.side)check(this.sideEnabled&&authorizedDialog(db,p,j,this.enabled(j.provider)),'SCOPE_DENIED · 本轮来源或授权已变更。')
              finishDialog(j,t,raw)
              if(j.branch){
                check(this.groupEnabled,'SCOPE_DENIED · 协作已关闭。')
@@ -1102,7 +1137,7 @@ export class Work{
              event(db,j.project,j.request,jid,'evidence.checked',{proof:checked.proof,verified:checked.verified})
           }
         }catch(e){
-           if(j.branch){delete j.answer;delete j.partProof}
+           if(j.branch||j.side){delete j.answer;delete j.partProof}
            if(j.handoff){delete j.answer;delete j.handoff.receipt}
            t.result=null;j.state='rejected'
            j.reason=e instanceof SyntaxError?'VERIFY_FAILED · 主机未返回规定的结构':publicError(e)
@@ -1138,7 +1173,7 @@ export class Work{
      if(t.epoch===j.epoch)storeItem(db,t)
      this.retire(j);storeAttempt(db,j)
      settle(this,j)
-     db.data.threads.notify(now(),db.option('thread:'+p.id,''),r.thread)
+     if(j.side?.kind!=='private')db.data.threads.notify(now(),db.option('thread:'+p.id,''),r.thread)
      event(db,j.project,j.request,jid,'attempt.'+j.state,{state:j.state,turn:j.turn,receiveHash:j.receiveHash,reason:j.reason},'terminal:'+j.state)
    })
    if(job.dialog&&state==='returned'&&!reconciled)promoteAfter(this,jid,job.project)

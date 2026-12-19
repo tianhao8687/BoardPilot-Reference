@@ -12,7 +12,7 @@ export function Handoff({target,close}){
  const [revision,update]=useState(0),[more,expand]=useState(false)
  const lock=useRef(false)
  const provider=target.provider,thread=group.thread.id
- const watch=JSON.stringify([ui.draft,ui.refs.map(r=>r.proof),provider,target.session,thread,a.owner,a.latest])
+ const watch=JSON.stringify([ui.draft,ui.refs.map(r=>r.proof),provider,target.session,thread,a.owner,a.latest,a.delivering])
  // Keep the same inputs while recalculating a selection. Never display an
  // earlier recipient's content or allow sending with an earlier digest.
  const requested=JSON.stringify([spec,revision])

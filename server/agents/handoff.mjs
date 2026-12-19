@@ -2,6 +2,7 @@
 // session links. An unacknowledged attempt cannot move the owner or cursor.
 import {createHmac,randomBytes} from 'node:crypto'
 import {check} from '../../core/sources.mjs'
+import {sharedLines} from './shared.mjs'
 import {body,findAttempt,storeAttempt,event,publicError} from './ledger.mjs'
 import {canSeeJob,identities} from './account-view.mjs'
 import {jsonHash,snapshot} from './facts.mjs'
@@ -121,6 +122,9 @@ function createCatalog(db,p,thread,rows,side,refs=[],fields=[]){
    }
    for(const x of j.handoff?.references||[])fact(x.ref,x.mode,seq,f=>hash(f)===x.digest)
  }
+ for(const line of sharedLines(db,p,thread)){
+   add(['shared',line.id],rows.length,'带回的原句 · 未核实',line.text,4,false)
+ }
  if(side.message)add(['effect',side.stamp],rows.length,'已核对改动',side.message,0)
  check(Array.isArray(fields)&&fields.length<=16&&new Set(fields.map(x=>x?.proof)).size===fields.length,denied)
  const references=[]
@@ -217,6 +221,11 @@ function project(w,p,d,confirm=false){
  check(w.handoffEnabled&&selectedThread(db,p,thread)&&Object.hasOwn(label,provider),denied)
  const t=db.data.threads.read(p.id,thread),ui=JSON.parse(t.ui)
  const rows=timeline(db,p,thread),o=state(rows,initial(db,p,thread))
+ const forwarding=db.data.requests.sideBusy(p.id,thread)
+ if(forwarding){
+   check(!confirm,blocked)
+   return {view:{blocked:forwarding.state==='unknown'?'转达结果未知，请先核对原消息。':'请等已确认的转达完成，再交接。',wait:forwarding.state!=='unknown'}}
+ }
  const busyGroup=db.data.requests.groupBusy(p.id,thread)
  if(busyGroup){
    check(!confirm,blocked)
@@ -265,7 +274,7 @@ function project(w,p,d,confirm=false){
    payload:hash([sel.payload,ui.draft]),expires,
    references:catalog.references.filter(x=>sel.delivered.includes(x.key))}
  const digest=signed([meta,t.version,p.id,thread,s.session,s.previous,s.capabilities,s.alias,s.model,
-   d.fields||[],sel.selected,catalog.hidden,identities(db)])
+   d.fields||[],sel.selected,catalog.hidden,identities(db),db.data.requests.jointHead(p.id,thread)||null])
  const entry={provider,version:t.version,session:s.session,alias:s.alias,previous:s.previous,
    fresh:sel.mode!=='delta',thread,consent:true,text:ui.draft,requestId:d.requestId}
  if(confirm){

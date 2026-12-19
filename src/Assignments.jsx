@@ -16,6 +16,7 @@ import {PinAssignment,PinQueueRow} from './PinReview'
 
 const names={eda:'嘉立创专业版',qwen:'Qwen3 · 本机',phi:'Phi4 · 本机',auto:'按原文分工',local:'本机规则',codex:'Codex',workbuddy:'WorkBuddy',human:'工程师本人','workbuddy-cloud':'WorkBuddy 云端','workbuddy-local':'WorkBuddy 本机'}
 const status={planned:'待执行',paused:'已暂停',queued:'排队中',active:'运行中',verified:'核验通过',checking:'待复核',blocked:'待处理',stale:'已失效',returned:'已返回',superseded:'仅归档',cancelled:'已取消',stopping:'等待中断回执',unknown:'主机状态未知',sending:'正在连接',running:'执行中',interrupted:'已中断',failed:'执行失败',rejected:'核验未过'}
+import {SharedTurn} from './Participant'
 import {GroupTurn,Progress} from './Collaboration'
 const empty={list:[],events:[],lastSeq:0,providers:[]}
 export function useAssignments(store,active){
@@ -63,7 +64,8 @@ export function useAssignments(store,active){
            }
         }))
      }
-     const running=state.list.some(r=>r.items.some(t=>t.state==='active'||['sending','running','queued','stopping'].includes(t.attempts[0]?.state)))
+     const running=state.list.some(r=>[...r.shared?.replies||[],...r.group?.evidence?.question?.runs||[]]
+       .some(j=>['queued','sending','running','stopping'].includes(j.state))||r.items.some(t=>t.state==='active'||['sending','running','queued','stopping'].includes(t.attempts[0]?.state)))
      clearTimeout(ctx.timer)
      clearTimeout(ctx.expires)
      const codex=state.providers.filter(s=>['codex','claude'].includes(s.provider)&&s.status==='ready').sort((l,r)=>l.at.localeCompare(r.at))[0]
@@ -547,6 +549,7 @@ function Brief({r}){
 }
 export function Assignment({r,Purchase}){
  const {assignments:a,follow,edit,ui,focusInput,locate,group,manage}=useDesk()
+ if(r.shared)return <SharedTurn r={r}/>
  if(r.group)return <GroupTurn r={r}/>
  if(r.dialog)return <DialogTurn r={r}/>
  if(r.pinReview)return <PinAssignment r={r} HistoryLog={HistoryLog}/>
@@ -772,7 +775,7 @@ export function WorkQueue({records=false}){
       {value?.list.map(r=><div key={r.id} className="waQueueRow" data-queue={r.id}>
         <div className="dRow"><small>{r.title}　·　{stamp(r.at)}</small><span className="dGrow"/>{r.archived===1&&<small>已归档</small>}</div>
         <b>{r.original}</b>{r.successor&&<small>已接续 · 原委托保留历史</small>}
-        {r.joint?<Progress group={r.joint} items={r.tasks}/>:r.dialog?<DialogQueue r={r} locate={locate}/>:r.pinReview?<PinQueueRow r={r} locate={locate} onChange={()=>R(n=>n+1)}/>:
+        {r.shared?<small>仅带回到本机，打开原句查看</small>:r.joint?<Progress group={r.joint} items={r.tasks}/>:r.dialog?<DialogQueue r={r} locate={locate}/>:r.pinReview?<PinQueueRow r={r} locate={locate} onChange={()=>R(n=>n+1)}/>:
           r.estimateWarning?<p className="dCaution">历史计划已拦截 · {r.estimateWarning}</p>:
           <QueueTasks {...{r,filter,locate,interrupt}} busy={busy||a.busy} peek={q=>showQuote({...q,seq:p.seq,project:p.id})}/>}
         {!r.dialog&&<button className="dLink" onClick={()=>locate(r,r.archived?r.tasks.find(v=>v.state!=='verified')?.id:null)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>}

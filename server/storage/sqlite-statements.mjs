@@ -1,5 +1,9 @@
 // Only this adapter owns SQL and schema installation. Values are always bound separately.
 export const statements = {
+  "requests.jointHead": ["one","SELECT a.id,a.state FROM bp_attempts a JOIN bp_session_turns t ON a.id=t.attempt JOIN bp_requests r ON t.request=r.id WHERE r.project=? AND r.thread=? AND (json_extract(r.body,'$.branch') IS NOT NULL OR json_extract(r.body,'$.sideKind') IN ('answer','forward')) ORDER BY r.rowid DESC LIMIT 1"],
+  "requests.side": ["all","SELECT a.body FROM bp_requests r JOIN bp_session_turns t ON t.request=r.id JOIN bp_attempts a ON a.id=t.attempt WHERE r.project=? AND r.thread=? AND json_extract(r.body,'$.side')=? ORDER BY r.rowid"],
+  "requests.shared": ["all","SELECT body FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.shared') IS NOT NULL ORDER BY rowid"],
+  "requests.sideBusy": ["one","SELECT a.state FROM bp_attempts a JOIN bp_session_turns t ON a.id=t.attempt JOIN bp_requests r ON t.request=r.id WHERE r.project=? AND r.thread=? AND json_extract(r.body,'$.side') IS NOT NULL AND json_extract(r.body,'$.sideKind')<>'private' AND a.state IN ('queued','sending','running','stopping','paused','unknown') LIMIT 1"],
   "requests.branches": ["all","SELECT a.body FROM bp_requests r JOIN bp_session_turns t ON t.request=r.id JOIN bp_attempts a ON a.id=t.attempt WHERE r.project=? AND r.thread=? AND json_extract(r.body,'$.branch')=? ORDER BY r.rowid"],
   "requests.groupBusy": ["one","SELECT json_extract(r.body,'$.branch') AS parent,a.state FROM bp_attempts a JOIN bp_session_turns t ON t.attempt=a.id JOIN bp_requests r ON r.id=t.request WHERE r.project=? AND r.thread=? AND a.state IN ('queued','paused','sending','running','stopping','unknown') AND json_extract(r.body,'$.branch') IS NOT NULL ORDER BY r.rowid LIMIT 1"],
   "requests.firstGroup": ["one","SELECT body FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.group') IS NOT NULL ORDER BY rowid LIMIT 1"],
@@ -81,7 +85,7 @@ export const statements = {
   ],
   'events.since': [
     'all',
-    'SELECT e.* FROM bp_events e JOIN bp_requests r ON r.id=e.request WHERE e.project=? AND r.thread=? AND e.seq>? ORDER BY seq LIMIT 400',
+    "SELECT e.* FROM bp_events e JOIN bp_requests r ON r.id=e.request WHERE e.project=? AND r.thread=? AND e.seq>? AND json_extract(r.body,'$.side') IS NULL ORDER BY seq LIMIT 400",
   ],
   'firmware.buildInProgress': ['one', "SELECT id FROM bp_fw_runs WHERE state='building'"],
   'firmware.failed': [
@@ -182,7 +186,7 @@ export const statements = {
     "SELECT body FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.nativeOrder.previous')=? ORDER BY rowid DESC LIMIT 1",
   ],
   'requests.byProject': ['one', 'SELECT body FROM bp_requests WHERE id=? AND project=?'],
-  'requests.countInThread': ['one', "SELECT count(*) n FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.branch') IS NULL"],
+  'requests.countInThread': ['one', "SELECT count(*) n FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.branch') IS NULL AND json_extract(body,'$.side') IS NULL"],
   'requests.create': ['sql', 'INSERT INTO bp_requests VALUES(?,?,?,?,?,?)'],
   'requests.forItem': [
     'one',
@@ -193,7 +197,7 @@ export const statements = {
     "SELECT 1 FROM bp_requests WHERE project=? AND json_extract(body,'$.nativeOrder.preview')=?",
   ],
   'requests.inConversation': ['one', 'SELECT body FROM bp_requests WHERE project=? AND thread=? AND id=?'],
-  'requests.inbox': ['all', "SELECT body FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.branch') IS NULL ORDER BY rowid DESC LIMIT ?"],
+  'requests.inbox': ['all', "SELECT body FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.branch') IS NULL AND json_extract(body,'$.side') IS NULL ORDER BY rowid DESC LIMIT ?"],
   'requests.linked': ['one', 'SELECT body FROM bp_requests WHERE project=? AND id=?'],
   'requests.lastCalculation': [
     'one',
@@ -205,11 +209,11 @@ export const statements = {
   ],
   'requests.recent': [
     'all',
-    "SELECT body FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.branch') IS NULL ORDER BY rowid DESC LIMIT 15",
+    "SELECT body FROM bp_requests WHERE project=? AND thread=? AND json_extract(body,'$.branch') IS NULL AND json_extract(body,'$.side') IS NULL ORDER BY rowid DESC LIMIT 15",
   ],
   'requests.searchIndex': [
     'all',
-    "SELECT r.id,r.thread,r.at,json_extract(r.body,'$.plan.source') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=? AND json_extract(r.body,'$.branch') IS NULL ORDER BY r.rowid DESC",
+    "SELECT r.id,r.thread,r.at,json_extract(r.body,'$.plan.source') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=? AND json_extract(r.body,'$.branch') IS NULL AND json_extract(r.body,'$.side') IS NULL ORDER BY r.rowid DESC",
   ],
   'requests.successor': [
     'one',

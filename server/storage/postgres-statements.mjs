@@ -1,5 +1,9 @@
 // PostgreSQL operations use native parameters. No run-time SQL rewriting.
 export const statements={
+  "requests.jointHead": ["one","SELECT a.id,a.state FROM bp_attempts a JOIN bp_session_turns t ON a.id=t.attempt JOIN bp_requests r ON t.request=r.id WHERE r.project=$1 AND r.thread=$2 AND ((r.body::json #>> '{branch}') IS NOT NULL OR (r.body::json #>> '{sideKind}') IN ('answer','forward')) ORDER BY r._bp_order DESC LIMIT 1"],
+  "requests.side": ["all","SELECT a.body FROM bp_requests r JOIN bp_session_turns t ON t.request=r.id JOIN bp_attempts a ON a.id=t.attempt WHERE r.project=$1 AND r.thread=$2 AND (r.body::json #>> '{side}')=$3 ORDER BY r._bp_order"],
+  "requests.shared": ["all","SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{shared}') IS NOT NULL ORDER BY _bp_order"],
+  "requests.sideBusy": ["one","SELECT a.state FROM bp_attempts a JOIN bp_session_turns t ON a.id=t.attempt JOIN bp_requests r ON t.request=r.id WHERE r.project=$1 AND r.thread=$2 AND (r.body::json #>> '{side}') IS NOT NULL AND (r.body::json #>> '{sideKind}')<>'private' AND a.state IN ('queued','sending','running','stopping','paused','unknown') LIMIT 1"],
   "requests.branches": ["all","SELECT a.body FROM bp_requests r JOIN bp_session_turns t ON t.request=r.id JOIN bp_attempts a ON a.id=t.attempt WHERE r.project=$1 AND r.thread=$2 AND (r.body::json #>> '{branch}')=$3 ORDER BY r._bp_order"],
   "requests.groupBusy": ["one","SELECT (r.body::json #>> '{branch}') AS parent,a.state FROM bp_attempts a JOIN bp_session_turns t ON t.attempt=a.id JOIN bp_requests r ON r.id=t.request WHERE r.project=$1 AND r.thread=$2 AND a.state IN ('queued','paused','sending','running','stopping','unknown') AND (r.body::json #>> '{branch}') IS NOT NULL ORDER BY r._bp_order LIMIT 1"],
   "requests.firstGroup": ["one","SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{group}') IS NOT NULL ORDER BY _bp_order LIMIT 1"],
@@ -129,7 +133,7 @@ export const statements={
   ],
   "events.since": [
     "all",
-    "SELECT e.* FROM bp_events e JOIN bp_requests r ON r.id=e.request WHERE e.project=$1 AND r.thread=$2 AND e.seq>$3 ORDER BY seq LIMIT 400"
+    "SELECT e.* FROM bp_events e JOIN bp_requests r ON r.id=e.request WHERE e.project=$1 AND r.thread=$2 AND e.seq>$3 AND (r.body::json #>> '{side}') IS NULL ORDER BY seq LIMIT 400"
   ],
   "firmware.buildInProgress": [
     "one",
@@ -337,7 +341,7 @@ export const statements={
   ],
   "requests.countInThread": [
     "one",
-    "SELECT count(*) n FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL"
+    "SELECT count(*) n FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL AND (body::json #>> '{side}') IS NULL"
   ],
   "requests.create": [
     "sql",
@@ -357,7 +361,7 @@ export const statements={
   ],
   "requests.inbox": [
     "all",
-    "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL ORDER BY _bp_order DESC LIMIT $3"
+    "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL AND (body::json #>> '{side}') IS NULL ORDER BY _bp_order DESC LIMIT $3"
   ],
   "requests.linked": [
     "one",
@@ -373,11 +377,11 @@ export const statements={
   ],
   "requests.recent": [
     "all",
-    "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL ORDER BY _bp_order DESC LIMIT 15"
+    "SELECT body FROM bp_requests WHERE project=$1 AND thread=$2 AND (body::json #>> '{branch}') IS NULL AND (body::json #>> '{side}') IS NULL ORDER BY _bp_order DESC LIMIT 15"
   ],
   "requests.searchIndex": [
     "all",
-    "SELECT r.id,r.thread,r.at,(r.body::json #>> '{plan,source}') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=$1 AND (r.body::json #>> '{branch}') IS NULL ORDER BY r._bp_order DESC"
+    "SELECT r.id,r.thread,r.at,(r.body::json #>> '{plan,source}') AS original,b.title,b.archived FROM bp_requests r JOIN bp_threads b ON b.id=r.thread WHERE r.project=$1 AND (r.body::json #>> '{branch}') IS NULL AND (r.body::json #>> '{side}') IS NULL ORDER BY r._bp_order DESC"
   ],
   "requests.successor": [
     "one",

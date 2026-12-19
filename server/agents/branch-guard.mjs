@@ -2,6 +2,7 @@
 // A child's primary key is derived from that triple. Both databases enforce it.
 // No model response creates evidence, unlocks another scope or changes owners.
 import {check} from '../../core/sources.mjs'
+import {dependencyProof} from './source-proof.mjs'
 import {workEpoch} from '../native/silk.mjs'
 import {body,event,findReq,findItem,storeAttempt,storeItem} from './ledger.mjs'
 import {ownerStatus} from './handoff.mjs'
@@ -77,6 +78,7 @@ export function certify(db,p,j){
       c.hash===hash(c.output)&&c.factHash===hash(fact))
     check(!j.tools||call,'VERIFY_FAILED · 没有本轮获准字段的读取回执，不能算已查。')
     Object.assign(a,{object:ref.proof,fact:b.fact,call:call?.callKey||null})
+    if(['pin','quote'].includes(ref.type))a.source=dependencyProof(db,p,ref,value)
     if(ref.type==='pin'){
       check(value.physical&&value.focus?.pad?.number===ref.number&&value.net===ref.net&&
         value.line===ref.line&&value.hash===ref.firmware,wrong)

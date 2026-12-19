@@ -12,7 +12,7 @@ export function useContinuation(app,store,inspection,reader,composer){
       const first=[...el.querySelectorAll('[data-turn],[data-request]')].find(t=>t.getBoundingClientRect().bottom>rect.top)
       const peek=inspection.entry
       const article=peek?.trigger?.closest('[data-turn],[data-request]')
-      const pointer=peek?.value&&article?{
+      const pointer=peek?.value&&peek.value.kind!=='participant'&&article?{
         turn:article.dataset.turn,request:article.dataset.request,
         link:[...article.querySelectorAll('.ixLink')].indexOf(peek.trigger),
         label:peek.trigger.textContent,items:peek.items,index:peek.index

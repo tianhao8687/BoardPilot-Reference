@@ -307,7 +307,11 @@ export function repositories(driver, tx) {
       },
     },
     requests: {
+      side:(project,thread,lane)=>query('requests.side',project,thread,lane),
+      shared:(project,thread)=>query('requests.shared',project,thread),
+      sideBusy:(project,thread)=>query('requests.sideBusy',project,thread),
       branches:(project,thread,group)=>query('requests.branches',project,thread,group),
+      jointHead:(project,thread)=>query('requests.jointHead',project,thread),
       groupBusy:(project,thread)=>query('requests.groupBusy',project,thread),
       firstGroup:(project,thread)=>query('requests.firstGroup',project,thread),
       threadOf(project, request) {

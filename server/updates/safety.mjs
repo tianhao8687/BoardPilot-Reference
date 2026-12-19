@@ -49,7 +49,7 @@ export function assertRestoredFiles(before,current,source,target){
 export function inventory(root){
   const report=inspect(root)
   const {projects,threads,messages,options:settings,requests,attempts,grants,sessions,links,nativePlans}=workspaceSnapshot(dbFile(root))
-  const options=settings.filter(o=>/^(current$|thread:|nav:|annotations:|preference|settings|model)/.test(o.key)).sort((a,b)=>a.key.localeCompare(b.key))
+  const options=settings.filter(o=>/^(current$|thread:|nav:|side:|share:|evidence:|annotations:|preference|settings|model)/.test(o.key)).sort((a,b)=>a.key.localeCompare(b.key))
   const projectIds=new Set(projects.map(p=>p.id))
   const owners=new Map(threads.map(t=>[t.id,t.project]))
   ensure(threads.every(t=>projectIds.has(t.project))&&messages.every(t=>owners.has(t.thread))&&requests.every(r=>owners.get(r.thread)===r.project),'对话或委托与工程关系不符')
@@ -61,8 +61,17 @@ export function inventory(root){
     return ids.has(t.attempt)&&r&&(t.ownership==='ambiguous'?!t.slot:s?.project===r.project&&s.thread===r.thread)
   }),'会话、轮次和原对话的归属不一致，已停止。')
   const sessionKeys=[...sessions.map(s=>fingerprint(s)),...links.map(({ownership,...t})=>fingerprint(t))]
+  for(const req of requests){
+    const r=JSON.parse(req.body)
+    if(r.shared)sessionKeys.push(fingerprint([r.id,r.thread,r.shared]))
+  }
   for(const row of attempts){
     const j=JSON.parse(row.body)
+    if(j.side){
+      const req=requestsById.get(j.request),turn=links.find(x=>x.attempt===j.id)
+      ensure(req&&req.project===j.project&&req.thread===j.thread&&turn?.request===j.request,'追问与消息的归属不一致。')
+      sessionKeys.push(fingerprint([j.id,j.side,j.contextHash,j.context,j.answer]))
+    }
     if(j.branch){
       const root=requestsById.get(j.branch.group)
       const turn=links.find(x=>x.attempt===j.id)
