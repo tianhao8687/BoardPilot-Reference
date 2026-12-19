@@ -5,7 +5,7 @@ import {checkedSilk} from '../native/silk.mjs'
 import {checkedPin,checkedQuote} from '../references.mjs'
 import {readThreads} from '../threads.mjs'
 import {jsonHash} from './facts.mjs'
-import {currentCodex} from './account-view.mjs'
+import {currentAgent} from './account-view.mjs'
 import {findAttempt,findReq} from './ledger.mjs'
 
 const denied='SCOPE_DENIED · 仅可附上这轮明确选择的引脚、固件行、报价或丝印字段。请重新查看预览。'
@@ -75,7 +75,7 @@ export function previewSelection(db,p,d,status){
 export function attachmentRecord(db,p,d){
   const {thread,item,attempt,request,epoch,index,proof}=d
   const j=findAttempt(db,p.id,attempt)
-  check(j.dialog&&j.account&&j.account===currentCodex(db)&&j.thread===thread&&j.requirement===item&&j.request===request&&
+  check(j.dialog&&j.account&&j.account===currentAgent(db,j.provider)&&j.thread===thread&&j.requirement===item&&j.request===request&&
     j.epoch===epoch&&db.option('current')===p.id&&db.option('thread:'+p.id)===thread,denied)
   const r=findReq(db,p.id,request)
   check(r.dialog?.attempt===attempt&&r.thread===thread&&Number.isInteger(index)&&index>=0,denied)

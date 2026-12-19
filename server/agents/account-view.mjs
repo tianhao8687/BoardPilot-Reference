@@ -7,13 +7,25 @@ export const currentCodex=db=>{
  const age=Date.now()-Date.parse(v?.at)
  return v?.status==='ready'&&v?.account&&age>=0&&age<1800000?v.account:null
 }
+export function currentAgent(db,provider){
+ if(provider==='codex')return currentCodex(db)
+ if(provider!=='claude')return null
+ const row=body(db.data.providers.profile(provider))
+ const age=Date.now()-Date.parse(row?.at)
+ return row?.status==='ready'&&row.account&&age>=0&&age<1800000?row.account:null
+}
+export const identities=db=>({codex:currentCodex(db),claude:currentAgent(db,'claude')})
 export function attachmentLinks(j){
   return j?.sources?.flatMap(({ref},index)=>j.tools&&!j.tools.calls.some(c=>c.index===index&&c.proof===ref.proof&&c.turn===j.turn)?
     []:[{index,proof:ref.proof,kind:ref.pointer.kind,label:ref.label}])
 }
 export function canSeeJob(j,identity,buddy){
  if(!j)return false
- if(j.provider==='codex')return !!identity&&!!j.account&&j.account===identity
+ if(j.provider==='claude'||j.provider==='codex'){
+   const account=identity&&typeof identity==='object'?identity[j.provider]:j.provider==='codex'?identity:null
+   return !!account&&!!j.account&&j.account===account
+ }
+ if(j.dialog)return false
  if(j.provider==='workbuddy')return !!buddy?.owns?.(j)
  return true
 }

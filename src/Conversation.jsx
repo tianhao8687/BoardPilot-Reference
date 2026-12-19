@@ -277,7 +277,7 @@ function Turn({t}){
           <button type="button" className="dOutline" disabled={!!ui.draft&&ui.draft!==t.text} onClick={()=>{
             edit({draft:t.text});focusInput()
             receiver.current?.()
-          }}>{assignments.dialog?.ready?'用 Codex 继续':'带回问题并查看连接'}</button>
+          }}>{assignments.dialog?.ready?'用 '+assignments.dialog.name+' 继续':'带回问题并查看连接'}</button>
           <button type="button" className="dLink" onClick={()=>pop('search')}>本机查资料</button>
         </div>
         {!!ui.draft&&ui.draft!==t.text&&<small>输入框已有其他草稿，保留原文。</small>}
@@ -385,14 +385,16 @@ export function Composer(){
     receiver.current=()=>{permit(null);M('dialog')}
     return()=>{receiver.current=null}
   },[receiver])
-  const remote=ui.model==='codex',c=a.dialog
+  const remote=['codex','claude'].includes(ui.model)
+  const provider=remote?ui.model:'codex',c=a.connections?.[provider]||(provider==='codex'?a.dialog:null)
+  const who=provider==='claude'?'Claude Code':'Codex'
   const [authorization,permit]=useState(null)
   const activeTurn=remote&&c?.control&&['running','sending','queued'].includes(c.status)
-  const waitingLabel=c?.lastScope==='text'&&c.capabilities?.resume?'等这轮结束再发':'先排队，稍后确认'
+  const waitingLabel=c?.lastScope==='text'&&c.capabilities?.resume&&c.capabilities?.autoQueue!==false?'等这轮结束再发':'先排队，稍后确认'
   const readyForFollow=activeTurn&&c.ready&&authorization?.session===c.session
   const sourceKey=JSON.stringify([ui.draft,ui.refs.map(r=>r.proof)])
-  const chooseCodex=(connection,fresh,attached=null)=>{
-    edit({model:'codex'})
+  const chooseReceiver=(connection,fresh,attached=null)=>{
+    edit({model:connection.provider})
     permit({session:connection.session,fresh,previous:connection.previous,attached,sourceKey})
     M('');focusInput()
   }
@@ -402,12 +404,12 @@ export function Composer(){
   async function oneQuestion(mode){
     if(!hint||sending.current||waiting||composing||busy)return
     const thread=group.thread.id
-    const same=()=>getCurrent()===thread&&latestUi()?.draft===ui.draft&&latestUi().model==='codex'
+    const same=()=>getCurrent()===thread&&latestUi()?.draft===ui.draft&&latestUi().model===provider
     sending.current=true;W(true)
     try{
       await flush()
       if(!same()||latestUi().refs.length)return
-      const payload={session:c.session,provider:'codex',previous:c.previous,alias:c.alias,consent:true,
+      const payload={session:c.session,provider,previous:c.previous,alias:c.alias,consent:true,
         fresh:mode!=='text'||c.needsNew||!!c.lastScope&&c.lastScope!=='text'}
       if(mode!=='text'){
         const r=await api('inspectReference',p.id,p.seq,{...hint.pointer,thread,project:p.id,board:p.board,revision:p.rev,
@@ -480,7 +482,7 @@ export function Composer(){
       if(authorization.fresh&&authorization.previous!==c.previous)return M('dialog')
       M('');sending.current=true;W(true)
       try{
-        const ok=await a.act('sendDialog',{session:c.session,provider:'codex',previous:c.previous,alias:c.alias,fresh:authorization.fresh,consent:true,...(c.status==='unknown'?{separate:true}:{}),...attached})
+        const ok=await a.act('sendDialog',{session:c.session,provider,previous:c.previous,alias:c.alias,fresh:authorization.fresh,consent:true,...(c.status==='unknown'?{separate:true}:{}),...attached})
         if(ok){permit({session:c.session,fresh:false});focusInput()}
         else{toast('未确认发送。请查看原记录或连接，工作台不会自动重发。',true);M('dialog')}
       }finally{sending.current=false;W(false)}
@@ -507,10 +509,11 @@ export function Composer(){
         <button onClick={()=>{M('');open('intake')}}><FileInput size={16}/>读取嘉立创工程</button>
         <button onClick={()=>{M('');open('dispatch',{goal:ui.draft})}}><ClipboardList size={16}/>手动派发任务</button>
       </>}
-      {menu==='dialog'&&<DialogMenu choose={chooseCodex} close={()=>M('')}/>}
+      {['dialog','codex','claude'].includes(menu)&&<DialogMenu provider={menu==='dialog'?provider:menu} choose={chooseReceiver} close={()=>M('')}/>}
       {menu==='model'&&<>
         <strong>本轮处理方式</strong>
-        <button onClick={()=>M('dialog')}>Codex 对话 · 预览 {remote&&<Check size={14}/>}</button>
+        <button onClick={()=>M('codex')}>Codex 对话 · 预览 {ui.model==='codex'&&<Check size={14}/>}</button>
+        <button onClick={()=>M('claude')}>Claude Code · 预览 {ui.model==='claude'&&<Check size={14}/>}</button>
         <button onClick={()=>{permit(null);edit({model:''});M('');focusInput()}}>本机核对 · 回车即查 {!ui.model&&<Check size={14}/>}</button>
         <button disabled={missing} onClick={()=>{M('');pop('assignment')}}><ClipboardList size={15}/>委托</button>
         <button disabled={!ui.draft.trim()} onClick={()=>issue('note')}><NotebookPen size={15}/>保存为本机笔记</button>
@@ -538,7 +541,7 @@ export function Composer(){
       </span>)}
     </div>}
     {hint&&!menu&&<div className="bpQuestionHint">
-      <span>{c.version==='replay'?'模拟 · ':''}{hintError||((c.tools?'本轮可查 ':'可选资料 · ')+hint.label)}</span>
+      <span>{c.version==='replay'?'模拟 · ':''}{provider==='claude'?'Claude Code · ':''}{hintError||((c.tools?'本轮可查 ':'可选资料 · ')+hint.label)}</span>
       {!hintError&&(c.tools||c.capabilities?.attach!==false)&&<button type="button" disabled={waiting} className="dLink" onClick={()=>oneQuestion(c.tools?'tools':'attach')}>{c.tools?'允许并提问':'只附这一条'}</button>}
       <button type="button" disabled={waiting} className="dLink" onClick={()=>oneQuestion('text')}>仅发文字</button>
       {!c.tools&&<button type="button" disabled={waiting} className="dLink" onClick={()=>{permit(null);edit({model:''});focusInput()}}>本机核对</button>}
@@ -549,7 +552,7 @@ export function Composer(){
       {c.status==='running'&&c.capabilities?.steer&&c.control.turn&&<button type="button" className="dLink" disabled={!ui.draft.trim()||waiting||ui.refs.length>0} onClick={()=>issue('steer')}>现在补充</button>}
     </div>}
     <textarea ref={composer} aria-label="对话草稿" rows={1} maxLength={4000} value={ui.draft} disabled={waiting}
-      placeholder={remote?c?.ready?"写下要发给 Codex 的问题…":"未连接 Codex，可先写草稿…":"问工程资料，或选择 Codex 提问…"} onCompositionStart={()=>C(true)} onCompositionEnd={()=>C(false)}
+      placeholder={remote?c?.ready?'写下要发给 '+who+' 的问题…':'未连接 '+who+'，可先写草稿…':"问工程资料，或选择 Codex 提问…"} onCompositionStart={()=>C(true)} onCompositionEnd={()=>C(false)}
       onBlur={()=>flush()} onChange={e=>edit({draft:e.target.value},80)} onKeyDown={e=>{
         if(e.key!=='Enter'||e.nativeEvent.isComposing||e.keyCode===229)return
         // Some keyboards omit the composition flag during candidate confirmation.
@@ -559,12 +562,12 @@ export function Composer(){
     <div className="dBar">
       <Icon icon={Plus} label="添加引用或资料" active={menu==='add'} onClick={()=>pick('add')}/>
       <span className="dGrow"/>
-      <button className="bpMode" aria-label={remote?'切换接收者，当前为 Codex':undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
-        {remote?(c?.ready?(c.version==='replay'?'模拟 · 发给 Codex':'发给 Codex'):'Codex 未连接'):protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
-      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?(c?.ready?'发给 Codex':'查看 Codex 连接'):protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
+      <button className="bpMode" aria-label={remote?'切换接收者，当前为 '+who:undefined} title="选择本轮处理方式" aria-expanded={menu==='model'} onClick={()=>pick('model')}>
+        {remote?(c?.ready?(c.version==='replay'?'模拟 · 发给 ':'发给 ')+who:who+' 未连接'):protectedRequest?'先预览':model?.name||(ui.model?'模型不可用':'本机核对')}<ChevronDown size={13}/></button>
+      <button className="dSend" aria-label={activeTurn?waitingLabel:remote?(c?.ready?'发给 '+who:'查看 '+who+' 连接'):protectedRequest?'预览委托':model?'预览本机拆分':'发送'} disabled={!ui.draft.trim()||waiting||!!busy} onClick={()=>issue('send')}>{waiting?<LoaderCircle size={18}/>:<ArrowUp size={18}/>}</button>
     </div>
   </div>
-  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?ui.refs.length?(authorization.attached&&authorization.sourceKey===sourceKey?authorization.attached.tools?'Codex · 仅本轮查询 · 可能耗费额度':'Codex · 附所选资料 · 可能耗费额度':'Codex · 需核对摘录'):'Codex · 只发正文 · 可能耗费额度':(c?.ready?'Codex · 发送前确认范围':c?.enabled?'Codex · 账号待核对，未外发':'Codex · 未连接，未外发')) :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':'本机查资料 · 不外发'}{!remote&&!ui.model&&!protectedRequest&&<button type="button" className="bpReceiver" onClick={()=>pick('dialog')}>{c?.ready?'选择 Codex':'连接 Codex'}</button>}</span>
+  <div className="dUnder"><span><LockKeyhole size={12}/>{['保存冲突','未保存','已保存在本机'].includes(stage)?stage:stage==='保存中'?'正在保存…':remote?(c?.ready&&authorization?.session===c.session?ui.refs.length?(authorization.attached&&authorization.sourceKey===sourceKey?authorization.attached.tools?who+' · 仅本轮查询 · 可能耗费额度':who+' · 附所选资料 · 可能耗费额度':who+' · 需核对摘录'):who+' · 只发正文 · 可能耗费额度':(c?.ready?who+' · 发送前确认范围':c?.enabled?who+' · 账号待核对，未外发':who+' · 未连接，未外发')) :protectedRequest?'尚未发送 · 先预览范围':model?'本地模型 · 逐次授权':'本机查资料 · 不外发'}{!remote&&!ui.model&&!protectedRequest&&<button type="button" className="bpReceiver" onClick={()=>pick('dialog')}>{c?.ready?'选择 Codex':'连接 Codex'}</button>}</span>
     <span>{p.slot||p.board} / Rev.{p.rev} · {p.kit?'练习板':p.g?.readOnly?'只读':p.variant}</span></div>
   </div>
 }

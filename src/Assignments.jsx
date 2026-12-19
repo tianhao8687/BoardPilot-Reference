@@ -40,6 +40,7 @@ export function useAssignments(store,active){
      if(ctx.attention!==undefined&&ctx.attention!==attention)refreshAgenda()
      ctx.attention=attention
      ctx.cursor=state.lastSeq
+     if(state.events.some(e=>e.kind==='dialog.draft.returned')&&store.getCurrent()===thread)void store.refresh()
      ctx.events=[...ctx.events,...state.events].slice(-2500)
      V({...state,events:ctx.events,key})
      if(anchor&&!jump.current?.seen){
@@ -64,7 +65,7 @@ export function useAssignments(store,active){
      const running=state.list.some(r=>r.items.some(t=>t.state==='active'||['sending','running','queued','stopping'].includes(t.attempts[0]?.state)))
      clearTimeout(ctx.timer)
      clearTimeout(ctx.expires)
-     const codex=state.providers.find(s=>s.provider==='codex'&&s.status==='ready')
+     const codex=state.providers.filter(s=>['codex','claude'].includes(s.provider)&&s.status==='ready').sort((l,r)=>l.at.localeCompare(r.at))[0]
      if(codex)ctx.expires=setTimeout(()=>refresh(ctx),Math.min(1801000,Math.max(2000,Date.parse(codex.at)+1800500-Date.now())))
      if(running||state.events.length===400)ctx.timer=setTimeout(()=>refresh(ctx),state.events.length===400?50:state.dialog?.active?350:650)
    }catch(e){
@@ -96,7 +97,7 @@ export function useAssignments(store,active){
     try{
       const answer=['plan','sendDialog','followDialog'].includes(op)?await store.send(op,{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
       if(!ctx.active)return
-      if(['probe','wbAuth','lockCodex','connectCodex'].includes(op)){
+      if(['probe','wbAuth','lockCodex','connectCodex','connectClaude'].includes(op)){
          ctx.cursor=0;ctx.events=[]
          try{localStorage.setItem('boardpilot.access.changed',crypto.randomUUID())}catch{}
       }
@@ -174,13 +175,14 @@ function ToolPermission(){
 export function Providers(){
  const {assignments:a}=useDesk()
  const codex=a.providers.find(v=>v.provider==='codex'&&v.status==='ready')
+ const connection=a.connections?.codex||a.dialog
  return <>
    {['codex','workbuddy-cloud','workbuddy-local'].map(id=>{
      const v=a.providers.find(r=>r.provider===id)
      return <div key={id} title={v?.note}><b>{names[id]}</b><span>{v?.version} {channel(v)}</span></div>
    })}
-   <small>普通对话{a.dialog?.ready?'已连接':'未连接'} · 工程工具{a.dialog?.tools?'允许预览，每轮另行核对隔离与授权':'未启用'}</small>
-   {a.dialog?.ready&&<small>接续{a.dialog.capabilities?.resume?'已启用':'未启用'} · 追加{a.dialog.capabilities?.steer?'已启用':'未启用'} · 原生回问{a.dialog.capabilities?.questions?'已启用':'未启用'}</small>}
+   <small>普通对话{connection?.ready?'已连接':'未连接'} · 工程工具{connection?.tools?'允许预览，每轮另行核对隔离与授权':'未启用'}</small>
+   {connection?.ready&&<small>接续{connection.capabilities?.resume?'已启用':'未启用'} · 追加{connection.capabilities?.steer?'已启用':'未启用'} · 原生回问{connection.capabilities?.questions?'已启用':'未启用'}</small>}
    {a.testProfile&&<small>Codex 接入测试指定 6.3a · 中档。宿主未确认时停止。</small>}
    <button className="dSubtle" disabled={!!a.busy} onClick={()=>a.act('probe')}><RefreshCw size={14}/>{a.busy==='probe'?'正在检查授权…':'检测外部 Agent'}</button>
    {a.providers.filter(v=>v.provider.startsWith('workbuddy-')&&v.channel).map(v=><BuddyConnection key={v.channel} v={v}/>)}

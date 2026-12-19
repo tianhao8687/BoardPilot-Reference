@@ -7,6 +7,11 @@ import {id} from '../store.mjs'
 import {body,event} from './ledger.mjs'
 
 export const primary=Object.freeze({provider:'codex',participant:'codex',purpose:'main',lane:'main'})
+export const receiver=provider=>provider==='claude'?{...primary,participant:'claude',provider}:primary
+export function activeReceiver(db,p,thread){
+ const row=thread&&db.data.threads.read(p.id,thread)
+ return receiver(row?.ui?JSON.parse(row.ui).model:null)
+}
 const denied='SCOPE_DENIED · 会话身份或用途不匹配，请回原对话核对记录。'
 const stale='STALE_ATTEMPT · 会话已经有新的轮次，请刷新查看原记录。'
 const nativeKey=(j,remote)=>jsonHash(['native',j.provider,remote])

@@ -33,7 +33,7 @@ function SendSources({c,choose}){
       try{
         await flush()
         if(!here)return
-        const value=await api('work',p.id,p.seq,{v:1,op:'previewDialog',thread:group.thread.id,requestId:crypto.randomUUID(),session:c.session,selection,...(tools?{tools:true}:{})})
+        const value=await api('work',p.id,p.seq,{v:1,op:'previewDialog',provider:c.provider,thread:group.thread.id,requestId:crypto.randomUUID(),session:c.session,selection,...(tools?{tools:true}:{})})
         if(here)show({key,...value})
       }catch(e){if(here)show({key,error:e.message})}
     }
@@ -84,25 +84,31 @@ function ResumeSummary({connection:c,choose}){
     </div>}
   </>
 }
-export function DialogMenu({choose,close}){
+export function DialogMenu({choose,close,provider='codex'}){
   const {assignments:a,pop,ui,edit,focusInput}=useDesk()
-  const c=a.dialog
+  const claude=provider==='claude',name=claude?'Claude Code':'Codex'
+  const c=a.connections?.[provider]||(!claude?a.dialog:null)
   return <>
-    <strong>Codex 对话 · 预览{c?.version==='replay'?' · 模拟':''}</strong>
+    <strong>{name} 对话 · 预览{c?.version==='replay'?' · 模拟':''}</strong>
     {!c?.ready?<p role="status">{c?.reason||'正在核对连接。'} 草稿仍在本机。</p>:<>
-      <p>{c.alias} · {c.model} {c.effort||''} · 可能消耗额度，费用上限未知。{ui.refs.length?'仅使用本轮确认的字段。':'仅发正文。'}无文件和写入权限。</p>
+      <p>{c.alias} · {c.model} {c.effort||''} · {claude?c.version==='replay'?'模拟估算限额 $'+c.budgetUSD+'，不产生真实费用。':'独立 API，实际鉴权未验证。估算限额 $'+c.budgetUSD+'，实际账单可能超出。':'可能消耗额度，费用上限未知。'}{ui.refs.length?'仅使用本轮确认的字段。':'仅发正文。'}无文件和写入权限。</p>
       {c.active?<>{c.status==='unknown'?<>
         <p>上一轮结果未确认。可先查原记录，或另开会话，仅发送草稿正文。</p>
         <button disabled={!!ui.refs.length} onClick={()=>choose(c,true)}>使用新的空白会话</button>
       </>:c.control&&['sending','running','queued'].includes(c.status)?
         <button onClick={()=>choose(c,false)}>继续当前对话 · 只发文字</button>:<p>请先查看原消息的状态。</p>}</>:ui.refs.length?<SendSources c={c} choose={choose}/>:<>
         {(c.needsNew||c.lastScope&&c.lastScope!=='text')&&<p>原会话已结束或范围变化。只能新开空白会话，不搬运旧消息。</p>}
-        {!c.needsNew&&(!c.lastScope||c.lastScope==='text')&&<button onClick={()=>choose(c,false)}>选择 Codex · 仅发正文</button>}
+        {!c.needsNew&&(!c.lastScope||c.lastScope==='text')&&<button onClick={()=>choose(c,false)}>选择 {name} · 仅发正文</button>}
         <ResumeSummary connection={c} choose={choose}/>
-        {c.previous&&<button onClick={()=>choose(c,true)}>新开空白 Codex 会话</button>}
+        {c.previous&&<button onClick={()=>choose(c,true)}>新开空白 {name} 会话</button>}
       </>}
     </>}
-    {c?.allowed&&<>
+    {claude&&<>
+      {!c?.ready&&<button type="button" onClick={()=>{close();focusInput()}}>继续用当前助手</button>}
+      <button disabled={!!a.busy||c?.active} onClick={()=>a.act('connectClaude',{consent:true})}>检查 Claude Code 连接</button>
+      <small>{!c?.ready?'仅检查独立安装和 API 配置。不读取订阅登录，不发送问题。':!c.tools?'目前只可发送文字或所选摘录。':'工具只在本轮明确允许后调用。'}</small>
+    </>}
+    {!claude&&c?.allowed&&<>
       {!c.enabled&&<p>启用只检查账号。只有按下发送才把正文交给 Codex，可能消耗额度。同一范围可继续原对话，资料需另行确认。</p>}
       {!c.ready&&<button type="button" disabled={!!a.busy} onClick={()=>a.act('connectCodex',{enable:true,consent:true})}>{c.enabled?'重新检测 Codex':'启用 Codex 对话'}</button>}
       {c.ready&&<p role="status">{c.tools?'可查所选资料 · 受限预览':'可以聊天，暂时不能查板。'+c.queryReason}</p>}
@@ -110,7 +116,7 @@ export function DialogMenu({choose,close}){
       {c.enabled&&!c.active&&<button type="button" disabled={!!a.busy} onClick={()=>a.act('connectCodex',{enable:false,consent:true})}>关闭 Codex 对话</button>}
     </>}
     <button onClick={()=>{close();pop('settings')}}>查看连接与资料</button>
-    {!c?.ready&&<button type="button" onClick={()=>{edit({model:''});close();focusInput()}}>本机查资料</button>}
+    {!claude&&!c?.ready&&<button type="button" onClick={()=>{edit({model:''});close();focusInput()}}>本机查资料</button>}
     <button onClick={close}>取消</button>
   </>
 }
@@ -149,6 +155,7 @@ function SessionReceipt({j}){
     <summary>核对记录</summary>
     {!j.restricted&&x.generation&&<div>{({main:'主对话',private:'单独追问',joint:'协作',tool:'本轮查询'})[x.purpose]} · 第 {x.generation} 次会话 · 第 {x.position} 轮</div>}
     <div>{note}</div>
+    {!j.restricted&&j.provider==='claude'&&!local&&<div>{j.dialog?.host==='replay'?'模拟 · ':''}{j.cost==null?'费用未知':'客户端估算 $'+j.cost} · 估算限额 ${j.dialog.budgetUSD}</div>}
     <small>{j.dialog?.host==='replay'?'模拟 · 未调用真实模型':local||j.restricted?'仅本机记录':x.usage!=null?'本轮报告 '+x.usage+' 个 token':'用量未提供'}</small>
   </details>
 }
@@ -163,7 +170,7 @@ export function DialogTurn({r}){
   return <article className="dTurn waAssignment bdTurn" data-request={r.id}>
     <section tabIndex={-1} data-item={t.id} data-attempt={j.id}>
       {!j.restricted&&text&&<div className="dRequest bdQuestion">{text}</div>}
-      <div className="bdMeta" role="status" data-phase={state}>{j.dialog?.host==='replay'?'模拟 · ':''}Codex　{states[state]||'待核对'} · {stamp(j.created)}</div>
+      <div className="bdMeta" role="status" data-phase={state}>{j.dialog?.host==='replay'?'模拟 · ':''}{j.provider==='claude'?'Claude Code':'Codex'}　{states[state]||'待核对'} · {stamp(j.created)}</div>
       {j.restricted?<p className="dCaution">已隐藏原账号的记录。请重新检测原账号。</p>:<>
         {j.live&&state==='running'&&<div className="bdAnswer bdStreaming" data-progress={j.live.progress}>{j.live.text}<small>正在生成，内容待确认</small></div>}
         {j.questions?.map(q=><NativeQuestion key={q.token} q={q} j={j}/>)}
@@ -178,6 +185,7 @@ export function DialogTurn({r}){
         </div>}
         {j.archivedAnswer&&<details><summary>仅查看原回执</summary><div className="bdAnswer">{j.archivedAnswer}</div></details>}
         {j.reason&&<p className="dFine">{j.reason}</p>}
+        {j.draftReturned&&<small>原文已放回草稿，没有再次发送。</small>}
         {state==='returned'&&<small>对话回答 · 未核验工程 · 未改板</small>}
       </>}
       <SessionReceipt j={j}/>
@@ -188,7 +196,7 @@ export function DialogTurn({r}){
         {state==='stopping'&&<small>等待本轮结束回执，记录保留。</small>}
         {state==='unknown'&&!j.restricted&&j.controls?.inspect&&<button type="button" className="dOutline" disabled={!!a.busy} onClick={()=>action('reconcile')}>核对原任务</button>}
         {(j.restricted||state==='failed')&&<button className="dLink" onClick={()=>pop('settings')}>查看连接</button>}
-        {text&&['failed','cancelled','interrupted','rejected'].includes(state)&&<button type="button" className="dLink"
+        {text&&!j.draftReturned&&['failed','cancelled','interrupted','rejected','unknown'].includes(state)&&<button type="button" className="dLink"
           onClick={()=>{edit({draft:ui.draft?ui.draft+'\n'+text:text});focusInput()}} disabled={ui.draft.length+text.length+(ui.draft?1:0)>4000}>取回原文到草稿</button>}
       </div>
     </section>

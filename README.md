@@ -2,11 +2,11 @@
 
 在同一个工程里安排任务、对照嘉立创原理图和 PCB、复核引脚和备料，把经过确认的变更交给下一步。
 
-**v0.8.16 公开参考版**。独立项目。内置公开设计和教学数据，适合本机评审，不可直接投产。
+**v0.8.17 公开参考版**。独立项目。内置公开设计和教学数据，适合本机评审，不可直接投产。
 
 ![真实运行截图。左侧选中 Qwiic 工程，中间核对 J2 与 BUS2 的位移和 C8 缺料，右侧为 PCB](docs/img/workbench.png)
 
-本版更新　[**会话归属与核对记录**](docs/v0.8.16.md)　同名对话分开，查板后回到文字会话。强退后可以查明哪一轮已发、哪一轮尚待确认。
+本版更新　[**Claude Code 独立接收者预览**](docs/v0.8.17.md)　在接收者菜单里查看 Claude Code。未安装时可以继续用当前助手，旧稿不动。
 
 ## 快速启动
 
@@ -81,6 +81,7 @@ npm run start:offline
 | npm run verify:journey | [首问、搜索、历史兼容和六版连升](docs/v0.8.14.md) |
 | npm run verify:first | [当前对象引用、首问、协议回放与双库恢复](docs/v0.8.15.md) |
 | npm run verify:sessions | 会话身份、领取并发、进程强退、能力和旧格式还原 |
+| npm run verify:claude | Claude Code 模拟协议、两种工具通道、失联和估算限额 |
 | npm run ui:feel | [返回、视野、窄屏和乱序响应](docs/v0.7.5.md)。需要 Chrome，追加 -- desktop 可单独检查桌面 |
 | npm run ui:workbench | GH07。需安装 Chrome，在新工作区执行上述委托、重启和截图 |
 | npm run ui:inputs | 桌面补资料。追加 -- --phone 可用 390 像素视窗复核 |

@@ -16,7 +16,7 @@ export const statements = {
   ],
   'agenda.unknownAttempts': [
     'all',
-    "SELECT a.id,a.provider,a.epoch,q.id AS item,q.role,json_extract(q.body,'$.title') AS title,r.project,r.thread,r.id AS request,b.archived FROM bp_attempts a JOIN bp_requirements q ON q.id=a.requirement JOIN bp_requests r ON r.id=q.request JOIN bp_threads b ON b.id=r.thread AND b.project=r.project WHERE a.provider IN ('codex','workbuddy') AND a.state='unknown' AND a.epoch=q.epoch",
+    "SELECT a.id,a.provider,a.epoch,q.id AS item,q.role,json_extract(q.body,'$.title') AS title,r.project,r.thread,r.id AS request,b.archived FROM bp_attempts a JOIN bp_requirements q ON q.id=a.requirement JOIN bp_requests r ON r.id=q.request JOIN bp_threads b ON b.id=r.thread AND b.project=r.project WHERE a.provider IN ('codex','claude','workbuddy') AND a.state='unknown' AND a.epoch=q.epoch",
   ],
   'agenda.verifiedSignalProjects': [
     'all',
@@ -157,7 +157,7 @@ export const statements = {
   'providers.clearCodex': ['sql', "DELETE FROM bp_provider WHERE provider='codex'"],
   'providers.clearRemote': [
     'sql',
-    "DELETE FROM bp_provider WHERE provider IN ('codex','workbuddy-cloud','workbuddy-local')",
+    "DELETE FROM bp_provider WHERE provider IN ('codex','claude','workbuddy-cloud','workbuddy-local')",
   ],
   'providers.codexProfile': ['one', "SELECT body FROM bp_provider WHERE provider='codex'"],
   'providers.codexStatus': ['one', "SELECT * FROM bp_provider WHERE provider='codex'"],

@@ -13,7 +13,7 @@ try{
   // Participating dispatchers share the tested profile. Starting two full
   // workbenches here would correctly revoke each other's volatile identity.
   const w=Object.create(Work.prototype)
-  Object.assign(w,{db,dialogEnabled:true,capabilities:()=>({start:true})})
+  Object.assign(w,{db,dialogEnabled:true,enabled:()=>true,capabilities:()=>({start:true})})
   Atomics.add(gate,0,1)
   Atomics.notify(gate,0)
   if(Atomics.load(gate,0)!==2)assert.notEqual(Atomics.wait(gate,0,1,10000),'timed-out')
