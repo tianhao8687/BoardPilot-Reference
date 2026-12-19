@@ -130,7 +130,7 @@ async function launchWorkspace({port,open,profile=profilePath(),dir=process.cwd(
           child.once('exit',code=>done({handoff,code}))
           child.once('error',err=>done({err}))
         })
-        child.send({type:'start',storageControl:true,snapshotRecovery:true,engine,launcher:info.version,entry:dir,resume:plan&&switching?next.project:null,autoIndex:!process.env.BOARDPILOT_DATA||!!inherited,row:nextRow,session,profile,id,port,position,plan:engine?null:plan,notice})
+        child.send({type:'start',storageControl:true,snapshotRecovery:true,checkpointFormat:3,engine,launcher:info.version,entry:dir,resume:plan&&switching?next.project:null,autoIndex:!process.env.BOARDPILOT_DATA||!!inherited,row:nextRow,session,profile,id,port,position,plan:engine?null:plan,notice})
         const check=await ready
         phase='核对正在运行的程序、资料和附件'
         ensure(sameBundle(check.runtime,info)&&check.root.id===id,'服务版本或资料库身份变化')

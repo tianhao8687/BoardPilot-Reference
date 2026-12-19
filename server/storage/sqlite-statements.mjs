@@ -112,6 +112,8 @@ export const statements = {
     'SELECT id FROM bp_grants WHERE attempt=? AND project=? AND withdrawn IS NULL AND until>? AND hash=?',
   ],
   'grants.withdraw': ['sql', 'UPDATE bp_grants SET withdrawn=coalesce(withdrawn,?) WHERE attempt=?'],
+  'native.claimTarget': ['sql','INSERT INTO options(key,json) VALUES(?,?) ON CONFLICT(key) DO NOTHING'],
+  'native.exchangeTarget': ['sql','UPDATE options SET json=? WHERE key=? AND json=?'],
   'native.acquire': ['sql', 'INSERT OR REPLACE INTO bp_native_leases VALUES(?,?,?,?,?)'],
   'native.activeJob': [
     'one',

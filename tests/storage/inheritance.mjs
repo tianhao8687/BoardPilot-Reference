@@ -27,21 +27,31 @@ export function retained(F){
    check(F,ctx.kind+' · 上版保留 BUS2 只读预览和独立草稿',job.scope.previewOnly&&job.state==='proposed')
    return {thread,draft,proposal,digest:job.digest,tree:job.tree.hash}
   }
-  async function previewRecord(v,s,label){
+  async function previewRecord(v,s,label,workingCopy=null){
    const original=v.group.thread.id
    await select(v,s.thread)
    const {job}=await copy(v,'detail',{job:s.proposal})
    check(F,label+' · 引用同一份丝印，草稿和树摘要不变，旧预览无写入权',job.state==='revoked'&&job.digest===s.digest&&
      job.tree.hash===s.tree&&job.scope.previewOnly&&!job.grant&&!job.copy&&v.group.thread.ui.draft===s.draft)
-   await refuse(F,label+' · 没有沿用旧版授权',()=>copy(v,'approve',{job:s.proposal,digest:s.digest,confirm:true}),/仅预览|SCOPE_DENIED|许可/)
+   const approve=()=>copy(v,'approve',{job:s.proposal,digest:s.digest,confirm:true})
+   if(workingCopy){
+     // After a verified copy replaces the original baseline, the stricter
+     // revision check fires first. Require that exact head and rejection.
+     const head=(await copy(v,'history')).head
+     check(F,label+' · 仍为最后一次核验的副本，保留作业和文件摘要',
+       head?.job===workingCopy.job&&head.hash===workingCopy.hash)
+     await refuse(F,label+' · 原件已切换基准，旧预览不能签发',approve,/STALE_BASE · 已切换工作基准，请重新提案。/)
+     const after=(await copy(v,'detail',{job:s.proposal})).job
+     check(F,label+' · 旧预览没有新授权或新副本',after.state==='revoked'&&!after.grant&&!after.copy&&after.digest===s.digest)
+   }else await refuse(F,label+' · 没有沿用旧版授权',approve,/仅预览|SCOPE_DENIED|许可/)
    await select(v,original)
   }
-  async function restore(ctx,{earlier:s,g},inspectRestore=null){
+  async function restore(ctx,{earlier:s,g},inspectRestore=null,workingCopy=null){
    const {kind,pg}=ctx,profile=join(folder,'prior-restored-'+kind),root=join(profile,'data-v06')
    let backup,attempts
    await ctx.latest(async(origin,v)=>{
      attempts=ctx.rows('bp_attempts').length
-     await previewRecord(v,s,kind+' · 重开')
+     await previewRecord(v,s,kind+' · 重开',workingCopy)
      backup=(await transition(origin,'backup')).plan.backup
    })
    const b=inventory(join(backup,'v06'))
@@ -52,7 +62,7 @@ export function retained(F){
    await running({profile},async origin=>{
      const dbname='prior_restored'
      const v=pg?await transition(origin,'postgres',pg.create(dbname)):await current(origin)
-     await previewRecord(v,s,kind+' · 恢复')
+     await previewRecord(v,s,kind+' · 恢复',workingCopy)
      await select(v,g.thread)
      const rows=records(root,pg,dbname,'bp_attempts')
      const t=v.group.thread,price=v.group.turns.find(x=>x.id===g.turn)?.reply.purchase.rows[0]

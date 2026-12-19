@@ -16,12 +16,13 @@ export function Displacement({preview:v}){
 }
 export function SilkPreview({selection}){
   const {api,p}=useApp()
-  const {pop,group,cite,focusInput}=useDesk()
+  const {pop,group,cite,focusInput,assignments}=useDesk()
   const thread=group.thread.id
   const modal=useRef(null)
   const [catalog,objects]=useState([]),[row,pick]=useState(''),[job,view]=useState(null)
   const [history,record]=useState([]),[busy,wait]=useState(true),[error,warn]=useState('')
   const [x,Xm]=useState(''),[y,Ym]=useState('0')
+  const [pair,two]=useState(false),[otherX,Bx]=useState(''),[otherY,By]=useState('0')
   const close=()=>pop('')
   const call=(op,d={})=>api('copy',p.id,p.seq,{op,v:1,requestId:crypto.randomUUID(),...d})
   const current=catalog.find(v=>v.citation.proof===row)
@@ -56,6 +57,13 @@ export function SilkPreview({selection}){
     e.preventDefault()
     if(!current||busy||!x.trim()||!y.trim())return
     run(async()=>{
+      if(pair){
+        const moves=[{dx:Number(x),dy:Number(y),unit:'mm'},{dx:Number(otherX),dy:Number(otherY),unit:'mm'}]
+        const r=await call('silkCompare',{thread,ref:current.citation,moves})
+        close()
+        assignments.target(thread,r.anchor)
+        return
+      }
       const r=await call('silkPreview',{thread,ref:current.citation,move:{dx:Number(x),dy:Number(y),unit:'mm'}})
       await load(r.proposal)
     })
@@ -94,8 +102,13 @@ export function SilkPreview({selection}){
         <label>左右 X（mm）<input type="number" min="-100" max="100" step="any" required value={x} onChange={e=>Xm(e.target.value)}/></label>
         <label>上下 Y（mm）<input type="number" min="-100" max="100" step="any" required value={y} onChange={e=>Ym(e.target.value)}/></label>
       </div>
+      <button type="button" className="dLink" aria-expanded={pair} onClick={()=>two(!pair)}>{pair?'只预览一种':'再比较一种位移'}</button>
+      {pair&&<div className="dRow">
+        <label>第二种 X（mm）<input type="number" min="-100" max="100" step="any" required value={otherX} onChange={e=>Bx(e.target.value)}/></label>
+        <label>第二种 Y（mm）<input type="number" min="-100" max="100" step="any" required value={otherY} onChange={e=>By(e.target.value)}/></label>
+      </div>}
       <div className="dRow">
-        <button type="submit" className="dPrimary" disabled={!current||busy||!(Number(x)||Number(y))}>预览位移</button>
+        <button type="submit" className="dPrimary" disabled={!current||busy||!(Number(x)||Number(y))||pair&&!(Number(otherX)||Number(otherY))}>{pair?'在对话中比较':'预览位移'}</button>
         <button type="button" className="dOutline" disabled={!current||busy} onClick={()=>run(async()=>{
           if(await cite(current.citation,thread)){close();focusInput()}
         })}>引用这处文字提问</button>

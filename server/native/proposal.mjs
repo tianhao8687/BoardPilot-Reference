@@ -87,16 +87,36 @@ function shifted(item,v){
  const dx=v.x-item.at.x,dy=v.y-item.at.y
  return {x1:box.x1+dx,x2:box.x2+dx,y1:box.y1+dy,y2:box.y2+dy}
 }
+// Restrict the inference to a single explicit outline rectangle. In
+// particular the bounding box of a concave outline is not a board.
+export function boardRectangle(index){
+ const layers=index.rows.filter(t=>t.type==='LAYER'&&t.value.layerType==='OUTLINE'&&t.value.use===true)
+ const layer=layers.length===1?layers[0].value.layerId:null
+ const outlines=index.rows.filter(r=>r.value.polyType==='BOARD_OUTLINE'||layer!=null&&r.value.layerId===layer&&r.type!=='LAYER')
+ if(outlines.length!==1||outlines[0].type!=='POLY')return null
+ const a=outlines[0].value.path
+ if(!Array.isArray(a))return null
+ let xs,ys
+ if(a[0]==='R'&&a.length>=5&&a.slice(5).every(v=>v===0)){
+   const [,x,y,w,h]=a
+   if(![x,y,w,h].every(Number.isFinite)||w<=0||h<=0)return null
+   xs=[x,x+w];ys=[y-h,y]
+ }else{
+   if(a.length!==11||a[2]!=='L'||a[0]!==a[9]||a[1]!==a[10])return null
+   const points=[[a[0],a[1]],[a[3],a[4]],[a[5],a[6]],[a[7],a[8]]]
+   if(!points.flat().every(Number.isFinite)||new Set(points.map(t=>t.join(','))).size!==4)return null
+   if(points.some(([x,y],i)=>{const t=points[(i+1)%4];return t[0]!==x&&t[1]!==y}))return null
+   xs=points.map(t=>t[0]);ys=points.map(t=>t[1])
+ }
+ const toUM=v=>Number((v*25.4).toFixed(6))
+ const border={x1:toUM(Math.min(...xs)),x2:toUM(Math.max(...xs)),y1:toUM(Math.min(...ys)),y2:toUM(Math.max(...ys))}
+ return Object.values(border).every(Number.isFinite)&&border.x1<border.x2&&border.y1<border.y2?border:null
+}
 export function reviewSets(index,all,ops){
  const pending=new Map(ops.map(o=>[o.id,o]))
  const warnings=[]
- const frames=index.rows.filter(r=>r.type==='POLY'&&r.value.polyType==='BOARD_OUTLINE')
- const path=frames.length===1&&frames[0].value.path
- let border=null
- if(path?.[0]==='R'&&path.length>=5){
-   const [,x,y,w,h]=path
-   border={x1:um(x),x2:um(x+w),y1:um(y-h),y2:um(y)}
- }else warnings.push('非单一矩形板框。边界、开槽与禁布区仍须专业版和人工复核。')
+ const border=boardRectangle(index)
+ if(!border)warnings.push('非单一矩形板框。边界、开槽与禁布区仍须专业版和人工复核。')
  const moved=all.map(c=>{
     const op=pending.get(c.id),pos=op?.to||c.at
     if(op&&border)check(hit(border,pos),'OUT_OF_BOARD · '+c.name+' 的目标锚点超出板框')

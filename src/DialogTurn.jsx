@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react'
 import {useApp} from './shared'
 import {useDesk} from './Studio'
 import {stamp} from './shared'
+import {CandidateLinks} from './Candidate'
 import {Displacement} from './SilkPreview'
 import {Handoff,HandoffLine,HandoffMark} from './Handoff'
 import {NativeQuestion,FollowUp} from './LiveTurn'
@@ -180,7 +181,8 @@ export function DialogTurn({r}){
         {j.questions?.map(q=><NativeQuestion key={q.token} q={q} j={j}/>)}
         {j.followUps?.map(f=><FollowUp key={f.id+'-'+f.revision} f={f} j={j}/>)}
         {j.tools&&<ToolEvidence j={j} stale={t.state==='stale'}/>}
-        {state==='returned'&&j.answer&&<div className="bdAnswer">{j.answer}</div>}
+        {state==='returned'&&j.answer&&(j.comparison&&!j.tools?<details><summary>原始位移建议</summary><div className="bdAnswer">{j.answer}</div></details>:<div className="bdAnswer">{j.answer}</div>)}
+         <CandidateLinks data={j.comparison}/>
         {j.links?.length>0&&<div className="bdSources">
           <small>{t.state==='stale'?'历史摘录 · 原件需重新核对':j.tools?'工具实际读取的来源':'随消息附带 · 未自主查板'}</small>
           {j.links.map(link=><button type="button" className="ixLink" key={link.index} data-source-index={link.index}

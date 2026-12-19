@@ -37,7 +37,7 @@ function interrupted(ctx,attempt){
  if(pg)pg.psql(dbname,'BEGIN;SET LOCAL search_path TO boardpilot;'+query+'COMMIT;')
  else connection(root,db=>db.exec('BEGIN;'+query+'COMMIT;'),true)
 }
-async function seed(v,ctx){
+export async function seed(v,ctx,gate=E,from='0.8.8'){
  const other=await fresh(v,'并行中文稿')
  await save(v,second)
  const thread=await fresh(v,'跨版本查原件')
@@ -62,14 +62,14 @@ async function seed(v,ctx){
  const ptr={kind:'price',key:'C8',turn:q.id,lot:offer.lot,part:row.part,record:row.line,hash:offer.file,
     project:v.p.id,revision:v.p.rev,variant:v.p.variant,board:v.p.board,doc:v.p.g.doc,thread,stamp:g.stamp}
  const source=await v.call('inspectReference',ptr)
- check(E,ctx.kind+' · v0.8.8 两份对话稿、同一位置冲突稿、审批过期和未知任务已准备',
+ check(gate,ctx.kind+' · v'+from+' 两份对话稿、同一位置冲突稿、审批过期和未知任务已准备',
    source.line===2&&source.gap===160&&ref.number==='43'&&ref.line===5&&grants(ctx)===1&&
    (await read(v)).alternates.some(r=>r.draft===conflict))
  return {other,thread,attempt,ref,ptr,source,project:v.p.id,rev:v.p.rev,request:pending.request,
    total:records(ctx.root,ctx.pg,ctx.dbname,'bp_attempts').length,
    requests:records(ctx.root,ctx.pg,ctx.dbname,'bp_requests').length,turns:g.turns.map(r=>r.id)}
 }
-async function verify(v,ctx,s,label,alsoAlternate=true){
+export async function verify(v,ctx,s,label,alsoAlternate=true,gate=E){
  const {kind,pg,root,dbname}=ctx
  const a=await read(v),b=await v.call('threads',{thread:s.other})
  assert(v.state.storage.kind===kind&&v.p.id===s.project&&v.p.rev===s.rev)
@@ -79,10 +79,10 @@ async function verify(v,ctx,s,label,alsoAlternate=true){
  const unknown=history.find(t=>t.id===s.attempt)
  const sameDraft=a.thread.id===s.thread&&a.thread.ui.draft===draft&&b.thread.ui.draft===second&&
     a.thread.ui.refs[0]?.proof===s.ref.proof&&(!alsoAlternate||a.alternates.some(r=>r.draft===conflict&&r.refs[0]?.proof===s.ref.proof))
- check(E,label+' · 项目、对话、中文稿与原始引用一致',sameDraft&&JSON.stringify(a.turns.map(t=>t.id))===JSON.stringify(s.turns))
- check(E,label+' · C8 原件第 2 行缺 160，U1 第 43 脚对应固件第 5 行',quote.line===2&&quote.stock===200&&quote.gap===160&&
+ check(gate,label+' · 项目、对话、中文稿与原始引用一致',sameDraft&&JSON.stringify(a.turns.map(t=>t.id))===JSON.stringify(s.turns))
+ check(gate,label+' · C8 原件第 2 行缺 160，U1 第 43 脚对应固件第 5 行',quote.line===2&&quote.stock===200&&quote.gap===160&&
     quote.text===s.source.text&&quote.hash===s.source.hash&&ref.number==='43'&&ref.line===5&&ref.proof===s.ref.proof)
- check(E,label+' · 旧许可未复用，原任务未知，派发量未增加',unknown?.provider==='codex'&&unknown.state==='unknown'&&!unknown.accept&&
+ check(gate,label+' · 旧许可未复用，原任务未知，派发量未增加',unknown?.provider==='codex'&&unknown.state==='unknown'&&!unknown.accept&&
     unknown.request===s.request&&history.length===s.total&&records(root,pg,dbname,'bp_requests').length===s.requests&&
     !grants(ctx)&&!outbox(ctx))
 }

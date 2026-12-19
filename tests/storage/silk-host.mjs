@@ -66,6 +66,11 @@ export function host(ctx,db,p){
         }
         if(h.fault==='unchanged')lines[t.line-1]+=' '
         else replace(t,Object.fromEntries(op.fields.map(k=>[k,op.to[k]/25.4])))
+        if(h.fault==='extra'){
+          const row=index.rows.find(r=>r.type==='COMPONENT'&&r.id!==op.id&&Number.isFinite(r.value.x))
+          assert(row,'教学板缺少用于故障注入的器件')
+          replace(row,{x:row.value.x+1})
+        }
         if(h.fault==='net')replace(index.rows.find(r=>r.type==='PAD_NET'&&r.value.padNet),{padNet:'UNEXPECTED'})
         writeFileSync(target,lines.join('\n'))
         h.writes++
@@ -75,6 +80,6 @@ export function host(ctx,db,p){
   }
   h.start=()=>new NativeJobs(db,null,{editor,clock:()=>h.clock,
     checkpoint:async(step,j)=>h.checkpoint?.(step,j),
-    silkHost:{probe:async()=>({status:'ready',version:'offline-editor-replay'}),aliveAt:async()=>[]}})
+    silkHost:{probe:async()=>({status:'ready',version:'offline-editor-replay'}),aliveAt:async path=>h.busy===path?[{busy:true}]:[]}})
   return h
 }

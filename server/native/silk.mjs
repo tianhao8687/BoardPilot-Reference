@@ -78,12 +78,23 @@ export function relativeSilk(idx,ref,move){
     target[k]=Math.round(exact)
     delta[k]=target[k]-Math.round(from[k])
     error[k]=rounded(target[k]-exact)
-    check(!requested[k]||Math.abs(delta[k])>1,'INVALID_POSITION · 每个移动方向都须超过 1 微米容差。')
+    check(!move['d'+k]||Math.abs(delta[k])>1,'INVALID_POSITION · 每个移动方向都须超过 1 微米容差。')
   }
   const plan=buildPlan(idx,[{id:row.id,name:ref.ref,kind:'move_text',mode:'relative',...delta}])
-  const op=plan.ops[0]
+  const op=plan.ops[0],actual={}
+  for(const k of ['x','y']){
+    // An untouched axis is never written, even if the native anchor is
+    // fractional in micrometres. Keep its actual physical location.
+    if(!op.fields.includes(k)){target[k]=from[k];error[k]=0}
+    actual[k]=rounded(target[k]-from[k])
+  }
+  if(plan.border){
+    const {x1,x2,y1,y2}=plan.border
+    check(target.x>=x1&&target.x<=x2&&target.y>=y1&&target.y<=y2,
+      'OUT_OF_BOARD · '+ref.ref+' 的实际目标锚点超出板框。')
+  }
   plan.silk={layer:'TOP_SILK',origin:[0,0],axes:'+X 向右，+Y 向上',unit:'mil',umPerMil:25.4,
-    fromUM:from,requestedUM:requested,toUM:op.to,errorUM:error,anchor:row.value.origin,
+    fromUM:from,requestedUM:requested,toUM:target,actualUM:actual,errorUM:error,anchor:row.value.origin,
     protectedAtoms:idx.rows.length-1,affected:[op.id],sourceLine:row.line}
   return plan
 }

@@ -175,6 +175,8 @@ export const statements={
     "sql",
     "UPDATE bp_grants SET withdrawn=coalesce(withdrawn,$1) WHERE attempt=$2"
   ],
+  "native.claimTarget": ["sql","INSERT INTO options(key,json) VALUES($1,$2) ON CONFLICT(key) DO NOTHING"],
+  "native.exchangeTarget": ["sql","UPDATE options SET json=$1 WHERE key=$2 AND json=$3"],
   "native.acquire": [
     "sql",
     "INSERT INTO bp_native_leases(resource,job,generation,secret,expires) VALUES($1,$2,$3,$4,$5) ON CONFLICT(resource) DO UPDATE SET job=excluded.job,generation=excluded.generation,secret=excluded.secret,expires=excluded.expires,_bp_order=DEFAULT"

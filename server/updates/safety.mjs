@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto'
 import {inspect,migrate,backupOwned,restoreExport,pauseForUpdate} from '../../scripts/upgrade.mjs'
 import {claimWorkspace} from '../owner.mjs'
 import {inspectLibrary,lockQuotes,sameLibrary,dbFile} from './library.mjs'
-import {hash,ensure,space} from './release.mjs'
+import {hash,ensure,space,readJSON} from './release.mjs'
 import {quoteTime} from '../../core/pricing.mjs'
 
 const fingerprint=v=>hash(JSON.stringify(v))
@@ -49,7 +49,7 @@ export function assertRestoredFiles(before,current,source,target){
 export function inventory(root){
   const report=inspect(root)
   const {projects,threads,messages,options:settings,requests,attempts,grants,sessions,links,nativePlans}=workspaceSnapshot(dbFile(root))
-  const options=settings.filter(o=>/^(current$|thread:|nav:|side:|share:|evidence:|annotations:|preference|settings|model)/.test(o.key)).sort((a,b)=>a.key.localeCompare(b.key))
+  const options=settings.filter(o=>/^(current$|thread:|nav:|side:|share:|evidence:|copy-choice:|silk-compare:|annotations:|preference|settings|model)/.test(o.key)).sort((a,b)=>a.key.localeCompare(b.key))
   const projectIds=new Set(projects.map(p=>p.id))
   const owners=new Map(threads.map(t=>[t.id,t.project]))
   ensure(threads.every(t=>projectIds.has(t.project))&&messages.every(t=>owners.has(t.thread))&&requests.every(r=>owners.get(r.thread)===r.project),'对话或委托与工程关系不符')
@@ -101,7 +101,7 @@ export function inventory(root){
     snapshots:projects.filter(p=>p.observation||p.native||Object.values(p.files||{}).some(f=>f?.hash)).length,
     authorizations:report.approved.length+grants.filter(t=>!t.withdrawn).length
   }
-  return {key:reportKey,sessionKeys,fileProof:recoveryProof(report,nativePlans),warnings,totals:{projects:projects.length,threads:threads.length,messages:messages.length,
+  return {key:reportKey,settingsFormat:3,sessionKeys,fileProof:recoveryProof(report,nativePlans),warnings,totals:{projects:projects.length,threads:threads.length,messages:messages.length,
     drafts:drafts.filter(([,u])=>u.draft).length,attachments:report.cover.attachments+attachments.length,requests:requests.length},
     objects:report.manifest.filter(t=>t.path.startsWith('objects/')).map(t=>t.hash),summary:report.content,
     bytes:report.manifest.reduce((sum,o)=>sum+o.size,0)+optional(dbFile(root))+optional(dbFile(root)+'-wal')}
@@ -153,8 +153,30 @@ export async function secureData(row,profile,{fault=(_step)=>{},free,token=rando
     return {root,backup,rescue,before,mode:'compatible'}
   }finally{unlockQuotes?.();unlock()}
 }
+// The launcher can outlive many signed app versions. A v0.8.14–19 launcher
+// hashes only the first set of preferences, and v0.8.20 adds the second.
+// Prove both the old projection and the entire new projection against the
+// same verified backup. Never accept a missing field on the strength of the
+// new workspace alone. Keep the checks active through the final child probe.
+export function upgradeCheckpoint(plan){
+  const prior=plan.before
+  if(prior.settingsFormat!==undefined||!['compatible','returned'].includes(plan.mode))return prior
+  const backup=join(plan.backup,'v06'),data=readJSON(join(plan.backup,'恢复清单.json'))
+  const saved=inventory(backup)
+  ensure(data.type==='bp.local-backup.1'&&data.schema===6&&data.autoResend===false&&
+    data.source===prior.summary&&data.rescue===saved.summary&&!saved.warnings.authorizations,
+    '旧入口的备份与升级前资料不一致，未开放编辑。')
+  const {options}=workspaceSnapshot(dbFile(backup))
+  const exact=re=>fingerprint(options.filter(t=>re.test(t.key)).sort((a,b)=>a.key.localeCompare(b.key)))
+  const earlier=exact(/^(current$|thread:|nav:|annotations:|preference|settings|model)/)
+  const previous=exact(/^(current$|thread:|nav:|side:|share:|evidence:|annotations:|preference|settings|model)/)
+  ensure([earlier,previous].includes(prior.key.settings),'旧入口的偏好与备份不一致，未开放编辑。')
+  assertPreserved({...prior,key:{...prior.key,settings:saved.key.settings}},saved)
+  return {...saved,summary:prior.summary}
+}
 export function inspectBeforeOpening(root,plan){
   if(!plan)return
+  plan.before=upgradeCheckpoint(plan)
   const current=inventory(root)
   assertPreserved(plan.before,current)
   if(plan.mode==='compatible')ensure(current.summary===plan.before.summary,'停写后资料再次变化，取消切换')

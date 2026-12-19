@@ -41,7 +41,7 @@ export function reduction(r,jobs,archive=false){
   if(!jobs.every(archive?proven:intact))return null
   const g=r.group
   const key=hash([r.id,g.plan,g.epoch,r.baseline.id,jobs.map(j=>[j.id,j.epoch,j.partProof])])
-  if(g.kind==='ask')return {key,state:'answered'}
+  if(g.kind==='ask'||g.kind==='suggest')return {key,state:'answered'}
   const facts=jobs.map(j=>j.partProof)
   const a=facts.find(x=>x.field==='net'),b=facts.find(x=>x.field==='line')
   if(!a?.port||!b?.port||!facts.every(f=>f.object===g.proof&&f.link===a.link&&

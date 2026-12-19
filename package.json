@@ -1,6 +1,6 @@
 {
   "name": "boardpilot-local-lab",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "private": true,
   "type": "module",
   "description": "BoardPilot 硬件 Agent 工作台 · 公开参考版",
@@ -54,7 +54,8 @@
     "verify:claude": "node tests/storage/claude.mjs",
     "verify:handoff": "node tests/storage/handoff.mjs",
     "verify:collaboration": "node tests/storage/collaboration.mjs",
-    "verify:evidence": "node tests/storage/evidence.mjs"
+    "verify:evidence": "node tests/storage/evidence.mjs",
+    "verify:collab-e2e": "node tests/storage/collab-e2e.mjs"
   },
   "dependencies": {
     "diff": "9.0.0",

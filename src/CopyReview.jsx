@@ -99,7 +99,7 @@ function Plan({v,events,busy,apply,pick}){
    {v.plan.copper&&<div className="dCaution">{v.plan.copper.scope}　{[...v.plan.copper.regions.map(t=>'L'+t.layer+' · '+t.net),...(v.plan.copper.planes||[]).map(t=>'内电层 L'+t.key+' · '+t.nets.join('/'))].join('，')}</div>}
    <details className="waInfo"><summary>检查计划与禁止变化项</summary><p>{v.plan.protected.join('、')}</p><p>{v.plan.checks.join('、')}</p><p>{v.plan.warnings.join(' ')}</p></details>
    {v.scope.order&&<small>独立执行委托 {short(v.scope.order)}　原始预览 {short(v.scope.preview)}　固件建议保留在原对话</small>}
-   {v.scope.previewOnly?<><div className="dCaution">本次仅预览，无写入许可。实际执行须另建提案。</div>
+   {v.textPreviewOnly&&v.state==='proposed'?<div className="dCaution">当前环境只支持丝印预览。未开放副本执行。</div>:v.scope.previewOnly?<><div className="dCaution">本次仅预览，无写入许可。实际执行须另建提案。</div>
      {v.scope.linked&&v.state==='proposed'&&v.plan.ops.length===2&&new Set(v.plan.ops.map(t=>t.kind)).size===2&&<button className="dOutline" disabled={busy} onClick={()=>apply('reissue',base)}>另建委托 · 只改这组位置与丝印</button>}</>:v.state==='proposed'&&<>
       <label className="ncAgree"><input type="checkbox" checked={agree} onChange={e=>A(e.target.checked)}/>{v.plan.route?'已逐段核对端点、净距和保护对象。允许对新副本局部改线及重算所列板层的铺铜，可能影响编辑框外的回流路径。':v.plan.page?'我已确认对象可编辑，核对了属性、端点和附属变化。仅允许在新副本执行所列变更。':'我已核对全部位置和附属变化，只允许对独立副本应用这组动作。'}</label>
       <button className="dOutline" disabled={!agree||busy} onClick={()=>apply('approve',{...base,acceptAncillary:true})}><ShieldCheck size={15}/>批准这组变更</button></>}

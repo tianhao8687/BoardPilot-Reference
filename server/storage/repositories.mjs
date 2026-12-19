@@ -170,6 +170,8 @@ export function repositories(driver, tx) {
       },
     },
     native: {
+      claimTarget:(key,next)=>query('native.claimTarget',key,JSON.stringify(next)),
+      exchangeTarget:(key,old,next)=>query('native.exchangeTarget',JSON.stringify(next),key,JSON.stringify(old)),
       hasSplitReview(project, job) {
         return query('native.hasSplitReview', project, job)
       },

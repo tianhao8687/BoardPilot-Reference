@@ -3,6 +3,7 @@
 import {createHmac,randomBytes} from 'node:crypto'
 import {check} from '../../core/sources.mjs'
 import {id,now} from '../store.mjs'
+import {comparisonFor} from '../native/candidates.mjs'
 import {workEpoch} from '../native/silk.mjs'
 import {snapshot,jsonHash as hash} from './facts.mjs'
 import {body,acyclic,event,findReq,findAttempt} from './ledger.mjs'
@@ -20,7 +21,7 @@ const ownerKey=randomBytes(32)
 const receipt=data=>createHmac('sha256',ownerKey).update(hash(data)).digest('hex')
 const busy='CALL_UNKNOWN · 请先等这组结束，或在原记录核对未确认的项目。'
 const selected=(db,p,thread)=>db.option('current')===p.id&&db.option('thread:'+p.id)===thread&&db.data.threads.openKind(p.id,thread)
-const labels={text:'仅本次问题',net:'板端',line:'固件行',usage:'物料用量',stock:'报价库存',both:'两侧摘录'}
+const labels={position:'丝印坐标',text:'仅本次问题',net:'板端',line:'固件行',usage:'物料用量',stock:'报价库存',both:'两侧摘录'}
 const same=(a,b)=>hash(a)===hash(b)
 const valid=x=>['codex','claude'].includes(x)
 const grantSide=(db,p,thread,ref,field)=>{
@@ -30,7 +31,7 @@ const grantSide=(db,p,thread,ref,field)=>{
 }
 function division(kind,items,ref){
   check(Array.isArray(items)&&items.length>0&&items.length<=5,denied)
-  check(kind==='ask'?items.length===1:kind==='check'&&items.length>=2&&ref?.type==='pin',denied)
+  check(kind==='ask'?items.length===1:kind==='suggest'?items.length===2&&ref?.type==='silk':kind==='check'&&items.length>=2&&ref?.type==='pin',denied)
   const rows=items.map(x=>{
     check(x&&Object.keys(x).every(k=>['provider','key','dependencies','via','field'].includes(k))&&
       valid(x.provider)&&typeof x.key==='string'&&/^[a-z][a-z0-9_-]{0,23}$/.test(x.key)&&x.key!=='explain'&&
@@ -38,10 +39,11 @@ function division(kind,items,ref){
       new Set(x.dependencies).size===x.dependencies.length&&x.dependencies.every(k=>typeof k==='string'),denied)
     const {key,provider,dependencies,via,field}=x
     check(kind==='ask'&&field==='text'?via==='attached':
-      ref?.type==='pin'?['net','line'].includes(field):ref?.type==='quote'&&['usage','stock'].includes(field),denied)
+      ref?.type==='silk'?field==='position'&&via==='attached'&&!dependencies.length:ref?.type==='pin'?['net','line'].includes(field):ref?.type==='quote'&&['usage','stock'].includes(field),denied)
     return {key,provider,field,via,dependencies:[...dependencies].sort()}
   })
   if(kind==='check')check(new Set(rows.map(x=>x.provider)).size===2&&new Set(rows.map(x=>x.field)).size===2,denied)
+  if(kind==='suggest')check(new Set(rows.map(x=>x.provider)).size===2,denied)
   acyclic(rows)
   check(new Set(rows.map(x=>hash([x.provider,x.field,x.dependencies]))).size===rows.length,denied)
   return rows
@@ -85,7 +87,7 @@ function project(w,p,d,confirm=false){
  check(!o.pending&&valid(owner),busy)
  const existing=db.data.requests.groupBusy(p.id,thread)
  let data
- if(kind==='check'||kind==='ask'){
+ if(['check','ask','suggest'].includes(kind)){
    check(!existing,busy)
    check(!d.group&&!d.key&&ui.refs.length<=1&&ui.draft.trim(),'请留下这次问题，最多选择一处原件。')
    const parts=division(kind,d.parts,ui.refs[0])
@@ -115,7 +117,8 @@ function project(w,p,d,confirm=false){
  })
  const expires=confirm?d.expires:Date.now()+120000
  check(Number.isSafeInteger(expires)&&expires>Date.now()&&expires<=Date.now()+120000,wrong)
- const view={kind,owner,thread,epoch:o.epoch,group:r?.id||null,version:t.version,round,text,
+ const format=kind==='suggest'?'请只建议这一处的相对位移。能给出依据时仅回复含 move 的 JSON 对象，可在 reason 字段简述依据。move 含 dx、dy 两个数和 unit 字符串 mm。正值向右、向上。依据不足可直接说明缺什么。不要执行改动。':''
+ const view={kind,...format?{format}:{},owner,thread,epoch:o.epoch,group:r?.id||null,version:t.version,round,text,
    object:ref?.label||null,items:rows.map(x=>x.view),count:rows.length,grantSeconds:300,share:kind==='explain',
    simulated:process.env.BOARDPILOT_OFFLINE==='1',expires}
  const base=snapshot(p),basis=workEpoch(db,p.id)
@@ -133,24 +136,25 @@ export function confirmGroup(w,p,d){
  const db=w.db,{view,rows,ref,base,basis,r,prior,result}=project(w,p,d,true)
  const {kind,thread,digest,owner,epoch,round,text,version}=view
  const group=r?.id||id(),at=now()
- const label=kind==='ask'?'单独问一次':'一起核对'
+ const label=kind==='ask'?'单独问一次':kind==='suggest'?'比较丝印建议':'一起核对'
  const plan=r?.group.plan||hash([group,digest,rows.map(x=>x.task)])
  if(!r){
-   const header={v:1,kind,owner,epoch,basis,proof:ref?.proof||null,from:d.from||null,
+   const header={v:1,kind,owner,epoch,basis,...view.format?{format:view.format}:{},proof:ref?.proof||null,from:d.from||null,
      plan,items:rows.map(x=>x.task),count:rows.length,share:false,expires:view.expires}
    db.data.requests.create(group,p.id,thread,base.id,at,{id:group,project:p.id,thread,seq:p.seq,at,baseline:base,
      refs:[],scope:{},selected:'',plan:{source:label,requirements:[],constraints:[],unknown:[],preview:true},group:header})
  }
+ const message=view.format?text+'\n\n'+view.format:text
  const jobs=rows.map(({task,selection})=>{
    const {key,provider,field,dependencies,via}=task
    const record={group,key,round,plan,owner,epoch,field,via,dependencies,prior:prior||null,
-     fact:selection?hash(selection.facts[0]):null,intent:hash(text),allowed:1,allowUntil:Date.parse(at)+300000,share:view.share,
+     fact:selection?hash(selection.facts[0]):null,intent:hash(message),allowed:1,allowUntil:Date.parse(at)+300000,share:view.share,
      result:result||null,consent:digest,until:view.expires}
    const part={record,selection,request:branchId(group,key,round),wait:!r&&dependencies.length>0}
    const target={provider,participant:provider,purpose:'joint',lane:group+'.'+key}
    const enabled=w.enabled(provider),caps=w.capabilities(provider)
    const s=dialogStatus(db,p,thread,enabled,caps,target)
-   const a=startDialog(db,p,{thread,provider,text,version,consent:true,fresh:true,session:s.session,alias:s.alias,
+   const a=startDialog(db,p,{thread,provider,text:message,version,consent:true,fresh:true,session:s.session,alias:s.alias,
        previous:s.previous,requestId:d.requestId,...via==='query'?{tools:true}:{}},
      enabled,caps.tools,caps,null,target,null,part)
    return {...a,key,provider}
@@ -219,9 +223,9 @@ export function groupView(w,p,r){
  const frozen=archived&&db.data.events.attemptHistory(p.id,jobs[0].id)
    .some(e=>e.kind==='group.reduced'&&body(e).key===archived.key)?archived:null
  return {id:r.id,at:r.at,thread:r.thread,project:p.id,plan:r.plan,baseline:r.baseline,
-   group:{kind:g.kind,epoch:g.epoch,owner:g.owner,count:g.count,stamp:stateStamp(current),
+   group:{kind:g.kind,format:g.format,epoch:g.epoch,owner:g.owner,count:g.count,stamp:stateStamp(current),
      complete:jobs.filter(j=>j.state==='returned'&&j.partProof).length,
      attempts:all.length,active,summary,frozen,changed,evidence:assessment,simulated:jobs.some(j=>j.dialog.host==='replay'),
      canExplain:!!(w.groupEnabled&&summary&&g.kind==='check'&&!extra),restricted:!evidence},
-   items,complete:false}
+   comparison:evidence&&jobs[0].sources?.[0]?.ref.type==='silk'?comparisonFor(db,p,r,jobs):undefined,items,complete:false}
 }

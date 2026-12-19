@@ -104,7 +104,7 @@ export function useInspection(group,reader,composer){
     }
     const prior=mode==='step'&&last?.value?.focus?.pad?{ref:last.value.focus.id,view:capture.current?.()}:null
     const next={scope,items,index,token,trigger,depth:trail.current.length,view,mode,prior}
-    if(pointer.kind==='participant'){
+    if(['participant','candidate'].includes(pointer.kind)){
       display({...next,value:pointer})
       return
     }

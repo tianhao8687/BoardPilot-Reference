@@ -1,4 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {CandidateLinks} from './Candidate'
 import {Evidence,ParticipantLink} from './Participant'
 import {ChevronDown} from 'lucide-react'
 import {useDesk} from './Studio'
@@ -6,8 +7,8 @@ import {Fields} from './DialogTurn'
 import './collaboration.css'
 
 const names={codex:'Codex',claude:'Claude Code'}
-const labels={ask:'只问这一次',check:'一起核对',explain:'请负责人解释',retry:'只重试这一项'}
-const fields={text:'只发这次问题',net:'板端',line:'固件行',usage:'每板用量',stock:'报价与库存'}
+const labels={suggest:'各提一种位移',ask:'只问这一次',check:'一起核对',explain:'请负责人解释',retry:'只重试这一项'}
+const fields={position:'丝印文字和原坐标',text:'只发这次问题',net:'板端',line:'固件行',usage:'每板用量',stock:'报价与库存'}
 const states={queued:'排队中',paused:'已暂停',running:'正在查',sending:'正在连接',stopping:'等待停止回执',
   failed:'未完成',unknown:'结果未知，未重发',returned:'已回复',rejected:'回执未通过',cancelled:'已取消',
   superseded:'仅作记录',interrupted:'已停止'}
@@ -50,6 +51,7 @@ function Preview({spec,leave,back,disabled=false}){
     <small role="status">正在核对原件和连接…</small>:<>
      <b>{data.simulated?'模拟 · ':''}{labels[data.kind]} · {data.count} 项</b>
      <div className="bpConfirmText">{data.text}</div>
+     {data.format&&<details><summary>两位都只提建议，不执行改动</summary><small>{data.format}</small></details>}
      {data.items.map(x=><div className="bpDivision" key={x.key}>
        <b>{x.name}　{x.label}</b>
        <small>{x.fact?channel(x.via)+' · ':''}{x.model} · {x.alias}{x.limitUSD?' · 估算限额 $'+x.limitUSD:''}</small>
@@ -59,7 +61,7 @@ function Preview({spec,leave,back,disabled=false}){
      <small>{data.share?'额外 1 次，只给负责人以上摘录。':'每项独立发送 1 次，不转发给负责人。'}
        {data.simulated?'协议回放，不产生费用。':'分别计费，金额未知。'}只读，许可 5 分钟。</small>
      <button type="button" className="bpGroupSend" disabled={disabled||!!a.busy} onClick={submit}>
-       {a.busy==='confirmGroup'?'正在确认…':data.kind==='check'?'确认并启动 '+data.count+' 项':data.kind==='ask'?'仅发给 '+data.items[0].name:data.kind==='explain'?'确认额外发送 1 次':'确认重试 1 次'}
+       {a.busy==='confirmGroup'?'正在确认…':['check','suggest'].includes(data.kind)?'确认并启动 '+data.count+' 项':data.kind==='ask'?'仅发给 '+data.items[0].name:data.kind==='explain'?'确认额外发送 1 次':'确认重试 1 次'}
      </button>
     </>}
     <div className="bpGroupActions">{back&&<button disabled={!!a.busy} onClick={back}>更改分工</button>}
@@ -76,7 +78,7 @@ export function Invitations({leave,composing}){
     a.owner?.pending?'交接尚未收到回执。':ui.refs.length>1?'请只留一处需要核对的引用。':''
  const hint=!skip&&ref?.type==='pin'&&a.list.flatMap(r=>r.dialog?r.items.flatMap(t=>t.attempts):[])
     .find(j=>j.suggestion?.proof===ref.proof)?.suggestion
- const one=id=>set({kind:'ask',parts:[job(id,ref?.type==='pin'?'net':ref?.type==='quote'?'usage':'text')]})
+ const one=id=>set({kind:'ask',parts:[job(id,ref?.type==='pin'?'net':ref?.type==='quote'?'usage':ref?.type==='silk'?'position':'text')]})
  const change=(i,op)=>set({kind:spec.kind,parts:spec.parts.map((x,k)=>i===k?{...x,...op}:x)})
  useLayoutEffect(()=>{
     const el=root.current?.querySelector('button:not(:disabled),select')
@@ -94,16 +96,18 @@ export function Invitations({leave,composing}){
       </button>
       {hint&&<div className="bpGroupActions"><button disabled={!both} onClick={()=>set({kind:'check',from:hint.from,parts:hint.parts})}>查看负责人的分工建议</button>
         <button onClick={()=>ignore(true)}>不采纳</button></div>}
-    </>:<small>从原件引用一个引脚，就能分别核对板端和固件。</small>}
+    </>:ref?.type==='silk'?<button className="bpTogether" disabled={!both}
+       onClick={()=>set({kind:'suggest',parts:[job('codex','position'),job('claude','position')]})}>
+       各提一种 {ref.ref} 位移</button>:<small>从原件引用一个引脚，就能分别核对板端和固件。</small>}
     {!both&&<button onClick={()=>{leave();pop('settings')}}>查看连接</button>}
     <button onClick={leave}>取消邀请</button>
   </>:<>
-     {spec.kind==='ask'&&ref&&['pin','quote'].includes(ref.type)&&<label>允许查看
+     {spec.kind==='ask'&&ref&&['pin','quote','silk'].includes(ref.type)&&<label>允许查看
        <select value={spec.parts[0].field} onChange={e=>change(0,{field:e.target.value,via:'attached'})}>
-         {(ref.type==='pin'?['net','line','text']:['usage','stock','text']).map(k=><option key={k} value={k}>{fields[k]}</option>)}
+         {(ref.type==='pin'?['net','line','text']:ref.type==='silk'?['position','text']:['usage','stock','text']).map(k=><option key={k} value={k}>{fields[k]}</option>)}
        </select></label>}
      {spec.kind==='check'&&!spec.from&&<button onClick={()=>set({...spec,parts:spec.parts.map(x=>job(x.provider,x.field==='net'?'line':'net'))})}>互换板端与固件分工</button>}
-     {!spec.from&&spec.parts.map((x,i)=>x.field!=='text'&&a.connections?.[x.provider]?.tools&&
+     {!spec.from&&spec.parts.map((x,i)=>!['text','position'].includes(x.field)&&a.connections?.[x.provider]?.tools&&
        <label key={x.key}>{names[x.provider]}<select aria-label={names[x.provider]+' 读取方式'} value={x.via} onChange={e=>change(i,{via:e.target.value})}>
           <option value="attached">只附摘录</option><option value="query">让它只查这一项</option></select></label>)}
      {!ui.draft.trim()?<><p>先写下要问的问题，再点 @。</p><button onClick={leave}>返回草稿</button></>:
@@ -115,7 +119,7 @@ export function Invitations({leave,composing}){
 export function Progress({group:g,items}){
  const problem=items.find(t=>['failed','rejected','unknown','interrupted','cancelled','superseded'].includes(t.phase))
  const waiting=items.find(t=>t.phase==='paused')
- const name=g.kind==='ask'?'@ '+names[items[0]?.provider]:'一起核对'
+ const name=g.kind==='ask'?'@ '+names[items[0]?.provider]:g.kind==='suggest'?'比较位移':'一起核对'
  const info=problem?problem.title+' '+states[problem.phase]:waiting?waiting.title+'已暂停':
    g.evidence?.reviewed?'变动项已复核':g.evidence?.state==='unavailable'?'暂不可比':g.changed?'原记录，需重新核对':g.restricted?'原账号受限':g.active&&g.complete===g.count?'正在等待解释':
    g.complete===g.count?'已回复':items.some(t=>t.wait)?'等待前置项':'进行中'
@@ -162,7 +166,8 @@ export function GroupTurn({r}){
  const {assignments:a,focusInput}=useDesk()
  const g=r.group,s=g.summary,items=r.items
  const [spec,set]=useState(null),[open,toggle]=useState(false)
- const prompt=items.find(t=>!t.restricted&&t.key!=='explain')?.attempts[0]?.context?.text
+ const sent=items.find(t=>!t.restricted&&t.key!=='explain')?.attempts[0]?.context?.text
+ const prompt=g.format&&sent?.endsWith('\n\n'+g.format)?sent.slice(0,-g.format.length-2):sent
  const act=(action,t)=>a.act('groupAction',{action,group:r.id,key:t?.key,runId:t?.attempt,stamp:g.stamp,confirm:true})
  const explain=items.find(x=>x.key==='explain')?.attempts[0]
  const canStop=items.filter(x=>['sending','running','queued','paused'].includes(x.phase))
@@ -174,6 +179,7 @@ export function GroupTurn({r}){
       <Progress group={g} items={items}/><ChevronDown size={15}/>
     </button>
     {open&&<div className="bpParts">
+      {g.format&&<details><summary>已附的回复要求</summary><small>{g.format}</small></details>}
       {items.map(t=><Part r={r} t={t} key={t.id} onAction={act} onRetry={x=>set({kind:'retry',group:r.id,key:x.key})}/>)}
       {canStop.length>1&&canStop.every(t=>!t.restricted&&(['queued','paused'].includes(t.phase)||t.controls.interrupt))&&
        <button type="button" disabled={!!a.busy} className="dLink" onClick={()=>act('stopGroup')}>停止整组</button>}
@@ -181,8 +187,9 @@ export function GroupTurn({r}){
     {!open&&items.some(t=>t.phase==='returned'&&t.key!=='explain'&&!t.restricted)&&<div className="bpPeople">
        {items.filter(t=>t.phase==='returned'&&t.key!=='explain'&&!t.restricted).map(t=><ParticipantLink r={r} t={t} key={t.id}/>)}
     </div>}
-    {g.frozen&&<p className="dFine">原组记录 · {g.frozen.state==='answered'?'已收到单问回复':g.frozen.pad+' 板端 '+g.frozen.board+'，固件 '+g.frozen.firmware} · 仅供追溯</p>}
-    {!open&&s?.state==='answered'&&<div className="bdAnswer">{items[0].attempts[0].answer}</div>}
+    {g.frozen&&<p className="dFine">原组记录 · {g.frozen.state==='answered'?'已收到回复':g.frozen.pad+' 板端 '+g.frozen.board+'，固件 '+g.frozen.firmware} · 仅供追溯</p>}
+    <CandidateLinks data={r.comparison}/>
+    {!open&&s?.state==='answered'&&!r.comparison&&items.map(t=><div key={t.key} className="bdAnswer">{t.attempts[0].answer}</div>)}
     <Evidence r={r}/>
     {explain?.answer&&s&&<><small>{names[explain.provider]} 的补充解释 · 仅供参考</small>
        <div className="bdAnswer">{explain.answer}</div></>}

@@ -1,5 +1,6 @@
 import {resolveEvidence} from './evidence.mjs'
 import {sideView,saveSide,previewSide,confirmSide,sideAction,chooseSentence,withdrawShare} from './side-dialog.mjs'
+import {comparisonFor} from '../native/candidates.mjs'
 import {shareView} from './shared.mjs'
 import {questionStates} from './side-guard.mjs'
 import {previewGroup,confirmGroup,preflightGroup,groupView,groupAction,suggestion} from './collaboration.mjs'
@@ -411,7 +412,7 @@ export class Work{
    if(d.op==='list')return this.list(p,d)
    if(d.op==='report'){
      const req=findReq(db,key,d.request)
-     check(!req.side&&!req.branch&&!req.shared&&!req.group&&req.thread===d.thread,'SCOPE_DENIED · 对账表仅限所在对话')
+     check(!req.side&&!req.branch&&!req.shared&&!req.group&&!req.comparison&&req.thread===d.thread,'SCOPE_DENIED · 对账表仅限所在对话')
      check(p.seq===seq&&!this.desktop?.summary(p.id)?.drift,'STALE_BASE · 请先刷新当前工程')
      const r=this.list(p,{thread:d.thread,anchor:req.id,limit:1}).list.find(t=>t.id===req.id)
      return briefReport(db,p,r)
@@ -514,6 +515,13 @@ export class Work{
    let nextChange=null
    for(const r of rows){
       const v=findReq(db,p.id,r.id),later=successor(db,p.id,r.id)
+      if(v.comparison){
+        if(!search||[r.title,r.original,v.plan.source].some(x=>x?.toLowerCase().includes(search))){
+          counts.all++;counts.records++
+          if(['all','records','history',undefined].includes(d.filter))list.push({...r,comparison:true,group:'history',tasks:[]})
+        }
+        continue
+      }
       if(v.shared){
         const {shared}=shareView(db,p,v)
         if(!search||[r.title,r.original,shared.text].some(x=>x?.toLowerCase().includes(search))){
@@ -609,6 +617,7 @@ export class Work{
      return access.get(attempt)
    }
    const list=requests.map(req=>{
+     if(req.comparison)return {...req,comparison:comparisonFor(db,p,req)||{unavailable:true},items:[],complete:false}
      if(req.shared)return shareView(db,p,req)
      if(req.group)return groupView(this,p,req)
      const rows=db.data.requirements.forRequest(req.id).map(body)
@@ -619,6 +628,7 @@ export class Work{
            j.receipt=sessionReceipt(db,raw)
            if(j.restricted)j.receipt={state:raw.state,origin:j.receipt.origin,archived:j.receipt.archived}
            if(!j.restricted){
+             if(raw.sources?.[0]?.ref.type==='silk')j.comparison=comparisonFor(db,p,req,[raw])
              if(this.groupEnabled)j.suggestion=suggestion(db,p,raw)
              const caps=this.capabilities(raw.provider)
              j.controls={interrupt:allows(caps,raw,'interrupt'),inspect:!!raw.remote&&allows(caps,raw,'inspect')&&!j.receipt.archived}

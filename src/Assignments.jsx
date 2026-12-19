@@ -9,6 +9,7 @@ import{BuddyGrant,BuddyConnection,BuddyForm,BuddyStatus}from'./WorkBuddy'
 import React,{useEffect,useLayoutEffect,useState,useRef}from'react'
 import{ArrowRight,CalendarCheck2,Check,CircleCheck,Clock,Copy,FileCode2,History,Link2,LoaderCircle,Pause,Play,RefreshCw,ScanLine,ShieldCheck,Square,UserRound,Workflow,X}from'lucide-react'
 import{useDesk,HeaderRow,Icon,Ref}from'./Studio'
+import {CandidateLinks} from './Candidate'
 import{useApp,stamp,short}from'./shared'
 import './assignments.css'
 import {DialogTurn,DialogQueue} from './DialogTurn'
@@ -98,7 +99,7 @@ export function useAssignments(store,active){
     if(op==='interrupt'||op==='withdraw')stop(fields.attempt)
     const ctx=ref.current
     try{
-      const consume=op==='confirmGroup'&&['ask','check'].includes(fields.kind)
+      const consume=op==='confirmGroup'&&['ask','check','suggest'].includes(fields.kind)
       const answer=consume||['plan','sendDialog','followDialog','confirmHandoff'].includes(op)?await store.send(op,{v:1,requestId:crypto.randomUUID(),...fields}):await remote(op,fields)
       if(!ctx.active)return
       if(['probe','wbAuth','lockCodex','connectCodex','connectClaude'].includes(op)){
@@ -549,6 +550,7 @@ function Brief({r}){
 }
 export function Assignment({r,Purchase}){
  const {assignments:a,follow,edit,ui,focusInput,locate,group,manage}=useDesk()
+ if(r.comparison&&!r.group)return <article className="dTurn waAssignment bdTurn" data-request={r.id}><CandidateLinks data={r.comparison}/></article>
  if(r.shared)return <SharedTurn r={r}/>
  if(r.group)return <GroupTurn r={r}/>
  if(r.dialog)return <DialogTurn r={r}/>
@@ -775,7 +777,7 @@ export function WorkQueue({records=false}){
       {value?.list.map(r=><div key={r.id} className="waQueueRow" data-queue={r.id}>
         <div className="dRow"><small>{r.title}　·　{stamp(r.at)}</small><span className="dGrow"/>{r.archived===1&&<small>已归档</small>}</div>
         <b>{r.original}</b>{r.successor&&<small>已接续 · 原委托保留历史</small>}
-        {r.shared?<small>仅带回到本机，打开原句查看</small>:r.joint?<Progress group={r.joint} items={r.tasks}/>:r.dialog?<DialogQueue r={r} locate={locate}/>:r.pinReview?<PinQueueRow r={r} locate={locate} onChange={()=>R(n=>n+1)}/>:
+        {r.comparison?<small>仅位移预览，保留在本对话</small>:r.shared?<small>仅带回到本机，打开原句查看</small>:r.joint?<Progress group={r.joint} items={r.tasks}/>:r.dialog?<DialogQueue r={r} locate={locate}/>:r.pinReview?<PinQueueRow r={r} locate={locate} onChange={()=>R(n=>n+1)}/>:
           r.estimateWarning?<p className="dCaution">历史计划已拦截 · {r.estimateWarning}</p>:
           <QueueTasks {...{r,filter,locate,interrupt}} busy={busy||a.busy} peek={q=>showQuote({...q,seq:p.seq,project:p.id})}/>}
         {!r.dialog&&<button className="dLink" onClick={()=>locate(r,r.archived?r.tasks.find(v=>v.state!=='verified')?.id:null)}>{r.archived?'恢复对话并查看委托':'进入原委托'} <ArrowRight size={15}/></button>}

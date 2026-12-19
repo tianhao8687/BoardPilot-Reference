@@ -21,9 +21,9 @@ if(process.argv.includes('--preflight')){
     if(closing)return
     closing=true
     if(service?.listening)await new Promise(resolve=>{service.close(resolve);service.closeIdleConnections()})
-    // Older launchers cannot restore a read-only PCB preview. Keep the
-    // existing profile lock but use this signed version for the checkpoint.
-    if(next&&process.connected&&!config.snapshotRecovery){
+    // Retain the profile lock. Earlier launchers do not know the session
+    // tables, evidence, private drafts or the new copy-claim records.
+    if(next&&process.connected&&(!config.snapshotRecovery||!(config.checkpointFormat>=3))){
       delegated=true
       process.off('SIGINT',cancel)
       try{

@@ -1,5 +1,6 @@
 import {useContinuation} from './useContinuation'
 import './feel.css'
+import {Candidate} from './Candidate'
 import {Participant} from './Participant'
 import {useInspection,InspectionHeader,InspectionDetail} from './Inspection'
 import {useAssignments,Providers,PlanDialog,WorkQueue}from'./Assignments'
@@ -294,7 +295,8 @@ export function Workbench({fatal}) {
   },[group?.thread.id])
   const peek=inspection.entry
   const participant=peek?.value?.kind==='participant'
-  const keepDrawing=!!peek&&!participant&&ui?.pinned&&!small&&['pcb','sch'].includes(ui.tab)
+  const candidate=peek?.value?.kind==='candidate'
+  const keepDrawing=!!peek&&!participant&&!candidate&&ui?.pinned&&!small&&['pcb','sch'].includes(ui.tab)
   const showRight=!!peek||!parallel&&(!small?ui?.right||enlarged:smallPane==='drawing')
   function beside(value){
     setParallel(value);link(false);big(false);D(false)
@@ -466,9 +468,9 @@ export function Workbench({fatal}) {
               {!small&&<Icon icon={ui.pinned?PinOff:Pin} active={ui.pinned} label={ui.pinned?'取消固定图纸':'固定图纸'} onClick={()=>edit({pinned:!ui.pinned})}/>}
               {small?<Icon icon={ArrowLeft} label="回到任务" onClick={toggle}/>:<Icon icon={enlarged?Minimize2:Maximize2} label={enlarged?'恢复对话':'专注看板'} onClick={()=>big(!enlarged)}/>}
             </div>
-            {participant?<Participant key={peek.token} pointer={peek.value}/>:peek&&<InspectionHeader/>}
+            {candidate?<Candidate key={peek.token} pointer={peek.value}/>:participant?<Participant key={peek.token} pointer={peek.value}/>:peek&&<InspectionHeader/>}
             <Drawing pinned={keepDrawing} hidden={peek?!keepDrawing&&(!!peek.error||!peek.value?.focus&&peek.items[peek.index]?.kind!=='pins'):!showRight||!['pcb','sch'].includes(ui.tab)}/>
-            {peek&&!participant&&<InspectionDetail/>}
+            {peek&&!participant&&!candidate&&<InspectionDetail/>}
             {!peek&&ui.tab==='changes'&&<Changes key={thread.id}/>}
             {!peek&&ui.tab==='files'&&<Materials/>}
           </section>
