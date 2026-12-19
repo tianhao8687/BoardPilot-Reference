@@ -1,3 +1,4 @@
+import {LotReview} from './Lots'
 import {AnchorPicker,AnchorOutcome} from './Anchor'
 import {Crosshair} from 'lucide-react'
 import {suggestion} from '../core/object-key.mjs'
@@ -272,6 +273,7 @@ function Turn({t}){
       {group.turns.some(v=>v.correctionOf===t.id)?'已另存重算结果。':<ExplicitTotal turn={t}/>}
     </div>:r&&<div className="dProse">
       {stale?<p className="bpOutdated">历史核对结果，工程输入已变化。请重新核对。</p>:<LocalOutcome turn={t}/>}
+      {r.lotReview&&<LotReview turn={t}/>}
       {!stale&&r.anchors?.length>0&&<AnchorOutcome turn={t}/>}
       {!stale&&(r.needSignals||r.needQuote)&&<Materials r={{id:t.id,plan:{...r.plan,source:t.text,supply:r.purchase},turn:t}}/>}
       {!stale&&r.samples&&<><p>本版登记了 {r.samples.length} 台样机。复测请核对每台的实装和固件。</p><div className="dActions">{r.samples.map(s=><EvidenceLink key={s.id} kind="sample" target={s.id} turn={t}>{s.id} · {s.build}</EvidenceLink>)}</div></>}

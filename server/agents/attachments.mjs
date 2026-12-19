@@ -1,6 +1,7 @@
 // Resolve a saved citation locally. Only the projection below can cross the
 // transport boundary. A provider's response never creates a clickable source.
 import {check} from '../../core/sources.mjs'
+import {lotProjection,lotModes,computeLot,lotStamp} from '../lots.mjs'
 import {anchorSource,projection,anchorModes,anchorDetail} from '../anchors.mjs'
 import {checkedSilk} from '../native/silk.mjs'
 import {checkedPin,checkedQuote} from '../references.mjs'
@@ -12,13 +13,20 @@ import {findAttempt,findReq} from './ledger.mjs'
 const denied='SCOPE_DENIED · 仅可附上这轮明确选择的引脚、固件行、报价、器件或丝印字段。请重新查看预览。'
 const stale='STALE_BASE · 资料或原消息已变化。仅保留当时的只读摘录，请重新取证。'
 const safe=v=>typeof v==='string'&&/^[\w.+-]{1,72}$/.test(v)&&!/token|password|bearer|secret|api[_-]?key|sk-|gh[pousr]_|github_pat_/i.test(v)
-const modes={anchor:anchorModes,silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
+const modes={anchor:[...anchorModes,...lotModes],silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
 
 export function resolveSelection(db,p,thread,ref,mode){
   check(ref&&Object.hasOwn(modes,ref.type)&&modes[ref.type].includes(mode)&&safe(ref.ref),denied)
   if(ref.type==='anchor'){
     const a=anchorSource(db,p,thread,ref)
-    return {fact:projection(a,mode),get value(){return anchorDetail(a)},open:(edge,line)=>anchorDetail(a,edge,line)}
+    return {fact:lotModes.includes(mode)?lotProjection(a,mode):projection(a,mode),get value(){return anchorDetail(a)},
+      open(edge,line){
+        if(!['bom','quote'].includes(edge))return anchorDetail(a,edge,line)
+        check(lotModes.includes(mode),denied)
+        const x=computeLot(a,{scope:mode==='usageSite'?'site':'board',boards:1,skip:[],stock:mode==='stockBoard'?'assembly':'unknown'})
+        const r=check(x.sources.find(o=>o.kind===edge&&o.line===line),denied)
+        return {...anchorDetail(a),edge,line,file:r.file,hash:r.hash,original:r.text,partial:r.partial,truncated:false}
+      }}
   }
   if(ref.type==='silk')return checkedSilk(db,p,ref,thread)
   if(ref.type==='pin'){
@@ -64,7 +72,8 @@ export function projectSelection(db,p,thread,refs,selection){
     check(s&&Object.keys(s).length===2&&s.proof===ref.proof,denied)
     return resolveSelection(db,p,thread,ref,s.mode).fact
   })
-  return {facts,scope:jsonHash(['explicit-source-v1',selection,facts])}
+  const local=selection.some(s=>lotModes.includes(s.mode))?[lotStamp(p)]:[]
+  return {facts,scope:jsonHash(['explicit-source-v1',selection,facts,...local])}
 }
 export function previewSelection(db,p,d,status){
   const {thread,selection}=d
@@ -97,17 +106,17 @@ export function attachmentRecord(db,p,d){
   let {value}=resolved
   if(d.related!==undefined)check(j.tools&&source.ref.type==='anchor'&&d.related&&
     Object.keys(d.related).length===3&&typeof d.related.callKey==='string'&&
-    ['net','end','sheet','material'].includes(d.related.edge)&&Number.isSafeInteger(d.related.line),denied)
+    ['net','end','sheet','material','bom','quote'].includes(d.related.edge)&&Number.isSafeInteger(d.related.line),denied)
   if(j.tools){
     const call=j.tools.calls.find(c=>c.index===index&&c.proof===source.ref.proof&&c.turn===j.turn&&
        (!d.related||c.callKey===d.related.callKey))
     check(call&&call.factHash===jsonHash(fact)&&call.hash===jsonHash(call.output),stale)
     if(d.related){
       const {edge,line}=d.related,o=call.output
-      check(call.name==='inspect_related'&&o.status==='ok'&&Number.isInteger(line),denied)
-      const list=edge==='net'?o.connections:edge==='end'?o.ends:edge==='sheet'?[o.sheet]:edge==='material'?[o.material]:null
+      check(['inspect_related','estimate_lot'].includes(call.name)&&o.status==='ok'&&Number.isInteger(line),denied)
+      const list=edge==='bom'?o.usage:edge==='quote'?[o.inventory]:edge==='net'?o.connections:edge==='end'?o.ends:edge==='sheet'?[o.sheet]:edge==='material'?[o.material]:null
       check(list?.some(x=>x?.line===line),denied)
-      value=resolved.open(edge,['net','end'].includes(edge)?line:null)
+      value=resolved.open(edge,['net','end','bom','quote'].includes(edge)?line:null)
       check(value.edge===edge&&value.line===line,stale)
     }
   }else check(jsonHash(fact)===jsonHash(j.context.facts?.[index]),stale)

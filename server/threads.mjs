@@ -120,9 +120,11 @@ export function readThreads(db,p,d={}) {
   for(const t of turns)if(t.reply?.estimateQuestion&&resolved.has(t.id))t.resolution=resolved.get(t.id)
   const basis=stamp(p)
   annotateEstimates(db,p,tid,turns,basis)
+  lotStatus(db,p,turns)
   return {thread:current, all, turns, owner,stamp:basis,source:drawingKey(db,p)}
 }
 import {anchorSource,localAnchor} from './anchors.mjs'
+import {compareLot,lotStatus} from './lots.mjs'
 function canonicalRef(db,p,r,thread) {
   if(r?.type==='anchor')return anchorSource(db,p,thread,r).ref
   if(r?.type==='silk')return checkedSilk(db,p,r,thread).value.citation
@@ -387,6 +389,16 @@ export function editThread(db,p,d) {
     return readThreads(db,p,{thread:tid,select:true})
   }
   const t=active(db,p.id,d.thread)
+  if(d.op==='previewLot')return compareLot(db,p,t.id,d)
+  if(d.op==='keepLot')return db.transaction(()=>{
+    check(!t.archived,'请回到可编辑的对话。')
+    const {citation:ref,value,proof}=compareLot(db,p,t.id,d)
+    const existing=db.data.threads.history(t.id).map(r=>JSON.parse(r.body)).find(v=>v.lotProof===proof)
+    const addedTurn=existing?.id||append(db,p,t.id,{kind:'check',text:(d.origin?'按当前资料复算 ':'核对备料 ')+ref.ref,
+      lotProof:proof,lotOrigin:d.origin||null,refs:[ref],selected:ref.ref,
+      reply:{roles:[],components:[],evidence:[],lotReview:value}})
+    return {...readThreads(db,p,{thread:t.id}),addedTurn}
+  })
   if(d.op==='previewEstimate')return trialEstimate(db,p,d,true)
   if(d.op==='adoptEstimate'||d.op==='recalculateEstimate')return db.transaction(()=>{
     const addedTurn=d.op==='adoptEstimate'?trialEstimate(db,p,d):fixEstimate(db,p,d)

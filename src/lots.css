@@ -1,0 +1,22 @@
+.bpLotForm,.bpLotCalc,.bpLotReview,.bpCandidateFact,.bpLotDiff,.bpLotOriginal { display:grid; gap:7px; min-width:0; overflow-wrap:anywhere; line-height:1.58 }
+.bpLotForm { padding:12px 0; margin:8px 0; border-block:1px solid #d8e3ee }
+.bpLotForm .bpLotBar,.bpLotForm .bpLotSwitch { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px }
+.bpLotForm .bpLotBar { justify-content:space-between }
+.bpLotForm label { display:inline-flex; gap:6px; align-items:center; min-width:0; max-width:100%; font-weight:500; white-space:nowrap }
+.bpLotForm label select,.bpLotForm input:not([type=checkbox]) { flex:1 1 auto; width:1%; min-width:0 }
+.bpLotForm select { white-space:nowrap; text-overflow:ellipsis }
+.bpLotForm input:not([type=checkbox]),.bpLotForm select { border:1px solid #c6d2dd; border-radius:6px; color:inherit; padding:7px 8px; max-width:100%; min-width:0; min-height:34px; background:transparent }
+.bpLotForm input[inputmode=numeric] { width:102px; flex:0 0 102px }
+.bpLotForm input[type=checkbox] { width:17px; height:17px; accent-color:#1450c3 }
+.bpLotForm .bpLotSwitch { max-height:135px; overflow-y:auto }
+.bpLotForm .bpLotSwitch label { min-height:32px }
+.bpLotForm details label,.bpLotForm details small { display:flex; margin:6px 0 }
+.bpLotForm summary,.bpLotOriginal summary { color:#2455b6; cursor:pointer; padding:5px 0 }
+.bpLotCalc,.bpLotDiff,.bpCandidateFact { border-left:3px solid #b8ceed; padding-left:12px }
+.bpLotReview { margin:8px 0 12px }
+.bpLotReview .dLink,.bpLotForm .dPrimary { justify-self:start }
+.bpCandidateFact small,.bpLotReview small,.bpLotForm small,.bpLotOriginal small { color:#485c77; display:block; line-height:1.6 }
+.bpLotRisk { color:#924208 }
+.bpLotOriginal { align-content:start; padding:16px }
+.bpLotOriginal pre { font:13px/1.7 ui-monospace,monospace; padding:10px; background:#f2f6fa; white-space:pre-wrap; tab-size:2; overflow-wrap:anywhere }
+.bpLotOriginal code { white-space:normal; word-break:break-all }

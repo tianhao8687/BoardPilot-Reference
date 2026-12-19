@@ -13,8 +13,10 @@ const exact=(o,keys)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.key
 const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false})
 const handle={type:'string',minLength:16,maxLength:32}
 const axis={type:'number',minimum:-100,maximum:100}
+import {lotModes,lotTool} from '../lots.mjs'
 const schema={
-  inspect_related:['从本轮器件查一层网络、原理图或物料行。查端点须用网络结果给出的临时编号。权限不足时请用户扩大范围。',object({handle,relation:{type:'string',enum:['nets','ends','sheet','material']}})],
+  estimate_lot:['用获准装配位置和总板数算净用量。仅在已确认贴片库存权限时给缺口。无下单权限。',object({handle,boardCount:{type:'integer',minimum:1,maximum:1000000}})],
+  inspect_related:['从本轮器件查一层网络、原理图、物料行或已允许的装配用量。查端点须用网络结果给出的临时编号。权限不足时请用户扩大范围。',object({handle,relation:{type:'string',enum:['nets','ends','sheet','material','usage']}})],
   propose_change:['仅为已选顶层文字预览相对平移，单位 mm。右为正 X，上为正 Y。没有写入或批准权限。',object({handle,dx:axis,dy:axis,unit:{type:'string',enum:['mm']}})],
   find_objects:['仅在本轮授权内查找对象。多个候选请让用户选清楚。',object({query:{type:'string',maxLength:72}},[])],
   inspect_pin:['核对一脚获准的板端或固件行。不得推断相邻焊盘。',object({handle})],
@@ -24,6 +26,7 @@ const schema={
 export function toolNames(refs,selection){
   const names=['find_objects']
   if(refs.some(r=>r.type==='anchor'))names.push('inspect_related')
+  if(refs.some((r,i)=>r.type==='anchor'&&lotModes.includes(selection[i].mode)))names.push('estimate_lot')
   if(refs.some(r=>r.type==='silk'))names.push('propose_change')
   if(refs.some(r=>r.type==='pin'))names.push('inspect_pin')
   if(refs.some(r=>r.type==='quote'))names.push('get_material')
@@ -53,11 +56,12 @@ function nameOf(r,mode){
 // projection. A second hop can only use a handle minted by this exact turn.
 function related(j,args,facts){
   if(!exact(args,['handle','relation'])||typeof args.handle!=='string'||
-    !['nets','sheet','material','ends'].includes(args.relation))return out()
+    !['nets','sheet','material','ends','usage'].includes(args.relation))return out()
   const index=j.tools.handles.indexOf(args.handle)
   const source=i=>({sourceId:'source-'+(i+1),limited:true,committed:false})
   if(index>=0&&j.sources[index].ref.type==='anchor'){
     const v=facts[index],mode=j.sources[index].mode
+    if(args.relation==='usage'&&lotModes.includes(mode))return {status:'ok',...source(index),...v}
     if(args.relation==='nets'&&v.connections){
       const handles=new Map()
       const connections=v.connections.map(r=>{
@@ -85,6 +89,12 @@ function related(j,args,facts){
 }
 function evaluate(db,p,j,name,args,facts){
   const {sources,tools,thread}=j
+  if(name==='estimate_lot'&&tools.names.includes(name)){
+    const i=tools.handles.indexOf(args?.handle)
+    if(i<0||!lotModes.includes(sources[i].mode))return out()
+    const value=lotTool(facts[i],args)
+    return value?{status:'ok',...value,sourceId:'source-'+(i+1),limited:true,committed:false}:invalid()
+  }
   if(name==='inspect_related'&&tools.names.includes(name))return related(j,args,facts)
   if(!tools.names.includes(name)||!exact(args,['query','handle','boardCount','unit','loss','dx','dy']))return out()
   if(name==='find_objects'){

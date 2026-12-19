@@ -34,7 +34,16 @@ export function retained(F){
    check(F,label+' · 引用同一份丝印，草稿和树摘要不变，旧预览无写入权',job.state==='revoked'&&job.digest===s.digest&&
      job.tree.hash===s.tree&&job.scope.previewOnly&&!job.grant&&!job.copy&&v.group.thread.ui.draft===s.draft)
    const approve=()=>copy(v,'approve',{job:s.proposal,digest:s.digest,confirm:true})
-   if(workingCopy){
+   if(workingCopy?.changedInputs===true){
+     // A teaching input changed, then its bytes were restored. The project
+     // revision must still advance. Require this specific rejection before
+     // checking that no new grant or copy exists.
+     check(F,label+' · 资料变体已推进工程序号',Number.isInteger(job.seq)&&v.p.seq>job.seq)
+     await refuse(F,label+' · 旧预览被工程版本拦截',approve,/STALE_BASE · 工作台基线已改变，请重新建立提案/)
+     const after=(await copy(v,'detail',{job:s.proposal})).job
+     check(F,label+' · 序号变化未生成新许可或副本',after.state==='revoked'&&!after.grant&&!after.copy&&
+       after.scope.previewOnly&&after.digest===s.digest&&after.tree.hash===s.tree)
+   }else if(workingCopy){
      // After a verified copy replaces the original baseline, the stricter
      // revision check fires first. Require that exact head and rejection.
      const head=(await copy(v,'history')).head

@@ -8,11 +8,15 @@ import {Handoff,HandoffLine,HandoffMark} from './Handoff'
 import {NativeQuestion,FollowUp} from './LiveTurn'
 import './dialogTurn.css'
 
-const fields={anchor:{label:'只附位号',nets:'本器件引脚和网络',neighbors:'网络和同网端点',sheet:'原理图页与行号',material:'报价料号与用量'},silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
+const fields={anchor:{label:'只附位号',nets:'本器件引脚和网络',neighbors:'网络和同网端点',sheet:'原理图页与行号',material:'报价料号与用量',usageSite:'单点装配用量',usageBoard:'整板同料位置与用量',stockBoard:'整板同料和可贴库存'},silk:{position:'只附文字和原坐标'},pin:{net:'只附焊盘和网络',line:'只附固件原行',both:'焊盘和固件原行'},quote:{usage:'只附用量',stock:'只附库存与缺口',both:'用量和库存缺口'}}
 export function Fields({fact:f}){
   return <div className="bdFact">
     {f.component&&<span>器件 {f.component}</span>}
     {f.connections?.map(n=><span key={n.line}>第 {n.line} 行 · {n.pin} 脚 / {n.net}</span>)}
+    {f.usage&&<span>{f.code} · {f.scope==='site'?'只算这一处':'整板同料'} · 每板 {f.perBoard} 颗</span>}
+    {f.usage?.map(t=><span key={t.ref}>{t.ref} · {t.fitted?'实装':'不装'} · 第 {t.line} 行</span>)}
+    {f.inventory&&<span>{f.inventory.unknown?'可贴库存待核实':'可贴库存 '+f.inventory.available+' 颗 · '+f.inventory.quotedAt}</span>}
+    {f.netPieces!=null&&<span>{f.boards} 块共 {f.netPieces} 颗{f.assemblyGap!=null?'，差 '+f.assemblyGap+' 颗':''}，未计损耗</span>}
     {f.sheet&&<span>{f.sheet.page} 第 {f.sheet.line} 行</span>}
     {f.material&&<span>{f.material.part} · 每板 {f.material.quantity} · 报价第 {f.material.line} 行</span>}
     {f.ends&&<span>{f.net} · {f.ends.map(e=>e.ref+'.'+e.pin).join('、')||'没有其他端点'}</span>}
@@ -66,7 +70,7 @@ function SendSources({c,choose}){
     </div>)}
     {!v?<span>正在本机核对…</span>:v.error?<span role="alert">{v.error}</span>:<>
       {tools&&ui.refs.some(r=>r.type==='anchor')&&<details><summary>展开全部可查字段和原行号</summary><code>{JSON.stringify(v.facts)}</code></details>}
-      {tools?<span>只先发正文。可查本轮对象。{v.tools.includes('propose_change')?'允许提出文字位移预览。':''}{v.tools.includes('estimate_material')?'可按明确板数试算。':''}不改工程、不下单。每次新开隔离会话。</span>:
+      {tools?<span>只先发正文。可查本轮对象。{v.tools.includes('propose_change')?'允许提出文字位移预览。':''}{v.tools.some(t=>['estimate_material','estimate_lot'].includes(t))?'可按明确板数试算。':''}不改工程、不下单。每次新开隔离会话。</span>:
         <><details><summary>查看实际发送字段</summary><code>{JSON.stringify(v.facts)}</code></details>
         <span>另附当前输入的正文。未授权读取其他内容。{v.fresh?'范围有变化，将使用新的空白会话。':''}</span></>}
       <button type="button" className="dPrimary" disabled={!ui.draft.trim()} onClick={()=>choose(c,v.fresh,{digest:v.digest,selection,...(tools?{tools:true}:{})})}>
@@ -134,7 +138,7 @@ export function DialogMenu({choose,close,composing,provider='codex'}){
 const states={queued:'未发送 · 等待派发',sending:'正在连接',running:'正在回答',stopping:'正在停止',interrupted:'已停止',
   failed:'发送或回答失败',cancelled:'已取消 · 未发送',paused:'已暂停 · 未发送',unknown:'结果待核对 · 未自动重发',
   rejected:'回执未通过核对',superseded:'已返回，未采纳',returned:'已回答'}
-const actions={inspect_related:'沿关联查原件',propose_change:'提出丝印位移预览',find_objects:'查找获准对象',inspect_pin:'对照引脚',get_material:'查物料快照',estimate_material:'试算用量',denied:'已拦截'}
+const actions={estimate_lot:'核算装配用量',inspect_related:'沿关联查原件',propose_change:'提出丝印位移预览',find_objects:'查找获准对象',inspect_pin:'对照引脚',get_material:'查物料快照',estimate_material:'试算用量',denied:'已拦截'}
 function RelatedLines({r,j,callKey,index,f}){
  const {inspection}=useDesk()
  const link=j.links?.find(x=>x.index===index&&x.kind==='anchor')
@@ -147,6 +151,8 @@ function RelatedLines({r,j,callKey,index,f}){
  return <div className="bpAnchorLinks">
    {f.connections?.map(t=>line('net',t,t.net+' / '+t.pin+' 脚'))}
    {f.ends?.map(t=>line('end',t,t.ref+'.'+t.pin))}
+   {f.usage?.filter((t,i,rows)=>rows.findIndex(v=>v.line===t.line)===i).map(t=>line('bom',t,'BOM'))}
+   {f.inventory?.line&&line('quote',f.inventory,'库存')}
    {f.sheet&&line('sheet',f.sheet,f.sheet.page)}
    {f.material&&line('material',f.material,'报价')}
  </div>
@@ -163,7 +169,7 @@ function ToolEvidence({j,r,stale}){
         <button type="button" className="ixLink" onClick={()=>showSilk({job:f.preview})}>查看提案记录</button></div>:f.boardCount!=null?
       <div key={callKey}>{f.boardCount} 块 · 需采购 {f.orderPieces} 颗，库存 {f.stockPieces} 颗，缺 {f.shortagePieces} 颗。仅试算，未计损耗。</div>:
       <div key={callKey}><Fields fact={f}/><RelatedLines {...{r,j,callKey,index,f}}/>{f.state==='conflict'&&<b className="ixRisk">引脚仍有冲突</b>}</div>)}
-    <small>没有检查整板，不能据此放行或视作已解决。{!used.length?'可改为附上所选摘录。':''}</small>
+    <small>{used.some(c=>c.output.usage&&c.output.scope==='board')?'仅按已授权的同料范围核算。':'没有检查整板，'}不能据此放行或视作已解决。{!used.length?'可改为附上所选摘录。':''}</small>
     {!!calls.length&&<details><summary>本轮工具调用 · {calls.length} 次</summary>
       {calls.map(c=><div key={c.callKey}>{actions[c.name]} · {c.output.status==='ok'?'已返回':c.output.notice||'未提供资料'}</div>)}
     </details>}

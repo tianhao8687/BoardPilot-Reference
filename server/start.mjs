@@ -232,7 +232,7 @@ function startOwned(root,port,source,release,bound=null,control=null) {
         }
         if(cmd==='drawing') return end(200,drawing(app.db,p))
         if(cmd==='annotations') return end(200,saveAnnotations(app.db,p,body))
-        if(cmd==='threadPlan' || ['check','cite','resolveEstimate','previewEstimate','adoptEstimate','recalculateEstimate'].includes(body.op)) check(p.seq===seq,'工程已变化，请刷新再核对')
+        if(cmd==='threadPlan' || ['check','cite','resolveEstimate','previewLot','keepLot','previewEstimate','adoptEstimate','recalculateEstimate'].includes(body.op)) check(p.seq===seq,'工程已变化，请刷新再核对')
         if(cmd==='threadPlan') return end(200,threadPlan(app,p,body))
         const result=editThread(app.db,p,body)
         return end(200,control&&result.thread?.id?control.drafts.show(app.db,p,result,control.index):result)

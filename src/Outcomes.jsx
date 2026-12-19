@@ -99,6 +99,7 @@ export function ExplicitTotal({turn}){
     <small>未计损耗，不执行采购。</small>
   </div>
 }
+import {LotFromPrice} from './Lots'
 function EstimateSummary({turn}){
   const {assignments,group}=useDesk()
   const {toast}=useApp()
@@ -133,6 +134,7 @@ function EstimateSummary({turn}){
         <span>{turn.reply.lots?.currentLot&&turn.reply.lots.currentLot!==offer.lot?'工程批量仍为 '+turn.reply.lots.currentLot+' 块。':'原批量未改。'}</span>
       </div>
     </div>
+    <LotFromPrice turn={turn} offer={offer}/>
     {turn.adoption?<div className="dActions"><button type="button" className="dOutline" disabled={!!assignments.busy}
       onClick={continueWork}>{planned?'打开后续委托':'按 '+c.quantity+' '+c.unit+' 生成本机计划'}</button>
       <span className="dFine">不下单</span>
