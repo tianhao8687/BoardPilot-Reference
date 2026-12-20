@@ -108,7 +108,10 @@ function project(w,p,d,confirm=false){
    const status=w.dialogStatus(p,thread,receiver(task.provider))
    const {name,alias,model,capabilities:c,session}=status
    check(status.ready&&c.start&&!c.readOnly,'AUTH_REQUIRED · '+name+' 暂不可用。可取消后只问已连接的一位。')
-   if(ref?.type==='anchor')check(process.env.BOARDPILOT_OFFLINE==='1'&&status.version==='replay'&&task.via==='query',denied)
+   if(ref?.type==='anchor'){
+     check(task.via==='query',denied)
+     checkSelection(db,p,status,[ref],true)
+   }
    const selection=grantSide(db,p,thread,ref,task.field)
    const tools=task.via==='query'
    check(tools?selection&&c.tools:!selection||c.attach,denied)
@@ -129,9 +132,11 @@ function project(w,p,d,confirm=false){
    d.version===t.version&&d.text===text,wrong)
  return {view,rows,ref,base,basis,prior,result,r}
 }
+import {checkSelection,verifySelection} from './selection-policy.mjs'
 export const previewGroup=(w,p,d)=>project(w,p,d).view
 export async function preflightGroup(w,p,d){
- const {rows}=project(w,p,d,true)
+ const {rows,ref}=project(w,p,d,true)
+ if(ref)await verifySelection(w.db,p,[ref])
  for(const row of rows)if(row.names.length)await w.confirmTools(row.names,row.task.provider)
 }
 export function confirmGroup(w,p,d){

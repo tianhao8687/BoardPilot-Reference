@@ -285,6 +285,12 @@ export function Workbench({fatal}) {
   const composer=useRef(), columns=useRef(),reader=useRef(), current=useRef()
   const showLeft=compact?drawer:left
   const [parallel,setParallel]=useState(false)
+  const [picked,receipt]=useState(null)
+  useEffect(()=>{
+    if(!picked)return
+    const timer=setTimeout(()=>receipt(null),Math.max(0,picked.expires-Date.now()))
+    return ()=>clearTimeout(timer)
+  },[picked])
   const inspection=useInspection(group,reader,composer)
   useContinuation(app,store,inspection,reader,composer)
   useEffect(()=>{
@@ -425,7 +431,7 @@ export function Workbench({fatal}) {
       }}/>
   }
   if (!group||!ui)return <div className="loading">{store.error||fatal||'正在恢复本机对话…'}{(store.error||fatal)&&<button className="dLink" onClick={()=>location.reload()}>重连</button>}</div>
-  const values={...store,inspection,assignments,receiver,small,smallPane,active:!tools,showReading,showRight,viewTab,command,locate,follow,
+  const values={...store,picked,receipt,inspection,assignments,receiver,small,smallPane,active:!tools,showReading,showRight,viewTab,command,locate,follow,
     newThread,choose,threadDialog,closeLeft,pop,composer,reader,focusInput,showComposer,setSmallPane,adjust,adjustTo,showAdjust,source,setSource,
     showSilk,showConnect,connect,link,parallel,beside,hidePopup,showTools:app.showTools,enlarged}
   const thread=group.thread

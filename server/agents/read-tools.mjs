@@ -1,5 +1,6 @@
 // No NLP, file-system access or planning. Only opaque handles minted for this
 // execution may address the local evidence resolvers.
+import {queryOrigin} from './selection-policy.mjs'
 import {silkPreview} from '../native/silk.mjs'
 import {randomBytes} from 'node:crypto'
 import {check,quote} from '../../core/sources.mjs'
@@ -189,10 +190,20 @@ export function callTool(db,job,binding,call,authorize){
     }
     check(j.tools.calls.length<32,denied)
     event(db,j.project,j.request,j.id,'readTool.request',{callKey,turn:j.turn,input},'request:'+callKey)
-    const output=evaluate(db,p,j,call.name,call.arguments,v.facts)
-    check(JSON.stringify(output).length<=10000,denied)
+    // The evidence of a dependent read is the earlier successful call in
+    // this exact turn. Never accept a browser-supplied handle as a root.
     const name=j.tools.names.includes(call.name)?call.name:'denied'
-    const entry={callKey,input,name,output,turn:j.turn,hash:jsonHash(output)}
+    const token=call.arguments?.handle
+    const parent=typeof token==='string'&&j.tools.calls.find(c=>c.turn===j.turn&&c.output.status==='ok'&&
+      c.hash===jsonHash(c.output)&&(c.name==='find_objects'&&c.output.objects?.some(x=>x.handle===token)||
+      c.name==='inspect_related'&&(c.output.next===token||c.output.connections?.some(x=>x.handle===token))))
+    if(j.dialog.readSelection)check(queryOrigin(j),denied)
+    const output=j.dialog.readSelection&&name!=='find_objects'&&!parent?out():
+       evaluate(db,p,j,call.name,call.arguments,v.facts)
+    check(JSON.stringify(output).length<=10000,denied)
+    const entry={callKey,input,name,output,turn:j.turn,hash:jsonHash(output),at:new Date().toISOString()}
+    if(output.status==='ok'&&parent)entry.via=parent.callKey
+    if(name==='inspect_related'&&output.status==='ok')entry.relation=call.arguments.relation
     const index=name==='inspect_related'&&output.sourceId?
        Number(output.sourceId.slice('source-'.length))-1:j.tools.handles.indexOf(call.arguments?.handle)
     if(output.sourceId&&index>=0){

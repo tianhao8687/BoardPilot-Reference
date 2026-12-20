@@ -5,7 +5,7 @@ import {lstatSync,readFileSync,readdirSync,realpathSync,statSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
-import {bundle,sameBundle,hash} from './updates/release.mjs'
+import {bundle,sameBundle,hash,compare} from './updates/release.mjs'
 
 function directory(dir){
  const full=realpathSync.native(dir)
@@ -32,11 +32,21 @@ export function fingerprint(data){
  const config=['BOARDPILOT_OFFLINE','BOARDPILOT_EDA','BOARDPILOT_CODEX','BOARDPILOT_CODEX_TEST',
    'BOARDPILOT_WB_GATEWAY','BOARDPILOT_ARM_BIN','BOARDPILOT_PAIR_QUOTES','BOARDPILOT_CATALOG_PORT',
    'CODEX_HOME','BOARDPILOT_MODELS','BOARDPILOT_QWEN','BOARDPILOT_PHI'].map(k=>process.env[k]||'')
+ // Pre-0.8.27 supervisors still probe the new program during an upgrade.
+ // Preserve the original proof and compare the additional policy separately.
+ const policy=['BOARDPILOT_CODEX_CHAT','BOARDPILOT_CODEX_TOOLS','BOARDPILOT_CODEX_ISOLATED','BOARDPILOT_CODEX_TOOLS_HOME',
+   'BOARDPILOT_CODEX_HISTORY','BOARDPILOT_CODEX_QUESTIONS','BOARDPILOT_CODEX_RESUME','BOARDPILOT_CODEX_STEER',
+   'BOARDPILOT_HANDOFF','BOARDPILOT_COLLABORATION','BOARDPILOT_SIDE',
+   'BOARDPILOT_CLAUDE','BOARDPILOT_CLAUDE_CLI','BOARDPILOT_CLAUDE_VERSION','BOARDPILOT_CLAUDE_SHA256',
+   'BOARDPILOT_CLAUDE_MODEL','BOARDPILOT_CLAUDE_TOOLS','BOARDPILOT_CLAUDE_RESUME','BOARDPILOT_CLAUDE_LIMIT_USD'].map(k=>process.env[k]||'')
  const work=JSON.stringify([directory(data),directory(process.cwd())])
  const release=JSON.stringify([build(),process.version])
  const digest=key=>createHash('sha256').update(key).digest()
  const keys=[digest(work),digest(work+release),digest(work+release+JSON.stringify(config))]
- return nonce=>keys.map(k=>createHmac('sha256',k).update(nonce).digest('hex'))
+ const capabilities=digest(work+release+JSON.stringify([config,policy]))
+ const sign=nonce=>keys.map(k=>createHmac('sha256',k).update(nonce).digest('hex'))
+ sign.policy=nonce=>createHmac('sha256',capabilities).update(nonce).digest('hex')
+ return sign
 }
 export function probe(req,res,sign,runtime){
  const value=req.headers['x-boardpilot-probe']
@@ -48,6 +58,7 @@ export function probe(req,res,sign,runtime){
      res.setHeader('X-BoardPilot-JS',runtime.js)
      res.setHeader('X-BoardPilot-CSS',runtime.css)
    }
+   res.setHeader('X-BoardPilot-Policy',sign.policy(value))
    res.writeHead(204,{'X-BoardPilot-Match':sign(value).join('.')})
  }
  res.end()
@@ -62,7 +73,7 @@ export async function verifyRunning(data,port){
    const value=r.headers.get('x-boardpilot-match')
    if(r.status===204&&/^[a-f0-9]{64}(?:\.[a-f0-9]{64}){2}$/.test(value||'')){
       message='端口上是另一份安装或资料目录。'+(r.headers.has('x-boardpilot-version')?'':'运行版本待确认。')
-      const expected=fingerprint(data)(nonce)
+      const sign=fingerprint(data),expected=sign(nonce)
       const seen=value.split('.')
       const diff=expected.findIndex((x,i)=>x!==seen[i])
       if(diff===-1){
@@ -70,7 +81,8 @@ export async function verifyRunning(data,port){
         message=running.version?'运行中的脚本、样式或服务版本与已准备版本不同。':'运行版本待确认，请先保存并正常关闭旧工作台。'
         if(sameBundle(running,bundle())){
           await checkAssets(origin,running)
-          return running
+          if(compare(running.version,'0.8.27')<0||r.headers.get('x-boardpilot-policy')===sign.policy(nonce))return running
+          message='运行中的查板、交接或外发策略不同。'
         }
       }
       if(diff===1)message='运行中的工作台与当前代码版本不同。'+(r.headers.get('x-boardpilot-version')?'正在运行 v'+r.headers.get('x-boardpilot-version')+'。':'运行版本待确认。')

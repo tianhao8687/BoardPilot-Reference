@@ -385,7 +385,8 @@ await suite('0.8.21','0.8.20','transfer',{before:saved.before,upgraded:saved.upg
     if(observed){
       logs.claudeProbe=observed
       check('22-06','官方 2.1.353 仅控制帧 · '+observed.commands+' 条命令，'+observed.agents+' 个助手，未放行模型轮次',
-        observed.status==='restrictions'&&observed.control&&!observed.init)
+        observed.status==='manifest'&&observed.restricted&&observed.control&&!observed.init&&
+        observed.commands===0&&observed.actualTools===null&&observed.projectFrames===0)
     }
     check('22-06','隔离协议回放 · 新帧、缺帧、身份错误、未知工具与无清单超时均拒绝',checks>=18)
   }

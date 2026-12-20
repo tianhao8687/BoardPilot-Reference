@@ -4,6 +4,7 @@ import {check} from '../../core/sources.mjs'
 import {lotProjection,lotModes,computeLot,lotStamp} from '../lots.mjs'
 import {batchProjection,batchModes,batchEdges,batchLine} from '../production/batches.mjs'
 import {routeModes,routeProjection,routeOriginal} from '../routes.mjs'
+import {checkSelection,rehearsal} from './selection-policy.mjs'
 import {anchorSource,projection,anchorModes,anchorDetail} from '../anchors.mjs'
 import {checkedSilk} from '../native/silk.mjs'
 import {checkedPin,checkedQuote} from '../references.mjs'
@@ -15,7 +16,7 @@ import {findAttempt,findReq} from './ledger.mjs'
 const denied='SCOPE_DENIED · 仅可附上这轮明确选择的引脚、固件行、报价、器件或丝印字段。请重新查看预览。'
 const stale='STALE_BASE · 资料或原消息已变化。仅保留当时的只读摘录，请重新取证。'
 const safe=v=>typeof v==='string'&&/^[\w.+-]{1,72}$/.test(v)&&!/token|password|bearer|secret|api[_-]?key|sk-|gh[pousr]_|github_pat_/i.test(v)
-const modes={anchor:[...anchorModes,...lotModes,...routeModes,...batchModes],silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
+const modes={get anchor(){return [...anchorModes,...lotModes,...routeModes,...batchModes]},silk:['position'],pin:['net','line','both'],quote:['usage','stock','both']}
 
 export function resolveSelection(db,p,thread,ref,mode){
   check(ref&&Object.hasOwn(modes,ref.type)&&modes[ref.type].includes(mode)&&safe(ref.ref),denied)
@@ -89,13 +90,14 @@ export function previewSelection(db,p,d,status){
   check(t.id===thread,denied)
   const refs=t.ui.refs
   if(refs.some(x=>x.type==='anchor')){
-    check(status.version==='replay'&&process.env.BOARDPILOT_OFFLINE==='1',
-      'SCOPE_DENIED · 实时选区查询未通过真实宿主验证。请使用本机核对。')
+    checkSelection(db,p,status,refs,d.tools)
     check(refs.every((x,i)=>x.type!=='anchor'||d.tools===true||selection?.[i]?.mode==='label'),
       'SCOPE_DENIED · 只附位号时不会附带相邻资料。请单独核准查询范围。')
   }
   const {facts,scope}=projectSelection(db,p,thread,refs,selection)
-  const digest=jsonHash([status.session,status.previous,scope,t.ui.draft,d.tools===true?'query':'attached'])
+  const receipt=refs.some(x=>x.type==='anchor')&&!rehearsal(status.version)?
+    [status.provider,status.version,status.alias,!!status.capabilities?.selection,refs.map(x=>x.origin)]:[]
+  const digest=jsonHash([status.session,status.previous,scope,t.ui.draft,d.tools===true?'query':'attached',...receipt])
   const fresh=!!status.previous&&(status.needsNew||status.lastScope!==scope)
   return {selection,facts,scope,digest,fresh:d.tools===true||fresh,refs}
 }

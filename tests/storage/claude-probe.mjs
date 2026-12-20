@@ -38,6 +38,23 @@ for(const delta of [{session_id:randomUUID()},{tools:['Bash']},{model:'another'}
   {apiKeySource:'none'},{permissionMode:'default'},{claude_code_version:'2.1.352'}]){
  trial('restrictions',response(),{...ready,...delta})
 }
+const catalog={agents:[{name:'Explore',description:'read-only role',model:'inherit'}],
+   claude_code_version:cfg.version,current_permission_mode:'dontAsk',
+   session_state:'idle',remote_control_auto_enable:false,remote_control_auto_on_by_default:false,
+   work_in_flight:{background_tasks:0,session_crons:0,session_cron_list:[],busy:false},
+   capabilities:['ui_surface_v1']}
+cfg.restricted=true
+trial('manifest',response(catalog))
+trial('compatible',response(catalog),ready)
+for(const delta of [{commands:['bash']},{agents:[{name:'Explore',description:'x',tools:['Bash']}]},
+   {agents:[{name:'unknown',description:'x'}]},{tools:['Edit']},{capabilities:['new_ability']},
+   {current_permission_mode:'default'},{remote_control_auto_enable:true},{unknown_tool_list:[]}]){
+ trial('restrictions',response({...catalog,...delta}))
+}
+trial('restrictions',response(catalog),{...ready,agents:['Explore']})
+trial('restrictions',response(catalog),{...ready,tools:['Bash']})
+trial('protocol',response(catalog),{...noise,subtype:'another_frame'})
+delete cfg.restricted
 const notes=[]
 const stream=new ClaudeStream(cfg,name=>notes.push(name))
 stream.accept(noise)
@@ -63,8 +80,14 @@ if(process.env.BP_PROBE_CLI){
    BOARDPILOT_CLAUDE_MODEL:cfg.model,BOARDPILOT_CLAUDE_LIMIT_USD:'0.01'}
  const proof=observed=await probeCompatibility(options)
  console.log('22-06 · 官方程序 · 仅控制帧',JSON.stringify({version:cfg.version,...proof,reason:reasons[proof.status]}))
- assert.equal(proof.status,'restrictions')
- assert.ok(proof.control&&!proof.init&&proof.notices>0&&proof.commands>0&&proof.agents>0)
- assert.equal((await checkInstallation(options)).status,'account')
+ assert.equal(proof.status,'manifest')
+ assert.ok(proof.restricted&&proof.control&&!proof.init&&proof.notices>0&&proof.commands===0&&proof.agents===5)
+ assert.equal(proof.actualTools,null)
+ assert.equal(proof.permission,'dontAsk')
+ assert.equal(proof.projectFrames,0)
+ const blocked=await checkInstallation(options)
+ assert.equal(blocked.status,'account')
+ assert.equal(blocked.observation.status,'manifest')
+ assert.equal(blocked.observation.init,false)
  assert.equal((await probeCompatibility({...options,BOARDPILOT_CLAUDE_SHA256:'0'.repeat(64)})).status,'version')
 }else console.log('22-06 · 未提供固定指纹的官方程序，本次只验证回放')

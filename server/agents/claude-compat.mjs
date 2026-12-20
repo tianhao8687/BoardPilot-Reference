@@ -8,7 +8,7 @@ export class Handshake{
   constructor(config,request){
     this.config=config
     this.request=request
-    this.stats={notices:0,control:false,init:false,commands:null,agents:null}
+    this.stats={notices:0,control:false,init:false,commands:null,agents:null,permission:null,actualTools:null,projectFrames:0}
   }
   accept(frame){
     const m=this.stats
@@ -21,9 +21,11 @@ export class Handshake{
       for(const key of ['commands','agents']){
         if(Array.isArray(metadata[key]))m[key]=metadata[key].length
       }
+      if(metadata.current_permission_mode==='dontAsk')m.permission='dontAsk'
       checkControl(r,this.request,this.config)
     }else if(frame.type==='system'&&frame.subtype==='init'&&m.control&&!m.init){
       checkInit(frame,this.config)
+      m.actualTools=frame.tools.length
       m.init=true
     }else throw Error('protocol')
   }
@@ -62,7 +64,7 @@ export function controlOnly(file,spec,config){
       if(closing)return
       try{
         reader.push(part)
-        if(trial.stats.init)stop()
+        if(trial.stats.init&&!closing){reader.finish();stop()}
       }catch(error){stop(error)}
     })
     child.once('close',code=>{

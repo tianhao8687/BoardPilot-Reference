@@ -12,6 +12,8 @@ export function codexCapabilities(features,diagnosis){
    questions:start&&features.questions===true,history:ready&&features.history===true,
    inspect:ready&&features.inspect!==false,interrupt:ready&&features.interrupt!==false,
    attach:start&&features.attach!==false,tools:start&&diagnosis.tools&&features.tools!==false,
+   ...diagnosis.dynamic&&start&&diagnosis.tools&&features.tools!==false?
+      {dynamic:true,selection:diagnosis.inventory.includes('inspect_related')}:{},
    events:features.events!==false,close:true}
 }
 export function allows(caps,j,operation){

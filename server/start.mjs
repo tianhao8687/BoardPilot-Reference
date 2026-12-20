@@ -9,6 +9,7 @@ import {claimWorkspace}from'./owner.mjs'
 import { NativeJobs } from './native/jobs.mjs'
 import { Work } from './agents/work.mjs'
 import {CurrentSelection} from './native/current-selection.mjs'
+import {VisibleSelection} from './native/visible-selection.mjs'
 import { DesktopBridge } from './desktop.mjs'
 import { drawing, saveAnnotations, viewerPage } from './drawing.mjs'
 import { setupThreads, readThreads, editThread, threadPlan, threadContext, recordAction } from './threads.mjs'
@@ -63,8 +64,8 @@ function startOwned(root,port,source,release,bound=null,control=null) {
   const app=new Controller(engine?.files||root,!engine&&!control,engine?()=>openPostgres(engine):undefined)
   control?.attach(app.db)
   setupThreads(app.db)
-  const selected = new CurrentSelection(app.db)
   const desktop = new DesktopBridge(app.db)
+  const selected = new CurrentSelection(app.db,new VisibleSelection(desktop))
   const work = new Work(app.db,desktop)
   const native = new NativeJobs(app.db,desktop)
   const production = new Production(native)

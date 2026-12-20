@@ -385,7 +385,11 @@ export function Conversation(){
 }
 
 export function Composer(){
-  const {p,planners,open,go,busy,toast,desk,api}=useApp()
+  const {p,planners,open,go,busy,toast,desk,api,desktop}=useApp()
+  const {picked,receipt}=useDesk()
+  const chipTitle=r=>r.origin==='editor'&&desktop?.canSelect&&desktop.handle===picked?.handle&&picked.proof===r.proof&&picked.expires>Date.now()?
+    r.ref+' · 当前窗口 · '+r.revision:
+    r.type==='anchor'&&group.turns.some(t=>t.reply?.batch&&!t.batchStale&&t.refs?.[0]?.proof===r.proof)?r.ref+' · 装配对照 · '+r.revision:r.label
   const {cite,latestUi,getCurrent}=useDesk()
   const {ui,group,edit,send,pop,receiver,showSilk,stage,composer,follow,flush,focusInput}=useDesk()
   const [menu,M]=useState(''),[waiting,W]=useState(false),[composing,C]=useState(false)
@@ -408,8 +412,9 @@ export function Composer(){
     permit({session:connection.session,fresh,previous:connection.previous,attached,sourceKey})
     M('');focusInput()
   }
-  const menuProvider=menu==='dialog'?provider:menu
-  const handTarget=['claude','codex'].includes(menuProvider)&&a.owner?.provider&&menuProvider!==a.owner.provider?menuProvider:''
+  const localMenu=menu.startsWith('review-')
+  const menuProvider=menu==='dialog'?provider:localMenu?menu.slice(7):menu
+  const handTarget=['claude','codex'].includes(menuProvider)&&(localMenu||a.owner?.provider&&menuProvider!==a.owner.provider)?menuProvider:''
   const receiving=handTarget==='claude'?'Claude Code':'Codex'
   const hint=remote&&c?.ready&&!c.active&&!ui.refs.length&&!composing&&suggestion(p,ui.draft)
   const [hintError,setHintError]=useState('')
@@ -518,7 +523,7 @@ export function Composer(){
   function pick(k){M(menu===k?'':k)}
   return <div className="dComposerWrap"><div ref={root} className="dComposer">
     {menu&&<div className="dPop" role="group">
-      {menu==='anchor'&&<AnchorPicker close={()=>{M('');focusInput()}}/>}
+      {menu==='anchor'&&<AnchorPicker report={receipt} close={()=>{M('');focusInput()}}/>}
       {menu==='invite'&&<Invitations composing={composing} leave={()=>{M('');focusInput()}}/>}
       {menu==='add'&&<>
         <button onClick={()=>{M('');pop('add')}}><Link2 size={16}/>引用位号、网络、文件或样机</button>
@@ -527,7 +532,7 @@ export function Composer(){
         <button onClick={()=>{M('');open('intake')}}><FileInput size={16}/>读取嘉立创工程</button>
         <button onClick={()=>{M('');open('dispatch',{goal:ui.draft})}}><ClipboardList size={16}/>手动派发任务</button>
       </>}
-      {['dialog','codex','claude'].includes(menu)&&<DialogMenu composing={composing} provider={menuProvider} choose={chooseReceiver} close={()=>M('')}/>}
+      {(localMenu||['dialog','codex','claude'].includes(menu))&&<DialogMenu composing={composing} local={localMenu} review={()=>M('review-'+menuProvider)} provider={menuProvider} choose={chooseReceiver} close={()=>M('')}/>}
       {menu==='model'&&<>
         <strong>本轮处理方式</strong>
         <button onClick={()=>M('codex')}>Codex 对话 · 预览 {ui.model==='codex'&&<Check size={14}/>}</button>
@@ -554,7 +559,7 @@ export function Composer(){
     </div>}
     {ui.refs.length>0&&<div className="dCitations">
       {ui.refs.map((r,i)=><span key={i} className={outdated(r)?'outdated':''}>
-        <button onClick={e=>follow(r,e.currentTarget)} title={r.label+' · '+short(r.fileHash)}><Link2 size={13}/>{outdated(r)?'旧版 · ':''}{r.label}</button>
+        <button onClick={e=>follow(r,e.currentTarget)} title={r.label+' · '+short(r.fileHash)}><Link2 size={13}/>{outdated(r)?'旧版 · ':''}{chipTitle(r)}</button>
         <button aria-label={'移除引用 '+r.label} onClick={()=>edit({refs:ui.refs.filter((_,j)=>j!==i)})}><X size={13}/></button>
       </span>)}
     </div>}

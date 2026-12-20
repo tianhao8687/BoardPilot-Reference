@@ -4,8 +4,8 @@ import { useApp,short,stamp } from './shared'
 import { useDesk,HeaderRow,Icon,fmt } from './Studio'
 
 export function Connections(){
- const {available,p,inspect,load,desktop,toast,open,go}=useApp()
- const {link,parallel,beside,group,viewTab,ui,cite,focusInput,flush}=useDesk()
+ const {available,p,api,inspect,load,desktop,toast,open,go}=useApp()
+ const {link,parallel,beside,group,viewTab,ui,cite,focusInput,flush,getCurrent,receipt}=useDesk()
  const [box,B]=useState(null),[act,A]=useState(''),[warn,W]=useState(''),[confirm,C]=useState('')
  const alive=useRef(true),lock=useRef(false)
  const data=box?box.connection:desktop, ref=ui.target||p.g?.ref
@@ -40,8 +40,29 @@ export function Connections(){
  },[])
  const disabled=!!act
  async function insert(r){
-   const ok=await cite({type:'object',source:c.key,ref:r.title,docId:'pcb:'+p.g.doc})
-   if(ok){link(false);focusInput()}
+   if(lock.current)return
+   const thread=group.thread.id
+   const here=()=>alive.current&&thread===getCurrent()
+   lock.current=true;A('cite');W('')
+   try{
+     let item={type:'object',source:c.key,ref:r.title,docId:'pcb:'+p.g.doc}
+     let ticket=null
+     if(c.canSelect&&c.items?.length===1){
+       receipt(null)
+       await flush()
+       if(!here())return
+       const current=await api('selectedObject',p.id,p.seq,{op:'editor',confirm:true,handle:c.handle,
+           project:p.id,board:p.board,doc:p.g.doc,thread,stamp:group.stamp,source:group.source})
+       if(current.ref?.objectId!==r.id||current.ref.ref!==r.title)throw Error('选区已变化，请重新读取。')
+       item=current.ref
+       ticket={handle:c.handle,proof:item.proof,expires:current.expires}
+     }
+     if(here()&&await cite(item,thread,here)&&here()){
+       if(ticket)receipt(ticket)
+       link(false);focusInput()
+     }
+   }catch(e){if(here())W(e.message)}
+   finally{lock.current=false;if(alive.current)A('')}
  }
  const prompt=confirm==='open'?'仅复制这版工程图纸并打开专业版。副本放在本机工作区，退出联动时仍会保留。':
    confirm==='sync'?'把磁盘上的工程读成另一个只读项目。原项目、对话和手动修改的文件都会保留。':''
@@ -77,7 +98,7 @@ export function Connections(){
        </div>
        {c.items?.map(r=><div className="dSession" key={r.id}><div><b>{r.title}</b><span>X {fmt(r.x)}　Y {fmt(r.y)}</span></div>
          {r.type==='string'&&<button className="dLink" disabled={disabled} onClick={()=>execute('focus',{type:'string',ref:r.title,object:r.id})}>定位这段文字</button>}
-         {r.type==='component'&&<button className="dLink" disabled={disabled} onClick={()=>insert(r)}><Link2 size={14}/>引用 {r.title}</button>}</div>)}
+         {r.type==='component'&&<button className="dLink" disabled={disabled} onClick={()=>insert(r)}><Link2 size={14}/>{c.canSelect&&c.items.length===1?'引用 ':'仅引用快照 '}{r.title}</button>}</div>)}
        <p>每次操作前重读窗口、板卡、器件位置与磁盘版本。铜线等未保存的细节请在专业版核实。</p></>}
      <div className="dActions">
        <button className="dOutline" disabled={disabled} onClick={()=>beside(!parallel)}><PanelRightClose size={15}/>{parallel?'恢复图纸':'开始并排'}</button>

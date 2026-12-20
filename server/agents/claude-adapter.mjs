@@ -27,8 +27,9 @@ export class ClaudeCliAdapter{
     const valid=info.status==='ready'&&this.current(info)
     if(valid)this.exhausted=null
     const record={provider:'claude',at:new Date().toISOString(),status:valid?'ready':info.status==='ready'?'expired':info.status}
+    if(info.observation)record.observation=info.observation
     if(valid)Object.assign(record,{account:info.account,alias:'API · '+info.account.slice(0,8),version:info.version,
-      model:info.model,limit:info.limit,tools:info.tools,resume:info.resume,seal:info.seal})
+      model:info.model,limit:info.limit,restricted:info.restricted===true,tools:info.tools,resume:info.resume,seal:info.seal})
     this.work.db.data.providers.save(record)
     return this.diagnosis()
   }
@@ -38,13 +39,18 @@ export class ClaudeCliAdapter{
     const ok=state==='candidate'&&profile?.status==='ready'&&this.current(profile)&&currentAgent(this.work.db,'claude')===profile.account
     const status=state!=='candidate'?state:ok?this.exhausted===profile.seal?'budget':'ready':profile?.status==='ready'?'expired':profile?.status||'unchecked'
     const ready=status==='ready'
-    return {status,ready,allowed:state==='candidate',enabled:ready,canProbe:true,tools:ready&&profile.tools===true,
+    const seen=profile?.observation
+    const checkedCli=!!(ready&&profile.restricted&&seen?.status==='compatible'&&seen.init&&seen.tools===0&&
+      seen.permission==='dontAsk'&&seen.version===profile.version&&profile.version==='2.1.353')
+    const reason=state==='account'&&seen&&profile.status==='account'&&seen.version===process.env.BOARDPILOT_CLAUDE_VERSION?
+      '上次检查 '+seen.version+' · '+(reasons[seen.status]||'未登录。')+' '+reasons.account:reasons[status]
+    return {status,ready,checkedCli,allowed:state==='candidate',enabled:ready,canProbe:true,tools:ready&&profile.tools===true,
       resume:ready&&profile.resume===true,budgetUSD:ready?profile.limit:null,
-      queryReason:ready&&profile.tools?'本轮可查询获准字段。':'工具验证尚未开放。可以只附明确选中的摘录。',reason:ready?'':reasons[status]||'请先检查独立 API 连接。'}
+      queryReason:ready&&profile.tools?'本轮可查询获准字段。':'工具验证尚未开放。可以只附明确选中的摘录。',reason:ready?'':reason||'请先检查独立 API 连接。'}
   }
   capabilities(d){
     return {start:d.ready,resume:d.resume,steer:false,questions:false,history:false,inspect:false,interrupt:d.ready,
-      attach:d.ready,tools:d.tools,events:true,close:true,budgetUSD:d.budgetUSD,autoQueue:false}
+      attach:d.ready,tools:d.tools,...d.checkedCli?{checkedCli:true,selection:!!d.tools}:{},events:true,close:true,budgetUSD:d.budgetUSD,autoQueue:false}
   }
   confirmTools(names){check(this.diagnosis().tools&&names.length&&names.every(n=>commands.includes(n)),denied)}
   events(j,records){return adapterEvents(j,records)}
@@ -100,14 +106,18 @@ class ClaudeRun{
     }
     if(j.tools){
       this.adapter.confirmTools(j.tools.names)
-      this.bridge=await claudeTools(j,this.area.workspace,this.control.query,()=>this.verifyIdentity())
+      this.bridge=await claudeTools(j,this.area.workspace,this.control.query,async()=>{
+        this.verifyIdentity()
+        if(j.dialog.readSelection)await this.control.verifySources()
+        this.verifyIdentity()
+      })
       if(this.done){this.bridge.close();return}
     }
     this.verifyIdentity()
     const tools=(j.tools?.names||[]).map(mcpName)
     const spec=launchParameters(this.profile,this.area,this.session,!!j.remote,this.bridge,tools)
     this.frames=new ClaudeStream({workspace:this.area.workspace,session:this.session,model:this.profile.model,
-        version:this.profile.version,limit:this.profile.limit,tools},(type,value)=>this.event(type,value))
+        version:this.profile.version,restricted:this.profile.restricted,limit:this.profile.limit,tools},(type,value)=>this.event(type,value))
     const child=this.child=this.adapter.launch(this.profile,spec,this)
     this.timer=setTimeout(()=>this.abort(),12000)
     this.timer.unref()
@@ -122,7 +132,7 @@ class ClaudeRun{
     })
     child.once('close',code=>{
       if(this.done)return
-      try{this.receive(code)}catch{this.abort()}
+      this.receive(code).catch(()=>this.abort())
     })
     this.write({type:'control_request',request_id:this.init,request:{subtype:'initialize',hooks:{}}})
   }
@@ -153,17 +163,9 @@ class ClaudeRun{
       inspectArea(this.area,j.remote,!!j.remote)
       clearTimeout(this.timer)
       c.bind({remote:this.session,hostVersion:this.profile.version,model:this.profile.model})
-      const context=c.read({op:'context',project:j.project,attempt:j.id,digest:j.contextHash})
-      const content=[{type:'text',text:context.text}]
-      if(context.history)content.unshift({type:'text',text:context.history})
-      if(context.facts)content.push({type:'text',text:JSON.stringify(context.facts)})
-      c.audit('turn.sending',{marker:j.id,scope:j.contextHash,model:this.profile.model})
-      this.sent=true
-      this.write({type:'user',session_id:this.session,uuid:j.id,parent_tool_use_id:null,message:{role:'user',content}})
-      c.bind({turn:j.id})
-      this.turn=j.id
-      this.bridge?.bind(this.session,j.id)
-      c.audit('turn/started',{id:j.id},'started:'+j.id)
+      // Do not turn an init followed by an invalid frame in the same
+      // chunk into permission to emit content.
+      void Promise.resolve().then(()=>this.sendVerified()).catch(()=>this.abort())
       return
     }
     check(this.sent,denied)
@@ -179,12 +181,31 @@ class ClaudeRun{
     }else if(type==='usage')c.usage({...data,remote:this.session,turn:j.id})
     else if(type==='result')this.child.stdin.end()
   }
-  receive(code){
+  async sendVerified(){
+    const j=this.job,c=this.control
+    if(j.dialog.readSelection)await c.verifySources()
+    this.verifyIdentity()
+    check(this.initialized&&!this.sent&&(!this.bridge||this.bridge.ready),denied)
+    const context=c.read({op:'context',project:j.project,attempt:j.id,digest:j.contextHash})
+    const content=[{type:'text',text:context.text}]
+    if(context.history)content.unshift({type:'text',text:context.history})
+    if(context.facts)content.push({type:'text',text:JSON.stringify(context.facts)})
+    if(context.objects)content.push({type:'text',text:JSON.stringify(context.objects)})
+    c.audit('turn.sending',{marker:j.id,scope:j.contextHash,model:this.profile.model})
+    this.sent=true
+    this.write({type:'user',session_id:this.session,uuid:j.id,parent_tool_use_id:null,message:{role:'user',content}})
+    c.bind({turn:j.id})
+    this.turn=j.id
+    this.bridge?.bind(this.session,j.id)
+    c.audit('turn/started',{id:j.id},'started:'+j.id)
+  }
+  async receive(code){
     const outcome=this.frames.finish(code)
     if(!this.sent)return this.end('failed','',transportError)
     const j=this.job
     if(outcome.budget)this.adapter.exhausted=this.profile.seal
     if(outcome.state==='returned'){
+      if(j.dialog.readSelection)await this.control.verifySources()
       this.protect(outcome.text)
       const stored=findAttempt(this.db,j.project,j.id)
       const calls=stored.tools?.calls||[]

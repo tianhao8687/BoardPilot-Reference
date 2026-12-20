@@ -152,9 +152,26 @@ export class DesktopBridge{
    if(!v)return null
    const stale=v.key!==drawingKey(this.db,this.db.read(key))
    return {access:'readonly',canWrite:false,key:v.key,handle:v.handle,board:v.board,doc:v.doc,label:v.label,owned:v.owned,
-       at:v.at,verified:!stale&&!v.problem&&!v.drift,problem:stale?'工作台已换版，请断开并重新选择':v.problem,
+       at:v.at,canSelect:!!this.selectionBound(key,v.handle,true)&&!stale,verified:!stale&&!v.problem&&!v.drift,problem:stale?'工作台已换版，请断开并重新选择':v.problem,
        drift:!!v.drift,unsaved:v.unsaved,diffs:v.diffs,files:v.files,items:v.items,
        canImport:!stale&&!v.problem&&v.canImport,signature:v.signature}
+ }
+ selectionBound(key,expected,summary=false){
+   const c=this.sessions.get(key)
+   if(!c||!summary&&this.busy.has(key)||c.drift||c.problem||!c.project||!c.handle||expected&&c.handle!==expected||
+      !Number.isSafeInteger(c.render)||!c.docId||process.env.BOARDPILOT_OFFLINE==='1')return null
+   return {key:c.key,handle:c.handle,sid:c.sid,render:c.render,project:c.project,doc:c.docId,
+     board:c.board,signature:c.signature}
+ }
+ async verifySelectionWindow(key,doc,link){
+   const message='STALE_BASE · 窗口与当前工程不匹配，请重新连接。'
+   const s=this.sessions.get(key)
+   check(s&&this.selectionBound(key,link.handle)&&s.sid===link.sid&&s.key===doc.meta.key,message)
+   const sessions=(await cli(['session','list'])).filter(x=>visible(x)&&(x.sessionId===s.sid||x.renderId===link.render))
+   check(sessions.length===1&&sessions[0].renderId===link.render&&sessions[0].sessionId===s.sid&&
+      equalPath(sessions[0].path,s.path),message)
+   const disk=readDisk(doc,s.path)
+   check(!disk.changed.length&&disk.sig===link.signature&&this.sessions.get(key)===s&&this.selectionBound(key,s.handle),message)
  }
  async guard(key,seq,cmd,body){
     if(!guardedOps.includes(cmd)||cmd==='decide'&&body.choice!=='approve')return
@@ -220,13 +237,15 @@ export class DesktopBridge{
        s=chosen.session
        this.choices.delete(key)
      }
-     current={key:m.key,handle:id(),sid:s.sessionId,path:s.path,owned:activate,doc:m.pcbName,board:m.boardId,label:tail(s.path)}
+     current={key:m.key,handle:id(),sid:s.sessionId,path:s.path,owned:activate,doc:m.pcbName,docId:m.docId,board:m.boardId,label:tail(s.path)}
    }
    const v=current
    try{
      const all=(await cli(['session','list'])).filter(s=>visible(s)&&s.sessionId===v.sid&&equalPath(v.path,s.path))
      check(all.length===1,'该专业版窗口已关闭或目标有变化，请断开后重新选择')
      if(activate)check(all[0].origin==='cli','无法确认副本窗口归属')
+     if(connecting)v.render=all[0].renderId
+     check(v.render===all[0].renderId,'专业版窗口进程已改变，请重新连接')
      ok()
      const disk=readDisk(doc,v.path)
      if(connecting)check(!disk.changed.length,'文件在选择后已变化，请重新核对')

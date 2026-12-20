@@ -1,6 +1,7 @@
 // Ordinary text uses the existing command, outbox, attempt and grant ledger.
 // Provider content stays on the identity-guarded attempt. No engineering role,
 // parser, board prompt, file name, draft sibling or approval is inferred here.
+import {checkSelection,activeSelection,initialScope,rehearsal,checkedQuery} from './selection-policy.mjs'
 import {authorizedSide} from './side-guard.mjs'
 import {authorizedPart} from './branch-guard.mjs'
 import {ownerClaim,canDeliver,usableHistory,previousProof} from './handoff.mjs'
@@ -60,8 +61,11 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
   const selected=child?child.selection:!move&&!waiting&&t.ui.refs.length?previewSelection(db,p,d,s):null
   check(child?(side?!part&&!d.tools&&['private','joint'].includes(target.purpose):target.purpose==='joint')&&d.fresh&&!move&&!waiting:selected?d.digest===selected.digest&&(!selected.fresh||d.fresh):!d.selection&&!d.digest,
     'SCOPE_DENIED · 原会话范围或待发送资料已改变，请重新预览。')
-  if(selected?.refs?.some(ref=>ref.type==='anchor'))check(s.version==='replay'&&process.env.BOARDPILOT_OFFLINE==='1'&&
-    (!child||part&&d.tools===true||side&&target.purpose==='private'&&side.record.attach===true),denied)
+  const anchor=selected?.refs?.some(ref=>ref.type==='anchor')
+  if(anchor){
+    checkSelection(db,p,s,selected.refs,d.tools)
+    check(!child||part&&d.tools===true||rehearsal(s.version)&&side&&target.purpose==='private'&&side.record.attach===true,denied)
+  }
   check(d.tools===undefined||d.tools===true&&selected&&d.fresh&&toolsEnabled,'SCOPE_DENIED · 暂不能启动独立查询，请使用附带摘录。')
   const owner=ownerClaim(db,p,thread,target,move,!!selected&&d.fresh)
   check(!selected||(d.tools?capabilities.tools!==false:capabilities.attach!==false),denied)
@@ -86,6 +90,7 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
   const input=dialogKey(p,r),context={text}
   if(side?.history)context.history=side.history
   if(move?.history)context.history=move.history
+  if(anchor&&!rehearsal(s.version))context.objects=initialScope(selected.refs,selected.selection)
   if(d.tools)context.toolScope=scope
   else if(selected)context.facts=selected.facts
   const profile=jsonHash([account,s.version,s.model,s.effort,...(provider==='claude'?[body(db.data.providers.profile(provider)).seal]:[])])
@@ -95,6 +100,14 @@ export function startDialog(db,p,d,enabled,toolsEnabled=false,capabilities={},wa
     dialog:{v:1,basis:workEpoch(db,p.id),command:d.requestId,profile,session:s.session,requestedModel:s.model,effort:s.effort,host:s.version,
       previous:parent?.id||null,instance:id(),scope}}
   j.dialog.capabilities={...capabilities}
+  if(anchor&&!rehearsal(s.version))j.dialog.readSelection=true
+  if(d.tools&&capabilities.dynamic===true&&provider==='codex'){
+    check(d.fresh&&!parent&&!side&&!move&&!waiting,denied)
+    j.dialog.dynamic=true
+    j.timeout=210000
+    if(!child)j.dialog.draftVersion=version+1
+    Object.assign(j.dialog.capabilities,{steer:false,questions:false,resume:false,autoQueue:false,inspect:false})
+  }
   if(owner)j.dialog.owner=owner
   if(child){
     if(part)j.branch=part.record
@@ -142,6 +155,7 @@ export function authorizedDialog(db,p,j,enabled){
   if(j.sources){
     try{
       const selected=projectSelection(db,p,j.thread,j.sources.map(a=>a.ref),j.sources.map(a=>({proof:a.ref.proof,mode:a.mode})))
+      if(!activeSelection(db,p,j,s))return false
       if(j.tools){
         if(toolScope(selected.scope)!==j.dialog.scope||j.context.toolScope!==j.dialog.scope||j.context.facts)return false
       }else if(selected.scope!==j.dialog.scope||jsonHash(selected.facts)!==jsonHash(j.context.facts))return false
@@ -150,10 +164,11 @@ export function authorizedDialog(db,p,j,enabled){
   return s.session===j.dialog.session&&s.previous===j.id&&s.ready&&s.model===j.dialog.requestedModel&&
     s.version===j.dialog.host&&j.contextHash===jsonHash(j.context)
 }
-export function finishDialog(j,t,raw){
+export function finishDialog(j,t,raw,selection=null){
   check(j.message?.item&&j.message.thread===j.remote&&j.turn&&j.message.turn===j.turn,
     'VERIFY_FAILED · 回答缺少本轮消息标识。')
   check(typeof raw==='string'&&raw.trim()&&raw.length<=160000,'VERIFY_FAILED · 回答为空或超过长度限制。')
+  if(j.dialog?.readSelection&&selection)j.checkedQuery=checkedQuery(j,selection)
   j.answer=raw
   j.message.hash=j.receiveHash
   t.state='answered'

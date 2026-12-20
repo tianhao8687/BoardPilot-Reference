@@ -51,6 +51,7 @@ async function init(){
    assert.equal(early.status,403)
    note({kind:'isolated',wrong:wrong.status,early:early.status,tools})
  }else assert(!key&&!Object.keys(settings).length)
+ if(mode==='unknown-frame')return send({type:'system',subtype:'unrecognized_future_ability'})
  if(mode==='bad-list')tools.push('Read')
  if(mode==='missing-list')tools=undefined
  send({type:'system',subtype:'init',cwd:process.cwd(),claude_code_version:'replay',model,tools,

@@ -12,7 +12,8 @@ import {previewHandoff,confirmHandoff,markHistory,received,returnHandoff,ownerSt
 import {pauseFollow,promoteAfter,followCommand} from './live-dialog.mjs'
 import {connection,policy} from './connection.mjs'
 import {callTool,toolNames} from './read-tools.mjs'
-import {previewSelection,attachmentRecord} from './attachments.mjs'
+import {verifySelection,queryOrigin} from './selection-policy.mjs'
+import {previewSelection,attachmentRecord,resolveSelection} from './attachments.mjs'
 import {dialogKey,dialogStatus,startDialog,authorizedDialog,finishDialog} from './dialog.mjs'
 import {review,livePhase} from '../../core/findings.mjs'
 import {readSource} from '../references.mjs'
@@ -231,6 +232,13 @@ export class Work{
    if(provider!=='codex')return this.adapter(provider).confirmTools(names)
    const before=this.diagnosis(),account=currentCodex(this.db)
    check(before.tools,'SCOPE_DENIED · '+before.queryReason)
+   // For a dynamic-only host the initial capability probe is short-lived.
+   // The exact subset is independently attested on the actual empty thread
+   // before turn/start. Do not start another host during every checkbox edit.
+   if(before.dynamic){
+     check(names.every(n=>before.inventory.includes(n)),'SCOPE_DENIED · 已核实的工具清单不含此项。')
+     return
+   }
    const probe=await this.adapter().probe(names)
    check(!this.closed&&account===currentCodex(this.db),'AUTH_REQUIRED · 账号已变化。')
    const next=connection(this.db,this.settings(),probe)
@@ -459,6 +467,7 @@ export class Work{
      check(p.seq===seq&&d.tools===true,'STALE_BASE · 请重新核对。')
      const {refs}=previewSelection(db,p,d,this.dialogStatus(p,d.thread))
      await this.confirmTools(toolNames(refs,d.selection),d.provider)
+     await verifySelection(db,p,refs)
    }
    let action=null
    const result=unique(db,key,seq,d,cur=>{
@@ -972,6 +981,21 @@ export class Work{
          event(db,cur.project,cur.request,cur.id,'dialog.snapshot',{progress:frame.progress,length:frame.text.length,turn:frame.turn})
        })
      },
+     verifySources:async()=>{
+       const verify=()=>{
+         const p=db.read(j.project),cur=findAttempt(db,j.project,j.id),caps=this.capabilities(j.provider)
+         check(!this.closed&&this.executors.has(cur.id)&&['sending','running'].includes(cur.state)&&cur.accept&&
+           cur.remote&&cur.dialog.instance===j.dialog.instance&&cur.provider===j.provider&&
+           (cur.provider==='codex'?caps.dynamic&&cur.isolated?.remote===cur.remote:cur.provider==='claude'&&caps.checkedCli)&&
+           cur.contextHash===j.contextHash&&caps.tools&&this.granted(cur)&&
+           (!cur.dialog.readSelection||queryOrigin(cur)&&caps.selection)&&
+           db.option('current')===p.id&&db.option('thread:'+p.id)===cur.thread&&
+           authorizedDialog(db,p,cur,this.enabled(cur.provider)),'SCOPE_DENIED · 本轮查询已撤销或来源变化。')
+         return p
+       }
+       await verifySelection(db,verify(),j.sources.map(s=>s.ref))
+       verify()
+     },
      query:(binding,call)=>callTool(db,j,binding,call,(p,cur)=>{
        const t=findItem(db,cur.project,cur.requirement)
        return this.diagnosis(cur.provider).tools&&!this.closed&&this.executors.has(cur.id)&&this.granted(cur)&&
@@ -997,6 +1021,13 @@ export class Work{
        if(this.closed)return
        const current=findAttempt(db,j.project,j.id)
        if(kind==='delta'&&j.dialog)return
+       if(kind==='dialog.isolation'){
+         check(current.provider==='codex'&&current.dialog?.dynamic&&current.remote&&current.accept&&
+           current.state==='sending'&&!current.turn&&data.ephemeral===true&&data.network===false&&
+           data.inherited===false&&jsonHash(data.tools)===jsonHash(current.tools.names),'SCOPE_DENIED · 只读会话未确认。')
+         current.isolated={attested:true,remote:current.remote,mode:'dynamic'}
+         storeAttempt(db,current)
+       }
        if(kind==='dialog.question'&&j.dialog){current.dialog.interactive=true;storeAttempt(db,current)}
        if(kind==='turn.sending'){
          if(current.branch||current.side)check((current.side?this.sideEnabled:this.groupEnabled)&&authorizedDialog(db,db.read(j.project),current,this.enabled(j.provider)),'SCOPE_DENIED · 协作权限已变化。')
@@ -1123,7 +1154,10 @@ export class Work{
              check(canSeeJob(j,identities(db),this.buddy),identityNote)
              if(j.handoff)check(this.handoffEnabled,'SCOPE_DENIED · 交接入口已关闭。')
              if(j.side)check(this.sideEnabled&&authorizedDialog(db,p,j,this.enabled(j.provider)),'SCOPE_DENIED · 本轮来源或授权已变更。')
-             finishDialog(j,t,raw)
+             if(j.dialog.readSelection||j.dialog.dynamic)check(authorizedDialog(db,p,j,this.enabled(j.provider))&&
+               (!j.dialog.readSelection||queryOrigin(j)),'SCOPE_DENIED · 返回时本轮范围已改变。')
+             const source=j.dialog.readSelection?j.sources[0]:null
+             finishDialog(j,t,raw,source&&resolveSelection(db,p,j.thread,source.ref,source.mode).fact)
              if(j.branch){
                check(this.groupEnabled,'SCOPE_DENIED · 协作已关闭。')
                certify(db,p,j)
@@ -1161,7 +1195,7 @@ export class Work{
      }
      if(j.dialog){
        if(j.handoff&&j.state!=='returned')returnHandoff(db,j)
-       if(!j.handoff&&j.provider==='claude'&&j.dialog.draftVersion&&!j.draftReturned&&
+       if(!j.handoff&&(j.provider==='claude'||j.dialog.dynamic)&&j.dialog.draftVersion&&!j.draftReturned&&
          ['unknown','failed','rejected'].includes(j.state)&&!reconciled&&stored.state!=='stopping'&&
          canSeeJob(j,identities(db),this.buddy)){
          const row=db.data.threads.read(j.project,j.thread),ui=row&&JSON.parse(row.ui)

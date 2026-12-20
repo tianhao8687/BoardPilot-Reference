@@ -57,9 +57,11 @@ function SendSources({c,choose}){
   const {ui,group,flush}=useDesk()
   const [options,set]=useState({}),[preview,show]=useState(null)
   const [askTools,allow]=useState(false)
-  const tools=c.tools&&askTools
-  const allowed=(c.capabilities?.attach!==false||tools)&&ui.refs.every(r=>fields[r.type]&&r.proof)
-  const selection=ui.refs.map(r=>({proof:r.proof,mode:options[r.proof]||(r.type==='anchor'?'label':r.type==='pin'?'net':r.type==='silk'?'position':'usage')}))
+  const anchor=ui.refs.find(r=>r.type==='anchor')
+  const active=!!anchor&&c.version!=='replay'
+  const tools=c.tools&&(active?c.capabilities?.selection===true:askTools)
+  const allowed=(!active||tools&&ui.refs.length===1)&&(c.capabilities?.attach!==false||tools)&&ui.refs.every(r=>fields[r.type]&&r.proof)
+  const selection=ui.refs.map(r=>({proof:r.proof,mode:options[r.proof]||(r.type==='anchor'?active?(p.pcb?.some(x=>x.ref===r.ref&&/SCL|SDA/i.test(x.name))?'routeBoth':'nets'):'label':r.type==='pin'?'net':r.type==='silk'?'position':'usage')}))
   const key=JSON.stringify([group.thread.id,c.session,c.previous,ui.draft,selection,p.seq,tools])
   useEffect(()=>{
     if(!allowed)return
@@ -75,29 +77,31 @@ function SendSources({c,choose}){
     load()
     return()=>{here=false}
   },[key,allowed])
-  if(ui.refs.some(r=>r.type==='anchor')&&c.version!=='replay')return <p>新选区仅支持本机核对。真实宿主的查询权限尚未验证，未发送。</p>
+  if(active&&!tools)return <p>还没有确认只读工具权限，{anchor.ref} 已留在本机。可先本机核对。</p>
+  if(active&&ui.refs.length!==1)return <p>这轮只查一个器件。请移除其他引用，或留在本机核对。</p>
   if(c.capabilities?.attach===false&&!tools)return <p>此连接不接受附件。请移除引用后只发文字，或留在本机核对。</p>
   if(!allowed)return <p>暂时只能附精确焊盘、对应的固件行、单条报价和顶层文字。请移除其他引用，或留在本机核对。</p>
   const v=preview?.key===key?preview:null
   return <div className="bdPreview" aria-label="本轮附带资料">
-    {c.tools?<label className="bdCheck"><input type="checkbox" checked={!!tools} onChange={e=>allow(e.target.checked)}/>允许本轮自主查询</label>:
+    {active?<small>{anchor.origin==='editor'?'选自专业版窗口，每次查询前重核选区。':'只读本机快照，未连接实时选区。'}依据来自 {anchor.revision} 快照。</small>:
+      c.tools?<label className="bdCheck"><input type="checkbox" checked={!!tools} onChange={e=>allow(e.target.checked)}/>允许本轮自主查询</label>:
       <small>自主查询未启用。可改为随消息附上字段。</small>}
-    <b>{tools?'仅允许按需读取以下字段':'仅附这些字段'}</b>
+    <b>{active?'允许 '+c.name+' 本轮查什么？':tools?'仅允许按需读取以下字段':'仅附这些字段'}</b>
     {ui.refs.map((r,i)=><div key={r.proof}>
       <label>{r.type==='pin'?r.ref+'.'+r.number:r.ref}
         <select aria-label={r.label+' 附带范围'} value={selection[i].mode} onChange={e=>set({...options,[r.proof]:e.target.value})}>
-          {Object.entries(fields[r.type]).filter(([k])=>r.type!=='anchor'||tools||k==='label').map(([value,label])=><option key={value} value={value}>{label}</option>)}
+          {Object.entries(fields[r.type]).filter(([k])=>active?k!=='label':r.type!=='anchor'||tools||k==='label').map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
       </label>
-      {v?.facts&&<Fields fact={v.facts[i]}/>}
+      {v?.facts&&!active&&<Fields fact={v.facts[i]}/>}
     </div>)}
-    {!v?<span>正在本机核对…</span>:v.error?<span role="alert">{v.error}</span>:<>
+    {!v?<span>正在本机核对…</span>:v.error?<span role="alert">{v.error}{active&&selection[0].mode==='routeBoth'&&v.error.includes('MISSING_INPUT')?' 可改选只查板端线路。':''}</span>:<>
       {tools&&ui.refs.some(r=>r.type==='anchor')&&<details><summary>展开全部可查字段和原行号</summary><code>{JSON.stringify(v.facts)}</code></details>}
-      {tools?<span>只先发正文。可查本轮对象。{v.tools.includes('propose_change')?'允许提出文字位移预览。':''}{v.tools.some(t=>['estimate_material','estimate_lot'].includes(t))?'可按明确板数试算。':''}不改工程、不下单。每次新开隔离会话。</span>:
+      {tools?<span>{active?'先发问题、位号和上面选定的范围，按需查证。':'只先发正文。可查本轮对象。'}{v.tools.includes('propose_change')?'允许提出文字位移预览。':''}{v.tools.some(t=>['estimate_material','estimate_lot'].includes(t))?'可按明确板数试算。':''}不改工程、不下单。每次新开隔离会话。</span>:
         <><details><summary>查看实际发送字段</summary><code>{JSON.stringify(v.facts)}</code></details>
         <span>另附当前输入的正文。未授权读取其他内容。{v.fresh?'范围有变化，将使用新的空白会话。':''}</span></>}
       <button type="button" className="dPrimary" disabled={!ui.draft.trim()} onClick={()=>choose(c,v.fresh,{digest:v.digest,selection,...(tools?{tools:true}:{})})}>
-        {ui.draft.trim()?tools?'仅授权本轮查询':'本轮附上所选资料':'请先写下问题'}</button>
+        {ui.draft.trim()?active&&selection[0].mode==='routeBoth'?'允许查所连引脚和对应固件行':tools?'仅授权本轮查询':'本轮附上所选资料':'请先写下问题'}</button>
     </>}
   </div>
 }
@@ -121,15 +125,17 @@ function ResumeSummary({connection:c,choose}){
     </div>}
   </>
 }
-export function DialogMenu({choose,close,composing,provider='codex'}){
-  const {assignments:a,pop,ui,edit,focusInput}=useDesk()
+export function DialogMenu({choose,close,composing,provider='codex',local,review}){
+  const {assignments:a,pop,ui,edit,focusInput,group}=useDesk()
+  const saved=group.turns.some(t=>t.kind==='check'&&(t.reply?.lotReview||t.reply?.batch||t.reply?.routes?.length||t.reply?.calculation))
   const claude=provider==='claude',name=claude?'Claude Code':'Codex'
   const c=a.connections?.[provider]||(!claude?a.dialog:null)
-  if(a.owner?.provider&&a.owner.provider!==provider&&c?.ready)return <Handoff key={provider+":"+c.session} target={c} close={close} composing={composing}/>
+  if((local||a.owner?.provider&&a.owner.provider!==provider)&&c?.ready)return <Handoff key={provider+":"+c.session} target={c} close={close} composing={composing}/>
   return <>
     <strong>{name} 对话 · 预览{c?.version==='replay'?' · 模拟':''}</strong>
-    {!c?.ready?<p role="status">{c?.reason||'正在核对连接。'} 草稿仍在本机。</p>:<>
+    {!c?.ready?<p role="status">{saved&&name+' 尚未连接。结果已留在本机。'}{c?.reason||'正在核对连接。'} 草稿仍在本机。</p>:<>
       <p>{c.alias} · {c.model} {c.effort||''} · {claude?c.version==='replay'?'模拟估算限额 $'+c.budgetUSD+'，不产生真实费用。':'独立 API，实际鉴权未验证。估算限额 $'+c.budgetUSD+'，实际账单可能超出。':'可能消耗额度，费用上限未知。'}{ui.refs.length?'仅使用本轮确认的字段。':'仅发正文。'}无文件和写入权限。</p>
+      {saved&&!a.owner?.provider&&!c.active&&(a.handoffEnabled?<button type="button" onClick={review}>选择要带上的本机结果</button>:<p>核对结果已留在本机，尚未开放交接。</p>)}
       {c.active?<>{c.status==='unknown'?<>
         <p>上一轮结果未确认。可先查原记录，或另开会话，仅发送草稿正文。</p>
         <button disabled={!!ui.refs.length} onClick={()=>choose(c,true)}>使用新的空白会话</button>
@@ -174,8 +180,8 @@ function RelatedLines({r,j,callKey,index,f}){
  return <div className="bpAnchorLinks">
    {[...f.assemblyCheck?.lines||[],...f.priorCheck?.lines||[]].map(t=>line('batch-'+t.field,t,
       {bom:'本批 BOM',position:'本批坐标',oldBom:'对照 BOM',oldPosition:'对照坐标',skipped:'不装清单'}[t.field]))}
-   {f.paths?.map(t=>line('path',t,t.net+' · '+t.to))}
-   {f.definitions?.map(t=>line('definition',t,t.file+' · '+t.signal))}
+   {f.paths?.map(t=>line('path',t,t.net+' · '+t.to+(j.dialog.readSelection?' / '+t.port:'')))}
+   {f.definitions?.map(t=>line('definition',t,t.file+' · '+t.signal+(j.dialog.readSelection?' / '+t.pin:'')))}
    {f.connections?.map(t=>line('net',t,t.net+' / '+t.pin+' 脚'))}
    {f.ends?.map(t=>line('end',t,t.ref+'.'+t.pin))}
    {f.usage?.filter((t,i,rows)=>rows.findIndex(v=>v.line===t.line)===i).map(t=>line('bom',t,'BOM'))}
@@ -189,7 +195,11 @@ function ToolEvidence({j,r,stale}){
   const calls=j.tools.calls
   const used=calls.filter(c=>c.index!=null&&c.output.status==='ok')
   return <section className="bdTools" aria-label="本机工具记录">
+    {j.dialog?.readSelection&&<small>{j.provider==='codex'?'Codex':'Claude Code'} · {j.dialog.revision} 本机快照 · 只列本次实际调用</small>}
     <b>{stale?'旧版记录 · 请重新核对':used.length?'仅核对 '+j.links.map(x=>x.label).join('、'):'未获得可用的工程证据'}</b>
+    {j.checkedQuery?.pins&&<div>{j.checkedQuery.pins.map(x=><span key={x.signal} className={x.match?'':'ixRisk'}>
+       {x.signal} · 板端 {x.board} / 固件 {x.pin} · {x.match?'定义相符':'引脚不符'}　</span>)}</div>}
+    {j.checkedQuery?.pending?.length>0&&<small>还需核实 {j.checkedQuery.pending.join('、')}</small>}
     {used.map(({callKey,index,output:f})=>f.preview?
       <div key={callKey}><strong>{f.silk} · 仅预览，未生成副本</strong>
         <Displacement preview={f}/>
@@ -198,7 +208,7 @@ function ToolEvidence({j,r,stale}){
       <div key={callKey}><Fields fact={f}/><RelatedLines {...{r,j,callKey,index,f}}/>{f.state==='conflict'&&<b className="ixRisk">引脚仍有冲突</b>}</div>)}
     <small>{used.some(c=>c.output.assemblyCheck?.scope==='board')?'仅按获准的整板装配对照。':used.some(c=>c.output.usage&&c.output.scope==='board')?'仅按已授权的同料范围核算。':'没有检查整板，'}不能据此放行或视作已解决。{!used.length?'可改为附上所选摘录。':''}</small>
     {!!calls.length&&<details><summary>本轮工具调用 · {calls.length} 次</summary>
-      {calls.map(c=><div key={c.callKey}>{actions[c.name]} · {c.output.status==='ok'?'已返回':c.output.notice||'未提供资料'}</div>)}
+      {calls.map(c=><div key={c.callKey}>{actions[c.name]}{c.relation==='path'?' · 板端':c.relation==='definition'?' · 固件':''}{c.via?' · 沿用上一步编号':''} · {c.output.status==='ok'?'已返回':c.output.notice||'未提供资料'}</div>)}
     </details>}
   </section>
 }
@@ -238,7 +248,7 @@ export function DialogTurn({r}){
         {j.questions?.map(q=><NativeQuestion key={q.token} q={q} j={j}/>)}
         {j.followUps?.map(f=><FollowUp key={f.id+'-'+f.revision} f={f} j={j}/>)}
         {j.tools&&<ToolEvidence j={j} r={r} stale={t.state==='stale'}/>}
-        {state==='returned'&&j.answer&&(j.comparison&&!j.tools?<details><summary>原始位移建议</summary><div className="bdAnswer">{j.answer}</div></details>:<div className="bdAnswer">{j.answer}</div>)}
+        {state==='returned'&&j.answer&&(j.dialog?.readSelection&&!j.checkedQuery?.complete?<details><summary>助手原话 · 依据不足，尚未核实</summary><div className="bdAnswer">{j.answer}</div></details>:j.comparison&&!j.tools?<details><summary>原始位移建议</summary><div className="bdAnswer">{j.answer}</div></details>:<div className="bdAnswer">{j.answer}</div>)}
          <CandidateLinks data={j.comparison}/>
         {j.links?.length>0&&<div className="bdSources">
           <small>{t.state==='stale'?'历史摘录 · 原件需重新核对':j.tools?'工具实际读取的来源':'随消息附带 · 未自主查板'}</small>

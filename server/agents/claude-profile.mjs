@@ -15,7 +15,7 @@ export const reasons={
   disabled:'Claude Code 验证通道未启用，本轮留在本机。',
   version:'这个 Claude Code 版本或启动方式还没通过验证。',
   restrictions:'启动成功，但助手报告了未获准的命令、工具或运行设置。已禁止发送。',
-  manifest:'没有在发送前收到可核对的会话与工具清单。已禁止发送。',
+  manifest:'发送前未取得实际会话和工具清单。已禁止发送，草稿仍在本机。',
   protocol:'无法核对启动事件或会话身份。没有发送问题。',
   account:'尚未确认独立的 API 凭据，不使用订阅登录。',
   budget:'没有可用的本轮费用上限，已暂停发送。',
@@ -52,7 +52,7 @@ export function identity(env=process.env){
  return jsonHash(['claude-api',env.BOARDPILOT_CLAUDE_API_KEY])
 }
 export function fingerprint(env=process.env){
- return jsonHash(['claude-preview-v2',identity(env),executable(env),env.BOARDPILOT_CLAUDE_SHA256,env.BOARDPILOT_CLAUDE_VERSION,
+ return jsonHash(['claude-preview-v3',identity(env),executable(env),env.BOARDPILOT_CLAUDE_SHA256,env.BOARDPILOT_CLAUDE_VERSION,
    env.BOARDPILOT_CLAUDE_MODEL,env.BOARDPILOT_CLAUDE_LIMIT_USD,env.BOARDPILOT_CLAUDE_RESUME,env.BOARDPILOT_CLAUDE_TOOLS])
 }
 function pinned(path,env){
@@ -64,7 +64,9 @@ function pinned(path,env){
 export function validateHelp(version,help,expected){
  check(version.trim().split(/\s+/)[0]===expected&&flags.every(flag=>flag==='--max-turns'||new RegExp('(^|[\\s,])'+flag+'(\\s|,|$)','m').test(help))&&
    help.includes('stream-json')&&help.includes('dontAsk'),blocked)
- return {resume:/--resume\b/.test(help),tools:/--allowedTools\b|--allowed-tools\b/.test(help)}
+ const restricted=expected==='2.1.353'
+ if(restricted)check(['--restricted','--disable-slash-commands'].every(k=>help.includes(k)),blocked)
+ return {restricted,resume:/--resume\b/.test(help),tools:/--allowedTools\b|--allowed-tools\b/.test(help)}
 }
 export function cleanEnvironment(area){
  return {SystemRoot:process.env.SystemRoot,HOME:area.home,USERPROFILE:area.home,TEMP:area.temp,TMP:area.temp,
@@ -129,10 +131,10 @@ export async function probeCompatibility(env){
    const area=workspace(randomUUID()),session=randomUUID()
    inspectArea(area,session)
    const config={model:env.BOARDPILOT_CLAUDE_MODEL,version:env.BOARDPILOT_CLAUDE_VERSION,
-     limit:Number(env.BOARDPILOT_CLAUDE_LIMIT_USD),session,tools:[],workspace:area.workspace}
+     restricted:flags.restricted,limit:Number(env.BOARDPILOT_CLAUDE_LIMIT_USD),session,tools:[],workspace:area.workspace}
    const spec=launchParameters(config,area,session,false,null,[])
    pinned(file,env)
-   const proof=await controlOnly(file,spec,config)
+   const proof={...await controlOnly(file,spec,config),version:config.version,restricted:flags.restricted}
    if(proof.status!=='compatible')return proof
    inspectArea(area,session)
    return {...proof,flags}
@@ -140,13 +142,16 @@ export async function probeCompatibility(env){
 }
 export async function checkInstallation(env=process.env){
  const status=stateOf(env)
- if(status!=='candidate')return {status}
+ if(!['candidate','account'].includes(status))return {status}
  const seal=fingerprint(env)
  const proof=await probeCompatibility(env)
- if(proof.status!=='compatible')return {status:proof.status}
+ const observation=proof.control?{
+    version:proof.version,permission:proof.permission,roles:proof.agents,commands:proof.commands,
+    tools:proof.actualTools,init:proof.init,restricted:proof.restricted,status:proof.status}:null
+ if(status==='account'||proof.status!=='compatible')return {status:status==='account'?status:proof.status,observation}
  if(seal!==fingerprint(env))return {status:'expired'}
  const {flags}=proof
- return {status:'ready',account:identity(env),seal,model:env.BOARDPILOT_CLAUDE_MODEL,
+ return {status:'ready',observation,restricted:flags.restricted,account:identity(env),seal,model:env.BOARDPILOT_CLAUDE_MODEL,
      version:env.BOARDPILOT_CLAUDE_VERSION,limit:Number(env.BOARDPILOT_CLAUDE_LIMIT_USD),
      resume:flags.resume&&env.BOARDPILOT_CLAUDE_RESUME==='preview',
      tools:flags.tools&&env.BOARDPILOT_CLAUDE_TOOLS==='preview'}
@@ -159,6 +164,7 @@ export function launchParameters(profile,area,session,resume,bridge,names){
    '--verbose','--include-partial-messages','--tools','','--permission-mode','dontAsk','--setting-sources','',
    '--strict-mcp-config','--mcp-config',JSON.stringify(bridge?.config||{mcpServers:{}}),
    '--max-budget-usd',String(profile.limit),'--max-turns',bridge?'6':'1','--system-prompt',prompt]
+ if(profile.restricted)args.push('--restricted','--disable-slash-commands')
  if(bridge){
    check(!resume&&names.length>0&&names.every(n=>/^mcp__boardpilot__[a-z_]+$/.test(n)),blocked)
    args.push('--no-session-persistence','--allowedTools',names.join(','))

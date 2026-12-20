@@ -1,3 +1,4 @@
+import {dynamicOpted,probeIsolated,isolatedClient,startIsolated,verifyIsolated} from './isolated-codex.mjs'
 import {verifyReturn} from './handoff.mjs'
 import {TurnQuestions,LiveText,history} from './turn-events.mjs'
 import {questionPrompt,answerSchema}from'./question.mjs'
@@ -33,12 +34,13 @@ export async function verifyCodexAccount(db,expected){
  finally{client?.close()}
 }
 // Discovery only. This channel is never bound to a thread or a turn.
-export async function probeQuery(db,names=['find_objects','get_material','estimate_material','inspect_pin','propose_change']){
+export async function probeQuery(db,names=['find_objects','get_material','estimate_material','inspect_pin','propose_change',...dynamicOpted()?['inspect_related','estimate_lot']:[]]){
  let client,channel
  try{
    const expected=body(db.data.providers.profile('codex'))
    if(!policy(db).canProbe||!currentCodex(db))return null
    const cwd=mkdtempSync(join(root(db),'probe-'))
+   if(dynamicOpted())return await probeIsolated(cwd,expected,names)
    channel=await openChannel({dialog:{instance:'inventory'},tools:{version:1,names}},()=>{throw Error('SCOPE_DENIED')},()=>{throw Error('SCOPE_DENIED')})
    const session=await queryTransport(cwd,channel)
    client=session.client
@@ -50,16 +52,17 @@ export async function probeQuery(db,names=['find_objects','get_material','estima
 export async function probeCodex(db){
  let client
  try{
-  const r=await isolatedTransport({cwd:mkdtempSync(join(root(db),'probe-'))})
+  const cwd=mkdtempSync(join(root(db),'probe-'))
+  const r=dynamicOpted()?await probeIsolated(cwd):await isolatedTransport({cwd})
   client=r.client
   const {account}=r
   const valid=account.loggedIn&&account.kind==='chatgpt'&&!!account.ref
-  const cap=valid?await client.capabilities():{}
-  const fixed=client.profile
+  const cap=valid?r.cap||await client.capabilities():{}
+  const fixed=r.fixed||client?.profile
   if(valid&&fixed&&!cap.models.some(x=>x.id===fixed.model&&x.efforts.includes(fixed.effort)))return {provider:'codex',status:'unsupported',at:now(),note:'MODEL_UNAVAILABLE · 无可用的 GPT-6.3-Astra 中档。不会自动改用其他型号。'}
   return {provider:'codex',channel:'App Server · stdio',at:now(),version:account.version,alias:account.ref?.slice(0,9),
      account:account.ref,status:valid?'ready':'auth',model:fixed?.model||cap.models?.find(x=>x.default)?.id||null,reasoningEffort:fixed?.effort||null,
-     modes:['仅明示文本','工具禁用','按次授权'],disabled:r.disabled,tools:cap.tools,
+     modes:['仅明示文本','工具禁用','按次授权'],disabled:r.disabled||0,tools:cap.tools||0,
      note:valid?'可发起只读文本核对。仅传本次明示字段。':'AUTH_REQUIRED · 请先在官方 Codex 客户端登录。当前不使用按量 API 凭据。'}
  }catch(e){return {provider:'codex',status:codexVersion()?'offline':'missing',at:now(),note:publicError(e)}}
  finally{client?.close()}
@@ -77,7 +80,7 @@ export class CodexRun{
  constructor(db,job,control){
    this.db=db;this.job=job;this.control=control;this.missed=[];this.requestedStop=false;this.completed=new Map()
  }
- async transport(cwd){return this.channel?queryTransport(cwd,this.channel):isolatedTransport({cwd})}
+ async transport(cwd){return this.job.dialog?.dynamic?isolatedClient(cwd):this.channel?queryTransport(cwd,this.channel):isolatedTransport({cwd})}
  async connect(){
    check(/^[a-f0-9-]{36}$/i.test(this.job.workspace),'SCOPE_DENIED · 未识别的隔离目录。')
    const path=join(root(this.db),this.job.workspace)
@@ -96,6 +99,10 @@ export class CodexRun{
    return client
  }
  async start(){
+   if(this.job.dialog?.dynamic){
+     if(this.done||this.requestedStop)return
+     return startIsolated(this)
+   }
    if(this.job.tools){
      if(this.done||this.requestedStop)return this.finish('interrupted','','本轮未开始。')
      this.channel=await openChannel(this.job,this.control.query,()=>this.verifyIdentity())
@@ -174,7 +181,7 @@ export class CodexRun{
    if(this.requestedStop&&!this.done)await this.interrupt()
  }
  onEvent(kind,x){
-   if(this.channel&&kind==='model/rerouted'&&(!x?.threadId||!this.remote||x.threadId===this.remote))
+   if((this.channel||this.job.dialog?.dynamic)&&kind==='model/rerouted'&&(!x?.threadId||!this.remote||x.threadId===this.remote))
      return this.finish('unknown','','模型发生变化，查询授权已关闭。')
    if(this.done||!this.remote||x?.threadId!==this.remote)return
    if(kind==='serverRequest/resolved'){this.questions?.remove(x.requestId);return}
@@ -238,6 +245,7 @@ export class CodexRun{
    }catch(e){this.finish('unknown','',publicError(e))}
  }
  async verifyIdentity(){
+   if(this.job.dialog?.dynamic)return verifyIsolated(this)
    const a=await this.client.account()
    check(a.loggedIn&&a.kind==='chatgpt'&&a.ref===this.job.account,'AUTH_REQUIRED · 账号已变化，不能继续原轮次。')
    if(this.channel){
@@ -274,6 +282,7 @@ export class CodexRun{
     if(!this.done)this.control.audit('turn.interrupt.accepted',{turn:this.turn})
  }
  async reconcile({lastOnly=false}={}){
+   if(this.job.dialog?.dynamic)return {state:'unknown',reason:'临时会话已隔离，无法重开。不会再次发送。'}
    const c=await this.connect()
    try{
      const j=this.job

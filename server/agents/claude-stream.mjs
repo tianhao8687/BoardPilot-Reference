@@ -16,13 +16,42 @@ export function invalidation(frame,session){
     Object.keys(frame).every(k=>['type','subtype','event','uuid','session_id','written_at'].includes(k)),invalid)
   return true
 }
+// 2.1.353 lists role descriptions even with --tools "" --restricted and
+// slash commands disabled. This directory grants nothing. Check the actual
+// runtime tools, account, session and permissions separately in checkInit.
+const roles=['claude','Explore','general-purpose','Plan','statusline-setup']
+const protocol=new Set((
+ 'ui_surface_v1 mcp_call_result_not_for_model_v1 mcp_call_soft_error_result_v1 mcp_call_check_permissions_v1 '+
+ 'voice_call_talk_line_v1 voice_call_talk_line_v1:next ui_pane_widget_v1 reload_plugins_refuse_if_busy_v1 '+
+ 'get_usage_detached_v1 ask_remote_control_permission_v1 mcp_set_servers_starts_in_v1 side_question_message_v1 '+
+ 'side_question_hooks_v1 rewind_replaces_restart_v1 rewind_replaces_restart_v2 rewind_refuse_if_open_elsewhere_v1 '+
+ 'rewind_if_unanswered_v1 draft_activity_no_model_request_v1').split(' '))
+const metadata=new Set((
+ 'commands agents output_style available_output_styles user_output_styles_dir models account pid claude_code_version '+
+ 'current_permission_mode hooks_applied hook_on_failure_supported hooks_when_unanswered_kept other_hook_ask_outranks_host '+
+ 'feedback_mode analytics_disabled sandbox_enabled remote_control_auto_enable remote_control_auto_connect_default '+
+ 'remote_control_available remote_control_auto_on_by_default ide_rc_auto_enable_gate fast_mode_state fast_mode_disabled_reason '+
+ 'session_state capabilities work_in_flight session_id plugins skills tools hooks mcp_servers slash_commands').split(' '))
+function directory(m,config){
+ if(!config.restricted)return empty(m.agents)
+ const w=m.work_in_flight
+ return config.version==='2.1.353'&&m.claude_code_version===config.version&&m.current_permission_mode==='dontAsk'&&
+   Object.keys(m).every(k=>metadata.has(k))&&m.session_state==='idle'&&w?.busy===false&&
+   w.background_tasks===0&&w.session_crons===0&&empty(w.session_cron_list)&&
+   m.remote_control_auto_enable===false&&m.remote_control_auto_on_by_default===false&&
+   Array.isArray(m.capabilities)&&m.capabilities.every(k=>protocol.has(k))&&
+   Array.isArray(m.agents)&&m.agents.length<=roles.length&&new Set(m.agents.map(a=>a?.name)).size===m.agents.length&&
+   m.agents.every(a=>object(a)&&roles.includes(a.name)&&typeof a.description==='string'&&
+     (!('model' in a)||['inherit','sonnet'].includes(a.model))&&
+     Object.keys(a).every(k=>['name','description','model'].includes(k)))
+}
 export function checkControl(r,request,config){
   check(r?.subtype==='success'&&r.request_id===request&&object(r.response),invalid)
   const m=r.response
   check((!('claude_code_version' in m)||m.claude_code_version===config.version)&&
     (!('current_permission_mode' in m)||m.current_permission_mode==='dontAsk')&&
     (!('session_id' in m)||m.session_id===config.session)&&
-    ['commands','agents'].every(k=>empty(m[k]))&&
+    empty(m.commands)&&directory(m,config)&&
     ['plugins','skills','tools','hooks','mcp_servers','slash_commands'].every(k=>!(k in m)||empty(m[k])),denied)
 }
 export class LineReader{
@@ -64,7 +93,7 @@ export function checkInit(frame,config){
   const actual=frame.tools
   check(Array.isArray(actual)&&actual.length===tools.length&&actual.every(x=>tools.includes(x))&&
     new Set(actual).size===actual.length&&empty(frame.plugins)&&empty(frame.skills)&&
-    ['agents','plugin_errors','hooks','slash_commands'].every(k=>!(k in frame)||empty(frame[k])),denied)
+    ['agents','plugin_errors','hooks','slash_commands','capabilities','allowedTools','commands','disallowedTools'].every(k=>!(k in frame)||empty(frame[k])),denied)
   const hosts=frame.mcp_servers
   check(Array.isArray(hosts)&&(tools.length?hosts.length===1&&hosts[0]?.name==='boardpilot'&&hosts[0].status==='connected':!hosts.length),denied)
 }

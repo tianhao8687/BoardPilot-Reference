@@ -28,7 +28,7 @@ export function evaluateConnection({allowed,enabled,canProbe,host,account,tool,n
    !signedIn?'专用账号尚未登录。可跳过，或在官方客户端单独授权后重试。':
    !matched?'两个账号不一致，查板已暂停。':!model?'专用工具的版本、模型或推理档位不匹配。':'查板不可用。'
  return {allowed,enabled,ready,reason,ordinary,canProbe,tools,queryReason,signedIn,matched,modelVerified:model,isolated,
-   inventory:isolated?tool.inventory:[],toolState:!canProbe?'off':!tool?'unchecked':!current?'expired':!isolated?'unsafe':
+   ...tools&&tool.dynamic===true?{dynamic:true}:{},inventory:isolated?tool.inventory:[],toolState:!canProbe?'off':!tool?'unchecked':!current?'expired':!isolated?'unsafe':
      !signedIn?'auth':!matched?'mismatch':!model?'model':'ready'}
 }
 export function connection(db,settings,tool){

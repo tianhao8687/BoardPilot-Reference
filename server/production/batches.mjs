@@ -121,6 +121,17 @@ export function exportBatch(db,p,t,d){
 export const batchModes=['batchSite','batchBoard']
 export const lineKeys=['bom','position','oldBom','oldPosition','skipped']
 export const batchEdges=lineKeys.map(k=>'batch-'+k)
+export function savedBatch(a,t){
+ const {db,p,ref}=a
+ check(t?.refs?.[0]?.proof===ref.proof&&t.batchProof&&t.batchBasis===key(p),stale)
+ const entry=stored(db,p,ref.thread,t)
+ const previous=entry.origin?history(db,p,ref.thread,entry.origin):null
+ check(entry.basis===key(p)&&entry.origin===t.batchOrigin&&entry.citation.proof===ref.proof&&
+   latestBatch(db,ref.thread,ref.objectId)?.batchProof===t.batchProof,stale)
+ const actual=compareBatch(a,entry.report.scope,entry.input,previous?.report)
+ check(hash(actual.report)===hash(entry.report)&&hash(actual.documents)===hash(entry.documents),stale)
+ return actual
+}
 function recent(a){
  const {ref,db,p}=a
  const t=latestBatch(db,ref.thread,ref.objectId)

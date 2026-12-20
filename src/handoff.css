@@ -10,7 +10,12 @@
 .bpHandBrief{padding:4px 1px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .bpHandBrief b{margin-right:8px}
 .bpHandReport{background:#f2f7ff;padding:5px 9px 9px;border:1px solid #d4e2fc;border-radius:9px;margin:5px 0}
-.bpHandReport .bpHandItem{background:transparent;margin:0;padding:6px 0}
+.bpReportLine{display:flex;align-items:center;gap:6px}
+.bpHandReport .bpHandItem{background:transparent;margin:0;padding:6px 0;flex:1;min-width:0;align-items:center}
+.bpReportLine .bpHandItem input{margin:0}
+.dComposerWrap .bpReportLine button.dLink{width:auto;flex:none;padding:4px;color:#2056b5}
+.bpHandReport p.bpReportText{margin:2px 0 8px;line-height:1.55;white-space:pre-wrap}
+.bpHandReport label select{max-width:calc(100% - 6px)}
 .bpHandActions{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;gap:10px;border-top:1px solid #dce4ef}
 .bpHandActions button{min-height:38px;min-width:88px;border-radius:7px;justify-content:center}
 .dComposerWrap .bpHandActions button.bpHandSend{padding-inline:16px}

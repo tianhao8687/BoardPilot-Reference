@@ -46,7 +46,7 @@ const config=[
   'features.skill_mcp_dependency_install=false','features.js_repl=false','features.guardian_approval=false'
 ]
 export class CodexTransport extends EventEmitter{
- constructor({cwd,emptyHome=null,exe=codexPath(),extra=[],channel=null}={}){
+ constructor({cwd,emptyHome=null,exe=codexPath(),extra=[],channel=null,isolatedState=null}={}){
     super()
     if(!exe)throw Error('没有找到 Codex CLI')
     this.exe=exe; this.cwd=resolve(cwd)
@@ -54,6 +54,17 @@ export class CodexTransport extends EventEmitter{
     const env=limitedEnv()
     if(emptyHome)env.CODEX_HOME=resolve(emptyHome)
     else if(process.env.CODEX_HOME)env.CODEX_HOME=process.env.CODEX_HOME
+    if(isolatedState){
+      this.dynamicOnly=true
+      // Permit an existing loopback HTTP forwarder for the official client
+      // itself. Never inherit credentials, custom CA overrides or other hosts.
+      for(const k of ['HTTP_PROXY','HTTPS_PROXY']){
+        const v=process.env[k]
+        if(v&&/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}\/?$/i.test(v))env[k]=v
+      }
+      env.CODEX_SQLITE_HOME=isolatedState
+      extra=[...extra,'sqlite_home='+JSON.stringify(isolatedState),'log_dir='+JSON.stringify(isolatedState)]
+    }
     if(channel){
        // Avoid the ordinary HOME, plugins, credentials and PATH in the child.
        for(const k of ['HOMEPATH','HOMEDRIVE','USERNAME','XDG_RUNTIME_DIR'])delete env[k]
@@ -95,6 +106,14 @@ export class CodexTransport extends EventEmitter{
    }else q.resolve(x.result)
  }
  challenge({method,id,params}){
+   if(this.dynamicOnly&&method==='item/tool/call'&&this.onTool){
+      Promise.resolve().then(()=>this.onTool(params,id)).then(result=>{
+         if(!this.closed)this.send({id,result})
+      }).catch(()=>{
+         if(!this.closed)try{this.send({id,result:{success:false,contentItems:[{type:'inputText',text:'SCOPE_DENIED'}]}})}catch{this.close()}
+      })
+      return
+   }
    if(this.dialogRequests?.attach({method,id,params}))return
    const type=method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'
    if(method==='item/fileChange/requestApproval'&&this.fileReview){
@@ -127,7 +146,7 @@ export class CodexTransport extends EventEmitter{
  async init(){
     if(this.initialized)throw Error('不能重复初始化')
     this.initialized=true
-    await this.request('initialize',{clientInfo:{name:'boardpilot',title:'BoardPilot',version:clientVersion},capabilities:{experimentalApi:false}})
+    await this.request('initialize',{clientInfo:{name:'boardpilot',title:'BoardPilot',version:clientVersion},capabilities:{experimentalApi:!!this.dynamicOnly}},this.dynamicOnly?55000:20000)
     this.send({method:'initialized'})
     return this.account()
  }

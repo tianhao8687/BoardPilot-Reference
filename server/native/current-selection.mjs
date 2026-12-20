@@ -1,6 +1,6 @@
-// Fixed editor operations. Only the isolated adapter exercises this contract
-// until there is a verified live source for the window and unsaved-state stamp.
-// Never activate a page, start an editor, write a file or run supplied code.
+// Read from the paired editor only after a user gesture. The in-process
+// adapter below exercises the same selection races without a native host.
+import {VisibleSelection} from './visible-selection.mjs'
 import {check} from '../../core/sources.mjs'
 import {projectDocuments} from '../drawing.mjs'
 import {anchorSource,capture,inThread} from '../anchors.mjs'
@@ -45,12 +45,41 @@ async function readPoint(eda,host,a,old,expected=null){
    Math.abs(y*.0254-g[0].y-a.origin[1])<.002,stale)
  return {object:points[0],ref,x,y}
 }
+// Only the application service with an explicitly paired visible window can
+// issue an in-memory live receipt. A saved citation remains a frozen snapshot.
+const services=new WeakMap()
+export function editorReceipt(db,p,ref){
+ const api=services.get(db),ticket=api?.permits.get(ref?.proof)
+ return !!(ticket&&ref.origin==='editor'&&ticket.project===p.id&&ticket.expires>Date.now()&&
+    ticket.seq===p.seq&&ticket.thread===ref.thread&&ticket.part.id===ref.objectId&&
+    api.host.current(p.id,ticket.handle)?.handle===ticket.handle)
+}
+export async function recheckEditor(db,p,ref){
+ check(editorReceipt(db,p,ref),stale)
+ const api=services.get(db)
+ const a=anchorSource(db,p,ref.thread,ref)
+ const saved=api.permits.get(ref.proof)
+ const guard=()=>{
+    const now=db.read(p.id)
+    inThread(db,now,ref.thread)
+    check(editorReceipt(db,now,ref)&&api.permits.get(ref.proof)===saved&&threadStamp(now)===ref.pointer.stamp,stale)
+ }
+ try{
+   await api.host.inspect(p,a.doc,guard,saved)
+   guard()
+   return true
+ }catch{
+   api.permits.delete(ref.proof)
+   throw Error(stale)
+ }
+}
 export class CurrentSelection{
  constructor(db,host=null){
    this.db=db
    this.host=host
    this.generations=new Map()
    this.permits=new Map()
+   if(host instanceof VisibleSelection)services.set(db,this)
  }
  async handle(id,seq,d){
    const db=this.db,p=db.read(id)
@@ -59,13 +88,16 @@ export class CurrentSelection{
    const key=p.id
    const generation=(this.generations.get(key)||0)+1
    this.generations.set(key,generation)
+   if(this.host instanceof VisibleSelection&&['snapshot','editor'].includes(d.op)){
+     for(const [proof,t]of this.permits)if(t.project===key)this.permits.delete(proof)
+   }
    if(d.op==='snapshot'){
      check(Object.keys(d).every(k=>['op','project','thread','board','doc','source','stamp','object','ref'].includes(k)),blocked)
      return {mode:'snapshot',ref:capture(db,p,d.thread,d)}
    }
    if(d.op==='disconnect'){
      this.permits.clear()
-     this.host=null
+     if(!(this.host instanceof VisibleSelection))this.host=null
      return {connected:false}
    }
    const focus=d.op==='locate'
@@ -81,6 +113,35 @@ export class CurrentSelection{
      inThread(db,current,d.thread)
      check(this.generations.get(key)===generation&&bridge===this.host&&current.seq===seq&&
        threadStamp(current)===d.stamp&&projectDocuments(db,current)?.meta.key===d.source,stale)
+   }
+   if(bridge instanceof VisibleSelection){
+     const saved=focus?this.permits.get(d.citation?.proof):null
+     try{
+       check(Object.keys(d).every(k=>['op','project','thread','board','doc','source','stamp','handle','confirm',...(focus?['citation']:[])].includes(k)),blocked)
+       check(d.handle&&bridge.current(id,d.handle)?.handle===d.handle,blocked)
+       if(focus){
+          check(saved&&saved.handle===d.handle&&editorReceipt(db,p,d.citation),stale)
+          anchorSource(db,p,d.thread,d.citation)
+       }
+       const current=()=>{
+         guard()
+         check(bridge.current(id,d.handle)?.handle===d.handle&&(!focus||editorReceipt(db,p,d.citation)),stale)
+       }
+       const live=await bridge.inspect(p,doc,current,saved,focus)
+       current()
+       if(focus)return {mode:'editor',located:true,object:live.part.id}
+       const ref=capture(db,p,d.thread,{...d,object:live.part.id,ref:live.part.ref},'editor')
+       if(this.permits.size>=64)this.permits.delete(this.permits.keys().next().value)
+       const expires=Date.now()+240000
+       this.permits.set(ref.proof,{...live,project:p.id,thread:d.thread,seq,expires})
+       return {mode:'editor',ref,expires}
+     }catch(e){
+       if(focus){
+         this.permits.delete(d.citation?.proof)
+         return {mode:'snapshot',located:false,reason:focusFailed}
+       }
+       throw Error(e.message===blocked?blocked:stale)
+     }
    }
    const eda=bridge.eda
    try{

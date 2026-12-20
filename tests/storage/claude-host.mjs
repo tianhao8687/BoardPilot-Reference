@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {join,resolve,sep} from 'node:path'
-import {folder} from '../updates/helpers.mjs'
+import {folder,dir} from '../updates/helpers.mjs'
 import {ClaudeCliAdapter} from '../../server/agents/claude-adapter.mjs'
 import {jsonHash} from '../../server/agents/facts.mjs'
 import {work,read} from './scenarios.mjs'
@@ -32,7 +32,8 @@ export function replayClaude(h,c={}){
      assert.equal(process.env.BOARDPILOT_OFFLINE,'1')
      assert.equal(p.version,'replay')
      assert(!s.options.shell&&!s.options.env.ANTHROPIC_API_KEY&&!s.options.env.PATH)
-     const args=[join(process.cwd(),'tests/storage/claude-peer.mjs'),...s.args]
+     // Older signed runtime archives intentionally contain no test programs.
+     const args=[join(dir,'tests/storage/claude-peer.mjs'),...s.args]
      const child=spawn(process.execPath,args,{...s.options,stdio:['pipe','pipe','pipe','ipc'],
        env:{...s.options.env,BOARDPILOT_OFFLINE:'1',BP_SCENARIO:c.mode}})
      const run={mode:c.mode,id:engine.job.id,peer:child,engine,args:s.args,events:[],finished:once(child,'close')}

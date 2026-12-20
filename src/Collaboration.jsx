@@ -95,7 +95,7 @@ export function Invitations({leave,composing}){
     {Object.entries(names).map(([id,name])=><button key={id} disabled={!a.connections?.[id]?.ready} onClick={()=>one(id)}>
        @ {name}{!a.connections?.[id]?.ready?' · 未连接':''}
     </button>)}
-    {ref?.type==='anchor'&&a.simulated&&<button className="bpTogether" disabled={!both}
+    {ref?.type==='anchor'&&(a.simulated||['codex','claude'].every(k=>a.connections?.[k]?.capabilities?.selection))&&<button className="bpTogether" disabled={!both}
        onClick={()=>set({kind:'check',parts:[{...job('codex','routeBoard'),via:'query'},{...job('claude','routeConfig'),via:'query'}]})}>
        分别查 {ref.ref} 线路和固件</button>}
     {ref?.type==='pin'?<>
@@ -106,7 +106,7 @@ export function Invitations({leave,composing}){
         <button onClick={()=>ignore(true)}>不采纳</button></div>}
     </>:ref?.type==='silk'?<button className="bpTogether" disabled={!both}
        onClick={()=>set({kind:'suggest',parts:[job('codex','position'),job('claude','position')]})}>
-       各提一种 {ref.ref} 位移</button>:ref?.type==='anchor'?<small>{a.simulated?'两人分别查原件，拿到两份回执才对照。':'选区查询限本机，暂不对外发送。'}</small>:<small>从原件引用一个引脚，就能分别核对板端和固件。</small>}
+       各提一种 {ref.ref} 位移</button>:ref?.type==='anchor'?<small>{a.simulated||['codex','claude'].every(k=>a.connections?.[k]?.capabilities?.selection)?'两人分别查原件，拿到两份回执才对照。':'还缺双方的只读权限，暂不对外发送。'}</small>:<small>从原件引用一个引脚，就能分别核对板端和固件。</small>}
     {!both&&<button onClick={()=>{leave();pop('settings')}}>查看连接</button>}
     <button onClick={leave}>取消邀请</button>
   </>:<>

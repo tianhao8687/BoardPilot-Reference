@@ -2,6 +2,7 @@
 // session links. An unacknowledged attempt cannot move the owner or cursor.
 import {createHmac,randomBytes} from 'node:crypto'
 import {check} from '../../core/sources.mjs'
+import {canReceiveResult} from './selection-policy.mjs'
 import {transferResults} from './transfer-results.mjs'
 import {sharedLines} from './shared.mjs'
 import {body,findAttempt,storeAttempt,event,publicError} from './ledger.mjs'
@@ -36,11 +37,14 @@ function timeline(db,p,thread){
 }
 function state(rows,fallback=null){
  let provider=null,epoch=0,pending=null,busy=null,lastTool=null
- for(const {j,purpose} of rows){
+ for(const {j,purpose,seq} of rows){
    if(purpose==='tool')lastTool=j.provider
    if(j.handoff){
      if(j.handoff.receipt){
-       check(j.handoff.from===(provider||lastTool||fallback)&&j.handoff.epoch===epoch&&j.handoff.receipt.epoch===epoch+1,stale)
+       // A group created later cannot retroactively own a local first transfer.
+       const local=seq===1&&j.handoff.through===0&&j.handoff.from==='local'
+       const previous=provider||lastTool||(local?'local':fallback)
+       check(j.handoff.from===previous&&j.handoff.epoch===epoch&&j.handoff.receipt.epoch===epoch+1,stale)
        provider=j.provider;epoch++
      }else if(active(j))pending=j
    }else if(purpose==='main'&&(!provider||!j.dialog.owner&&!epoch)){
@@ -59,7 +63,7 @@ export function ownerClaim(db,p,thread,target,move,isolated=false){
  if(!main(target))return
  const o=ownerStatus(db,p,thread)
  check(!o.pending,blocked)
- if(move)check(o.provider===move.from&&o.epoch===move.epoch&&!o.busy&&target.provider===move.to,stale)
+ if(move)check((o.provider||'local')===move.from&&o.epoch===move.epoch&&!o.busy&&target.provider===move.to,stale)
  else if(o.toolOnly&&isolated&&!o.busy)return {provider:target.provider,epoch:0}
  else check(!o.provider||target.provider===o.provider,'SCOPE_DENIED · 请先预览交接，不会直接切换负责人。')
  return {provider:o.provider||target.provider,epoch:o.epoch}
@@ -95,7 +99,7 @@ function createCatalog(db,p,thread,rows,side,refs=[],fields=[],reports=[]){
    const key=hash([origin,kind,value])
    // Stable exclusions survive reclassification and a change of field.
    // Positive consent is tied to the exact representation of the value.
-   const sourceId=hash(origin[0]==='checked'?origin.slice(0,2):origin[0]==='joint'?origin.slice(0,2):origin)
+   const sourceId=hash(['checked','joint','local','query'].includes(origin[0])?origin.slice(0,2):origin)
    if(!options.has(key))options.set(key,{key,sourceId,kind,value,seq,priority,automatic,...extra})
    return key
  }
@@ -140,7 +144,7 @@ function createCatalog(db,p,thread,rows,side,refs=[],fields=[],reports=[]){
    check(key,stale)
    references.at(-1).key=key
  }
- const {available,unavailable}=transferResults(db,p,thread,rows.length+2,add,reports,fields)
+ const {available,unavailable}=transferResults(db,p,thread,rows.length+2,add,reports,fields,refs,rows)
  return {options:[...options.values()],hidden,references,available,unavailable}
 }
 
@@ -218,6 +222,33 @@ function overlaps(options,omit,draft){
  for(const x of options)if(!omit.has(x.sourceId)&&repeats(x.value))withheld.add(x.key)
  return {withheld,draftConflict:repeats(draft)}
 }
+
+// Field exclusions apply to repeated measurements in prose as well. Keep
+// numbers intact (including decimal points) when comparing formatted values.
+// The originating row's projection has already been independently checked.
+function echoes(options,chosen,draft){
+ const words=s=>String(s).normalize('NFKC').toUpperCase().replace(/(\d),(?=\d{3}(?:\D|$))/g,'$1')
+   .match(/[A-Z][A-Z0-9_]*(?:\.\d+)?|\d+(?:\.\d+)?/g)||[]
+ const owners=new Map()
+ for(const x of options){
+   const fields=chosen.has(x.key)?x.removed:[...x.removed||[],...x.privateValues||[]]
+   for(const t of fields||[])for(const k of words(t))if(k.length>=2||/^\d$/.test(k)){
+     if(!owners.has(k))owners.set(k,new Set())
+     owners.get(k).add(x.key)
+   }
+ }
+ const withheld=new Set()
+ for(const x of options){
+   // Separate typed reports can legitimately use the same designator or
+   // port. They are never selected automatically and their fields have
+   // already been projected. Repeated free text or attached facts are not
+   // trusted and must be screened as well as the new question.
+   if(x.report)continue
+   if(words(x.kind+' '+x.value).some(t=>owners.has(t)&&!owners.get(t).has(x.key)))withheld.add(x.key)
+ }
+ return {withheld,draftConflict:words(draft).some(t=>owners.has(t))}
+}
+
 function selection(catalog,m,spec,draft,previous){
  const {options}=catalog
  const index=new Set(options.map(x=>x.key))
@@ -231,10 +262,13 @@ function selection(catalog,m,spec,draft,previous){
  const omit=new Set([...previous,...excluded]),optIn=new Set(preferred)
  for(const x of options)if(optIn.has(x.key)&&!excluded.includes(x.sourceId))omit.delete(x.sourceId)
  const intended=all?new Set(all):null
- const marked=x=>!omit.has(x.sourceId)&&(intended?intended.has(x.key):optIn.has(x.key)||x.automatic||m?.seen.has(x.key))
+ const marked=x=>!omit.has(x.sourceId)&&(intended?intended.has(x.key):optIn.has(x.key)||x.automatic||!x.report&&m?.seen.has(x.key))
  const chosen=new Set(spec.blank?[]:options.filter(marked).map(x=>x.key))
  if(intended)check(intended.size===chosen.size,denied)
- const {withheld,draftConflict}=overlaps(options,omit,draft)
+ const echoed=echoes(options,chosen,draft)
+ const original=overlaps(options,omit,draft)
+ const withheld=new Set([...echoed.withheld,...original.withheld])
+ const draftConflict=echoed.draftConflict||original.draftConflict
  for(const k of withheld)chosen.delete(k)
  const mayResume=!spec.blank&&m&&[...m.seen].every(k=>chosen.has(k))&&m.used+bytes(draft)+capacity<65536
  // Items already on the target are not permission to send them again
@@ -275,7 +309,7 @@ function project(w,p,d,confirm=false){
    check(!confirm,blocked)
    return {view:{blocked:busyGroup.state==='unknown'?'协作中有项目结果未知，请先核对记录。':'请等这组结束，或先在原记录里停止。',wait:busyGroup.state!=='unknown',group:busyGroup.parent}}
  }
- check(o.provider&&o.provider!==provider,denied)
+ check(o.provider!==provider,denied)
  const target=receiver(provider),s=w.dialogStatus(p,thread,target)
  check(s.ready&&s.capabilities.start&&!s.capabilities.readOnly,denied)
  const side=effects(db,p)
@@ -289,6 +323,10 @@ function project(w,p,d,confirm=false){
  }
  check(!s.active,blocked)
  const catalog=createCatalog(db,p,thread,rows,side,ui.refs,d.fields,d.reports)
+ if(!o.provider){
+   check(!rows.length&&catalog.available.some(x=>x.local),denied)
+   o.provider='local'
+ }
  const last=rows.find(x=>x.j.id===s.previous),previous=rows.some(x=>x.j.provider===provider)
  // An earlier exclusion remains an exclusion on return. Receiving something
  // else later cannot make this entry eligible for automatic disclosure.
@@ -326,7 +364,7 @@ function project(w,p,d,confirm=false){
    includedSources:catalog.options.filter(x=>sel.delivered.includes(x.key)).map(x=>x.sourceId),
    results:catalog.available.filter(x=>sel.delivered.includes(x.key)||sel.known.includes(x.key)),
    references:catalog.references.filter(x=>sel.delivered.includes(x.key)||sel.known.includes(x.key))}
- if(meta.results.some(x=>x.route))check(process.env.BOARDPILOT_OFFLINE==='1'&&s.version==='replay',denied)
+ if(meta.results.some(x=>x.route||x.local))check(canReceiveResult(s.provider,s.version,s.capabilities),denied)
  const digest=signed([meta,t.version,p.id,thread,s.session,s.previous,s.capabilities,s.alias,s.model,
    d.fields||[],d.excluded||[],d.preferred||[],d.reports||[],sel.selected,catalog.options.map(x=>x.key),catalog.unavailable,catalog.hidden,identities(db),db.data.requests.jointHead(p.id,thread)||null])
  const entry={provider,version:t.version,session:s.session,alias:s.alias,previous:s.previous,
@@ -352,19 +390,22 @@ export function canDeliver(db,p,j,terminal=false){
  if(!j.handoff)return true
  try{
    const m=j.handoff,rows=timeline(db,p,j.thread),o=state(rows,initial(db,p,j.thread))
-   if(j.recoveredAt||o.provider!==m.from||o.epoch!==m.epoch||o.pending?.id!==j.id||rows.at(-1)?.j.id!==j.id||
+   if(j.recoveredAt||(o.provider||'local')!==m.from||o.epoch!==m.epoch||o.pending?.id!==j.id||rows.at(-1)?.j.id!==j.id||
       (!terminal&&Date.now()>=m.expires)||j.provider!==m.to||!selectedThread(db,p,j.thread)||
       m.payload!==hash([j.context.history||'',j.context.text]))return false
    const prior=rows.slice(0,-1)
    const side=effects(db,p)
    if(side.blocked||hash([snapshot(p).id,side.stamp,j.thread,p.seq])!==m.scope||
      hash(prior.map(({j:r})=>[r.id,r.state,r.receiveHash,r.contextHash,r.historyMark||null]))!==m.source)return false
-   const {options,available}=createCatalog(db,p,j.thread,prior,side,m.references.map(x=>x.ref),
+   const {options,available}=createCatalog(db,p,j.thread,prior,side,m.priorUI?.refs||m.references.map(x=>x.ref),
       m.references.map(x=>({proof:x.ref.proof,mode:x.mode})),(m.results||[]).map(({group,mode})=>({group,mode})))
-   if(m.results?.some(x=>x.route)&&(j.dialog.host!=='replay'||process.env.BOARDPILOT_OFFLINE!=='1'))return false
+   if(m.results?.some(x=>x.route||x.local)&&!canReceiveResult(j.provider,j.dialog.host,j.dialog.capabilities))return false
    if(m.results?.some(x=>!available.some(s=>s.key===x.key&&s.seal===x.seal&&x.mode===s.mode)))return false
    const omit=new Set(m.excludedSources||[])
    if(options.some(x=>omit.has(x.sourceId)&&(m.known.includes(x.key)||m.delivered.includes(x.key))))return false
+   const active=new Set([...m.known,...m.delivered])
+   const screened=echoes(options,active,j.context.text)
+   if(screened.draftConflict||[...screened.withheld].some(k=>active.has(k)))return false
    const map=new Map(options.map(x=>[x.key,x]))
    return m.known.every(k=>map.has(k))&&m.delivered.every(k=>map.has(k))&&
      quote(m.delivered.map(k=>map.get(k)))===(j.context.history||'')
